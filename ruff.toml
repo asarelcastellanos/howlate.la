@@ -1,9 +1,8 @@
 # One lint and format config for both packages.
 #
-# 3.11 because that is what Debian ships on the collector VM, and the code must
-# run there. 100 columns because that is roughly where the existing code already
-# wraps.
-target-version = "py311"
+# Targets Python 3.14 to match local development, CI, and the pipeline image.
+# 100 columns because that is roughly where the existing code already wraps.
+target-version = "py314"
 line-length = 100
 
 [lint]
