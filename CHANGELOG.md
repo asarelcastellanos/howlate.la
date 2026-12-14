@@ -1,8 +1,7 @@
 # Changelog
 
 Every release of HowLate, newest first. Versions follow
-[semantic versioning](https://semver.org). The plan for upcoming versions is in
-[docs/release-plan.md](docs/release-plan.md).
+[semantic versioning](https://semver.org).
 
 ## 0.6.0 - 2026-11-25
 
