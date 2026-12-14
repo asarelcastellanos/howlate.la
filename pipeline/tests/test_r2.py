@@ -212,6 +212,28 @@ def test_an_unreadable_r2_pointer_does_not_stop_the_copy(tmp_path, capsys):
     assert "could not read R2 pointer: JSONDecodeError" in capsys.readouterr().out
 
 
+def test_a_503_reading_the_r2_pointer_skips_pruning_so_live_runs_survive(tmp_path, capsys):
+    old_run = "20261101T130000Z-aaaaaa"
+    old_key = f"site/runs/{old_run}/index.json"
+    s3 = FakeS3(objects=[old_key, POINTER])
+
+    def fail_get(*, Bucket, Key):
+        raise ClientError(
+            {
+                "Error": {"Code": "503", "Message": "SlowDown"},
+                "ResponseMetadata": {"HTTPStatusCode": 503},
+            },
+            "GetObject",
+        )
+
+    s3.get_object = fail_get
+    assert r2.publish(publish_runs(tmp_path, NEW), s3, "howlate") == (4, True)
+    assert old_key in s3.objects  # not pruned when previous pointer could not be read
+    assert POINTER in s3.puts
+    out = capsys.readouterr().out
+    assert "skipping R2 prune" in out
+
+
 def test_a_newer_run_published_during_the_copy_keeps_its_pointer(tmp_path):
     derived = publish_runs(tmp_path, OLD)
 
@@ -696,18 +718,3 @@ def test_a_newer_run_landing_during_the_copy_is_not_a_failure(tmp_path, capsys):
     assert copy(derived, tmp_path, s3=s3, fetch=web)
     assert web.urls == []
     assert "R2 freshness check skipped: R2's pointer was left alone" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("value", ["on", "y", "2", "enabled", "1", "true", "Anything"])
-def test_r2_required_is_set_by_any_value_that_is_not_an_explicit_no(value):
-    assert r2.is_required({"R2_REQUIRED": value}) is True
-
-
-@pytest.mark.parametrize("value", ["0", "false", "no", "off", "none", "FALSE", "  "])
-def test_r2_required_is_unset_by_an_explicit_no(value):
-    assert r2.is_required({"R2_REQUIRED": value}) is False
-
-
-def test_r2_required_is_unset_when_the_variable_is_missing_or_empty():
-    assert r2.is_required({}) is False
-    assert r2.is_required({"R2_REQUIRED": ""}) is False

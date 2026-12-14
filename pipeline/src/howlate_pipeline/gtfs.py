@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 from google.cloud import storage
 
-from howlate_pipeline import BUS_AGENCY, RAIL_AGENCY, RAW_BUCKET, ZONE
+from howlate_pipeline import BUS_AGENCY, RAIL_AGENCY, RAW_BUCKET, ZONE, gcs
 
 PREFIX = "gtfs"
 
@@ -153,7 +153,7 @@ def ensure_local(blob: storage.Blob, cache: Path) -> Path:
 
     target.mkdir(parents=True, exist_ok=True)
     archive = target.with_suffix(".zip")
-    blob.download_to_filename(archive)
+    gcs.download_file(blob, archive)
 
     with zipfile.ZipFile(archive) as bundle:
         present = set(bundle.namelist())

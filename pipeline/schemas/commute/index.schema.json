@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://howlate.la/schemas/commute/index.schema.json",
+  "title": "Commute index",
+  "description": "commute/index.json. Lists every built commute route-direction-day_type file in the 56-day window.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["first_day", "last_day", "days", "unit", "stops", "files"],
+  "properties": {
+    "first_day": {"type": ["string", "null"], "pattern": "^\\d{8}$"},
+    "last_day": {"type": ["string", "null"], "pattern": "^\\d{8}$"},
+    "days": {"type": "integer", "minimum": 0},
+    "unit": {"type": "integer", "minimum": 1},
+    "stops": {"const": "commute/stops.json"},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["line", "direction", "day_type", "file", "patterns", "days"],
+        "properties": {
+          "line": {"type": "string", "minLength": 1},
+          "direction": {"type": "integer", "enum": [0, 1]},
+          "day_type": {"type": "string", "enum": ["weekday", "saturday", "sunday"]},
+          "file": {"type": "string", "pattern": "^commute/[A-Za-z0-9._-]+-[01]-(weekday|saturday|sunday)\\.json$"},
+          "patterns": {"type": "integer", "minimum": 1},
+          "days": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  }
+}

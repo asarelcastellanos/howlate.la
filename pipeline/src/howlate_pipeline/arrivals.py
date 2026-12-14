@@ -39,7 +39,15 @@ from pathlib import Path
 import duckdb
 from google.cloud import storage
 
-from howlate_pipeline import BUS_AGENCY, DERIVED_BUCKET, RAIL_AGENCY, RAW_BUCKET, gtfs, railmatch
+from howlate_pipeline import (
+    BUS_AGENCY,
+    DERIVED_BUCKET,
+    RAIL_AGENCY,
+    RAW_BUCKET,
+    gcs,
+    gtfs,
+    railmatch,
+)
 
 POSITIONS = "vehicle_positions"
 
@@ -81,11 +89,13 @@ def connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     # On Cloud Run the disk is memory, shared with the raw cache, so DuckDB's
     # own share and where it spills are set from the job, not left at 80% of
-    # the whole limit.
+    # the whole limit. Escape single quotes before interpolating into SET.
     if limit := os.environ.get("HOWLATE_DUCKDB_MEMORY_LIMIT"):
-        con.execute(f"SET memory_limit = '{limit}'")
+        escaped = limit.replace("'", "''")
+        con.execute(f"SET memory_limit = '{escaped}'")
     if spill := os.environ.get("HOWLATE_DUCKDB_TEMP_DIRECTORY"):
-        con.execute(f"SET temp_directory = '{spill}'")
+        escaped = spill.replace("'", "''")
+        con.execute(f"SET temp_directory = '{escaped}'")
     con.execute("""
         CREATE OR REPLACE MACRO epoch_offset(t) AS
             CAST(split_part(t, ':', 1) AS BIGINT) * 3600
@@ -138,7 +148,7 @@ def inside_google_cloud() -> bool:
         try:
             with urllib.request.urlopen(request, timeout=METADATA_TIMEOUT_SECONDS) as response:
                 return response.headers.get("Metadata-Flavor") == "Google"
-        except (OSError, http.client.HTTPException):
+        except OSError, http.client.HTTPException:
             continue
     return False
 
@@ -194,7 +204,7 @@ def fetch_raw(
         # Write beside the target and rename, so an interrupted run cannot leave
         # a half-written file that the next run trusts because the name exists.
         partial = target.with_suffix(".partial")
-        blob.download_to_filename(partial)
+        gcs.download_file(blob, partial)
         partial.rename(target)
 
     if missing:
@@ -864,7 +874,9 @@ def write(con: duckdb.DuckDBPyConnection, out: Path, service_date: str) -> dict[
         target.mkdir(parents=True, exist_ok=True)
 
         path = target / "part-0.parquet"
-        con.execute(f"COPY ({query}) TO ? (FORMAT parquet, COMPRESSION zstd)", [str(path)])
+        partial = target / "part-0.parquet.partial"
+        con.execute(f"COPY ({query}) TO ? (FORMAT parquet, COMPRESSION zstd)", [str(partial)])
+        partial.replace(path)
         written[table] = path
     return written
 
@@ -886,15 +898,15 @@ def upload(client: storage.Client, written: dict[str, Path], service_date: str) 
     bucket = client.bucket(DERIVED_BUCKET)
     if "reports" in written:
         for old in client.list_blobs(DERIVED_BUCKET, prefix=partition("reports", service_date)):
-            old.delete()
+            gcs.delete_blob(old)
     uploaded = []
     for table, path in written.items():
         prefix = partition(table, service_date)
         for stale in client.list_blobs(DERIVED_BUCKET, prefix=prefix):
-            stale.delete()
+            gcs.delete_blob(stale)
 
         blob = bucket.blob(prefix + path.name)
         kind = "application/json" if path.suffix == ".json" else "application/vnd.apache.parquet"
-        blob.upload_from_filename(path, content_type=kind)
+        gcs.upload_file(blob, path, content_type=kind)
         uploaded.append(f"gs://{DERIVED_BUCKET}/{blob.name}")
     return uploaded

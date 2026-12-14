@@ -7,7 +7,16 @@ Wants=network-online.target
 Type=oneshot
 User=howlate
 WorkingDirectory=/var/lib/howlate
+# Optional HOWLATE_TIMETABLE_HEARTBEAT_URL for download failure & route drift alerts.
+EnvironmentFile=-/etc/howlate/env
 ExecStart=/opt/howlate/venv/bin/python -u -m howlate_collector.timetable
+
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/howlate
 
 # No Restart= and no [Install]: this is driven entirely by the timer, and a
 # failed run simply waits for the next one six hours later.

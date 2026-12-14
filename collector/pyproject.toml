@@ -9,9 +9,8 @@
 name = "howlate-collector"
 version = "0.1.0"
 description = "Records where LA Metro's buses and trains actually are, so their lateness can be measured later"
-# Developed on 3.14, but 3.11 is the floor: that is what Debian ships on the
-# server, and nothing here needs syntax newer than that.
-requires-python = ">=3.11"
+# Standardized on Python 3.14 across local development, CI, and production.
+requires-python = ">=3.14"
 
 # Deliberately short. This is the only part of the repository installed on the
 # collector machine, so nothing the analysis or the site needs can end up on a

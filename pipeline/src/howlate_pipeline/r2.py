@@ -33,6 +33,7 @@ from botocore.exceptions import ClientError
 from google.cloud import storage
 
 from howlate_pipeline import DERIVED_BUCKET, pacific_today
+from howlate_pipeline import gcs as gcs_io
 from howlate_pipeline.aggregate import POINTER
 
 REQUIRED = ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
@@ -62,12 +63,9 @@ FALSE = {"0", "false", "no", "off", "none"}
 # daily job runs at 08:00 Pacific and grades yesterday (see
 # `__main__.yesterday`), so when this check runs, right after the copy, the gap
 # is 1, or 2 for a manual run before 07:00. Allowing 3 forgives two days of
-# failed grading, as the old limit of 4 did when the normal gap was 2, and a
-# larger gap means the job is no longer keeping up. The check only runs inside
-# the daily job, so the hours from midnight to 08:00, when the newest day is
-# legitimately 2 days old, never reach it. The site's own limit is one less (see
-# STALE_AFTER_DAYS in web/src/lib/behind.ts), because a browser looks at any
-# hour.
+# failed grading, and a larger gap means the job is no longer keeping up. The
+# check only runs inside the daily job, so the hours from midnight to 08:00,
+# when the newest day is legitimately 2 days old, never reach it.
 MAX_LAG_DAYS = 3
 FETCH_TIMEOUT = 10
 RETRY_PAUSE = 2
@@ -198,7 +196,7 @@ def read_pointer(derived: storage.Bucket) -> tuple[bytes, dict]:
     blob = derived.get_blob(POINTER)
     if blob is None:
         raise RuntimeError(f"gs://{DERIVED_BUCKET}/{POINTER} does not exist; nothing is published")
-    body = blob.download_as_bytes()
+    body = gcs_io.download_bytes(blob)
     return body, json.loads(body)
 
 
@@ -241,7 +239,7 @@ def publish(gcs: storage.Client, s3, bucket: str, run: str | None = None) -> tup
         s3.put_object(
             Bucket=bucket,
             Key=blob.name,
-            Body=blob.download_as_bytes(),
+            Body=gcs_io.download_bytes(blob),
             ContentType="application/json",
             CacheControl=RUN_CACHE,
         )
@@ -273,24 +271,31 @@ def publish(gcs: storage.Client, s3, bucket: str, run: str | None = None) -> tup
         CacheControl=POINTER_CACHE,
     )
 
-    try:
-        prune(s3, bucket, run, {run, *record.get("previous", []), *r2_keep})
-    except Exception as error:
-        # Listing failed. The site is published; the next copy prunes.
-        print(f"  could not prune old R2 runs: {describe(error)}")
+    if r2_keep is None:
+        print("  skipping R2 prune because the previous R2 pointer could not be read")
+    else:
+        try:
+            prune(s3, bucket, run, {run, *record.get("previous", []), *r2_keep})
+        except Exception as error:
+            # Listing failed. The site is published; the next copy prunes.
+            print(f"  could not prune old R2 runs: {describe(error)}")
     return len(blobs), True
 
 
-def r2_pointer_runs(s3, bucket: str) -> set[str]:
+def r2_pointer_runs(s3, bucket: str) -> set[str] | None:
     """The runs R2's pointer names: its `run` and its `previous` list.
 
-    An empty set when there is no pointer yet. Any other failure also gives an
-    empty set, because a copy should not fail for lack of a keep list; the cost
-    is that a reader still on the old pointer may lose its run a copy early.
+    An empty set when there is no pointer yet (404) or the pointer is corrupt
+    JSON (no reader can use it). Returns None on transport/5xx errors so
+    publish() skips pruning rather than risking deleting a run browsers are
+    still loading.
     """
     try:
         record = json.loads(s3.get_object(Bucket=bucket, Key=POINTER)["Body"].read())
         return {record["run"], *record.get("previous", [])}
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        print(f"  could not read R2 pointer: {describe(error)}")
+        return set()
     except ClientError as error:
         code = error.response["Error"].get("Code")
         status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
@@ -299,7 +304,7 @@ def r2_pointer_runs(s3, bucket: str) -> set[str]:
         print(f"  could not read R2 pointer: {describe(error)}")
     except Exception as error:
         print(f"  could not read R2 pointer: {describe(error)}")
-    return set()
+    return None
 
 
 def prune(s3, bucket: str, current: str, keep: set[str]) -> None:
@@ -402,9 +407,11 @@ def probe(base: str, run: str, today: date, fetch: Callable[[str], tuple[int, by
 
     path = f"{prefix}status.json"
     seen = get(path).get("last_day")
+    if not isinstance(seen, str):
+        raise Notice(f"R2 public check failed: {path} has no valid last_day")
     try:
         gap = (today - date.fromisoformat(seen)).days
-    except (TypeError, ValueError):
+    except ValueError:
         raise Notice(f"R2 public check failed: {path} has no valid last_day") from None
     if gap > MAX_LAG_DAYS:
         raise Notice(

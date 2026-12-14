@@ -7,16 +7,24 @@ StartLimitIntervalSec=0
 [Service]
 User=howlate
 WorkingDirectory=/var/lib/howlate
+# Optional HOWLATE_UPLOAD_HEARTBEAT_URL for upload failure & disk-usage alerts.
+EnvironmentFile=-/etc/howlate/env
 ExecStart=/opt/howlate/venv/bin/python -u -m howlate_collector.upload
 
-# No EnvironmentFile: the uploader has no heartbeat. Its failures are visible in
-# the spool directory filling up, and it authenticates through the instance's
-# own service account rather than any secret.
 Restart=always
 RestartSec=15
 
 KillSignal=SIGTERM
 TimeoutStopSec=30
+
+# Resource & sandboxing hardening. Lower memory ceiling than record.service so
+# the uploader can never crowd out collection on the 1 GB e2-micro.
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/howlate
 
 [Install]
 WantedBy=multi-user.target

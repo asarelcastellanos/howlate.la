@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://howlate.la/schemas/commute/slice.schema.json",
+  "title": "Commute route-direction-day_type slice",
+  "description": "commute/<line>-<direction>-<day_type>.json. Delta-encoded observed and scheduled travel times per trip pattern.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["line", "direction", "day_type", "days", "stops", "patterns"],
+  "properties": {
+    "line": {"type": "string", "minLength": 1},
+    "direction": {"type": "integer", "enum": [0, 1]},
+    "day_type": {"type": "string", "enum": ["weekday", "saturday", "sunday"]},
+    "days": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^\\d{8}$"}
+    },
+    "stops": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "patterns": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 5,
+        "maxItems": 5,
+        "prefixItems": [
+          {"type": "integer"},
+          {"type": "array", "items": {"type": "integer", "minimum": 0}},
+          {"type": "array", "items": {"type": "integer", "minimum": 0}},
+          {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {"type": ["integer", "null"]}
+            }
+          },
+          {
+            "type": "array",
+            "items": {"type": "integer"}
+          }
+        ]
+      }
+    }
+  }
+}

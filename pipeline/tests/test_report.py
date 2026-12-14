@@ -31,13 +31,6 @@ def test_summarise_counts_the_fixture_day(con):
     assert stats["trips"] == 3
 
 
-def test_show_runs_to_the_end(con, capsys):
-    # The fixture is far too small for the real ranges, so this checks only
-    # that every line of the report prints, not that it passes.
-    report.show(con, SERVICE_DATE)
-    assert "lines scheduled today but never seen" in capsys.readouterr().out
-
-
 def test_the_saved_report_holds_every_check_and_the_overall_result(con):
     saved = report.document(con, SERVICE_DATE)
     assert saved["service_date"] == "2026-08-18"

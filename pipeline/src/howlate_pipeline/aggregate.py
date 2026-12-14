@@ -27,17 +27,22 @@ arrival and mixing the two would quietly bias every number toward "early".
 
 import gzip
 import json
+import re
 import secrets
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import duckdb
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 
-from howlate_pipeline import DERIVED_BUCKET, ZONE, health
+from howlate_pipeline import DERIVED_BUCKET, ZONE, gcs, health
 from howlate_pipeline.arrivals import VERSION
+
+SAFE_LINE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 # Six parts of the day, three kinds of day. Coarse enough that cells hold real
 # numbers, fine enough to still answer "when".
@@ -75,9 +80,11 @@ def load(con: duckdb.DuckDBPyConnection, arrivals: Path) -> tuple[str, str, int]
         WHERE NOT is_origin
     """)
 
-    first, last, days = con.sql(
+    summary = con.sql(
         "SELECT min(service_date), max(service_date), count(DISTINCT service_date) FROM a"
     ).fetchone()
+    assert summary is not None
+    first, last, days = summary
     return str(first), str(last), days
 
 
@@ -134,7 +141,7 @@ def rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
 
 def profiles(con: duckdb.DuckDBPyConnection) -> dict[tuple, list]:
     """Hour-of-week shape for each line and direction, pooled over all its stops."""
-    out = {}
+    out: dict[tuple, list] = {}
     for row in rows(
         con,
         f"""
@@ -162,7 +169,7 @@ def stop_cells(con: duckdb.DuckDBPyConnection) -> dict[tuple, dict]:
     does not. It has no `n`, because the stop's own `n` is the same count. A stop
     with nothing measured has an `n` of 0 and nulls in `all`.
     """
-    out = {}
+    out: dict[tuple, dict] = {}
     for row in rows(
         con,
         f"""
@@ -241,7 +248,7 @@ def network(con: duckdb.DuckDBPyConnection, modes: dict[tuple, str]) -> dict:
     con.executemany("INSERT INTO line_modes VALUES (?, ?, ?)", [(*k, v) for k, v in modes.items()])
     # GROUPING SETS gives the whole network (mode is NULL) and each mode in one scan.
     joined = "FROM a JOIN line_modes USING (agency, line)"
-    out = {
+    out: dict[str, dict[str, Any]] = {
         scope: {
             "all": {"n": 0, "est": 0, "med": None, "p90": None, "pct5": None, "ontime": None},
             "profile": [],
@@ -307,7 +314,7 @@ def fetch_arrivals(client: storage.Client, dest: Path, reports: Path | None = No
         for day in sorted(saved, reverse=True)[: health.RECENT_DAYS]:
             target = reports / day / "report.json"
             target.parent.mkdir(parents=True, exist_ok=True)
-            saved[day].download_to_filename(target)
+            gcs.download_file(saved[day], target)
     prefix = f"arrivals/{VERSION}/"
     count = 0
     for blob in client.list_blobs(DERIVED_BUCKET, prefix=prefix):
@@ -317,22 +324,34 @@ def fetch_arrivals(client: storage.Client, dest: Path, reports: Path | None = No
             continue
         target = dest / blob.name.removeprefix(prefix)
         target.parent.mkdir(parents=True, exist_ok=True)
-        blob.download_to_filename(target)
+        gcs.download_file(blob, target)
         count += 1
     print(f"  fetched {count} file(s) of {len(finished)} finished day(s) from {prefix}")
     return count
 
 
-def write_json(path: Path, payload: dict) -> int:
-    """Write one file, deterministically.
+def write_json_measured(path: Path, payload: Any, compresslevel: int = 9) -> tuple[int, int]:
+    """Write one JSON file atomically and deterministically, returning (raw, gzip) bytes.
 
     Sorted keys and no wall-clock stamp anywhere, so rerunning over unchanged
-    input produces byte-identical output. The freshness signal the site should
-    show is the last day of data, not the moment a job happened to run.
+    input produces byte-identical output. Written via .partial + replace so a
+    crash never leaves a truncated JSON file on disk.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    path.write_bytes(body)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes(body)
+    partial.replace(path)
+    return len(body), len(gzip.compress(body, compresslevel))
+
+
+def write_json(path: Path, payload: Any) -> int:
+    """Write one file atomically and deterministically, returning raw byte length."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes(body)
+    partial.replace(path)
     return len(body)
 
 
@@ -412,10 +431,11 @@ def build(
                 }
             )
 
-        size = write_json(out / "lines" / f"{line}.json", payload)
+        if not SAFE_LINE_NAME.fullmatch(line):
+            raise ValueError(f"unsafe line name for file path: {line!r}")
+        size, gz_size = write_json_measured(out / "lines" / f"{line}.json", payload)
         names.append(f"lines/{line}.json")
-        raw = (out / "lines" / f"{line}.json").read_bytes()
-        written.append((line, size, len(gzip.compress(raw))))
+        written.append((line, size, gz_size))
 
         head = heads.get((agency, line), {})
         index.append(
@@ -439,6 +459,7 @@ def build(
                count(*) FILTER (WHERE source = 'interpolated' AND delay_seconds IS NOT NULL)
         FROM a
     """).fetchone()
+    assert totals is not None
     write_json(
         out / "status.json",
         {
@@ -448,7 +469,7 @@ def build(
             "scheduled_stops": totals[0],
             "measured_arrivals": totals[1],
             "estimated_arrivals": totals[4],
-            "coverage_pct": round(100 * totals[1] / totals[0], 1),
+            "coverage_pct": round(100 * totals[1] / totals[0], 1) if totals[0] else 0.0,
             "lines": totals[2],
             "trips": totals[3],
         },
@@ -506,11 +527,19 @@ def upload(
     prefix = f"site/runs/{run}/"
     bucket = client.bucket(DERIVED_BUCKET)
 
-    for name in sorted(names):
+    def _put(name: str) -> None:
         blob = bucket.blob(prefix + name)
         # Run files never change once written, so a long cache is safe.
         blob.cache_control = "public, max-age=31536000, immutable"
-        blob.upload_from_filename(out / name, content_type="application/json")
+        gcs.upload_file(blob, out / name, content_type="application/json")
+
+    ordered = sorted(names)
+    if ordered and isinstance(bucket.blob(prefix + ordered[0]), storage.Blob):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(_put, ordered))
+    else:
+        for name in ordered:
+            _put(name)
 
     keep = point_at(bucket, run, prefix, len(names))
     if keep:
@@ -556,7 +585,7 @@ def point_at(bucket: storage.Bucket, run: str, prefix: str, files: int) -> set[s
                 json.dumps(record), content_type="application/json", if_generation_match=generation
             )
             return {run, *previous}
-        except (PreconditionFailed, NotFound):
+        except PreconditionFailed, NotFound:
             # Another run moved the pointer after it was read. NotFound is the
             # same race: the generation that was read no longer exists.
             continue
@@ -578,6 +607,6 @@ def prune(client: storage.Client, current: str, keep: set[str]) -> None:
         if len(parts) > 3 and parts[1] == "runs" and (parts[2] in keep or parts[2] > current):
             continue
         try:
-            blob.delete()
+            gcs.delete_blob(blob)
         except Exception as error:
             print(f"  could not delete gs://{DERIVED_BUCKET}/{blob.name}: {error!r}")

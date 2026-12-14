@@ -156,10 +156,16 @@ export PYTHONUNBUFFERED=1
 
 # Through tee, so every line also reaches the serial console while it runs.
 {
-  apt-get update -qq && apt-get install -y -qq git python3-venv >/dev/null
+  set -e
+  apt-get update -qq && apt-get install -y -qq curl git >/dev/null
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh >/dev/null
   rm -rf /opt/howlate && git clone -q --branch "$REF" --depth 1 \
     https://github.com/asarelcastellanos/howlate.la /opt/howlate
-  python3 -m venv /opt/venv && /opt/venv/bin/pip install -q /opt/howlate/pipeline
+  uv venv --clear --seed --python 3.14 /opt/venv
+  /opt/venv/bin/pip install -q --require-hashes --only-binary :all: --no-deps \
+    -r /opt/howlate/pipeline/requirements.lock
+  /opt/venv/bin/pip install -q --no-index --no-build-isolation /opt/howlate/pipeline
+  set +e
   if [ -z "$SCRIPT" ]; then
     echo "backfill $FIRST to $LAST at $(git -C /opt/howlate rev-parse --short HEAD)"
     cd /var/tmp && /opt/venv/bin/python -m howlate_pipeline backfill \
@@ -272,8 +278,8 @@ fi
 # A finished run leaves its VM powered off. Delete it so this one can start;
 # refuse if one is still running, since two backfills must not grade the same
 # days at once.
-STATUS=$(gcloud compute instances describe "$NAME" --project "$PROJECT" --zone "$ZONE" \
-  --format='value(status)' 2>/dev/null || true)
+STATUS=$(lookup gcloud compute instances describe "$NAME" --project "$PROJECT" --zone "$ZONE" \
+  --format='value(status)')
 if [ -n "$STATUS" ]; then
   if [ "$STATUS" != TERMINATED ]; then
     echo "$NAME is $STATUS; wait for it to finish or delete it first" >&2

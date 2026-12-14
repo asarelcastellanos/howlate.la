@@ -65,7 +65,6 @@ file at 411,809 bytes over 56 days.
 """
 
 import csv
-import gzip
 import re
 import statistics
 from collections.abc import Callable
@@ -75,7 +74,7 @@ from pathlib import Path
 import duckdb
 
 from howlate_pipeline import BUS_AGENCY, gtfs
-from howlate_pipeline.aggregate import write_json
+from howlate_pipeline.aggregate import write_json, write_json_measured
 
 WINDOW = 56
 UNIT = 10
@@ -192,11 +191,11 @@ def load(
         "INSERT INTO days VALUES (?, ?, ?)",
         [(day, int(gtfs.day_base(day)), kind) for day, kind in sorted(types.items())],
     )
+    params: list = [files]
     only = ""
     if lines is not None:
-        only = (
-            "AND line IN (" + ", ".join("'" + line.replace("'", "''") + "'" for line in lines) + ")"
-        )
+        only = "AND line IN (SELECT unnest(?))"
+        params.append(lines)
     con.execute(
         f"""
         CREATE TABLE bus AS
@@ -215,7 +214,7 @@ def load(
             WHERE agency = '{BUS_AGENCY}' {only}
         ) r JOIN days d ON d.service_date = r.day
         """,
-        [files],
+        params,
     )
     con.execute(
         """
@@ -366,8 +365,7 @@ def build(
                 continue
             payload = route_file(con, line, direction, kind, by_type[kind])
             name = f"commute/{line}-{direction}-{kind}.json"
-            raw = write_json(out / name, payload)
-            gzipped = len(gzip.compress((out / name).read_bytes(), 6))
+            raw, gzipped = write_json_measured(out / name, payload, compresslevel=6)
             names.append(name)
             sizes.append((raw, gzipped))
             if gzipped > LIMIT:

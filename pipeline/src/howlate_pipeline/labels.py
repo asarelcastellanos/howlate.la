@@ -123,7 +123,7 @@ def stops(con: duckdb.DuckDBPyConnection, directory: Path) -> dict[str, dict]:
 
 def load(con: duckdb.DuckDBPyConnection, directories: dict[str, Path]) -> dict:
     """Every label, from both feeds, keyed the way the arrivals table is keyed."""
-    catalogue = {"lines": {}, "directions": {}, "stops": {}}
+    catalogue: dict[str, dict] = {"lines": {}, "directions": {}, "stops": {}}
 
     for agency, directory in directories.items():
         for line, meta in lines(con, directory, agency).items():

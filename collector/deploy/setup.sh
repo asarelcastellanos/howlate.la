@@ -24,7 +24,15 @@ COMPONENT="collector"
 echo "==> Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv git
+apt-get install -y -qq curl git
+
+echo "==> Ensuring uv and Python 3.14"
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+fi
+export UV_PYTHON_INSTALL_DIR="$APP_DIR/python"
+install -d -m 0755 "$APP_DIR" "$UV_PYTHON_INSTALL_DIR"
+uv python install 3.14
 
 echo "==> Creating the howlate user"
 # A dedicated user with no login shell: if the collector is ever compromised, it
@@ -41,9 +49,8 @@ else
   git clone --quiet "$REPO" "$APP_DIR/repo"
 fi
 
-echo "==> Installing into a virtualenv"
-python3 -m venv "$APP_DIR/venv"
-"$APP_DIR/venv/bin/pip" install --quiet --upgrade pip
+echo "==> Installing into a Python 3.14 virtualenv"
+uv venv --clear --seed --python 3.14 "$APP_DIR/venv"
 # The package was once called plain "howlate". pip leaves the old one in place
 # when installing under the new name, and a stale copy means "python -m
 # howlate.record" would quietly run last year's code. Drop it if it is there.
@@ -53,6 +60,22 @@ if "$APP_DIR/venv/bin/pip" show howlate >/dev/null 2>&1; then
   "$APP_DIR/venv/bin/pip" uninstall --quiet --yes howlate
 fi
 "$APP_DIR/venv/bin/pip" install --quiet "$APP_DIR/repo/$COMPONENT"
+chmod -R a+rX "$UV_PYTHON_INSTALL_DIR" "$APP_DIR/venv"
+
+echo "==> Configuring journald disk cap"
+# Default journald cap is 10% of the 30 GB disk (~3 GB), which silently eats
+# into the spool budget during verbose outage logs. Cap it at 500 MB.
+install -d -m 0755 /etc/systemd/journald.conf.d
+cat >/etc/systemd/journald.conf.d/howlate.conf <<'EOF'
+[Journal]
+SystemMaxUse=500M
+EOF
+systemctl restart systemd-journald
+
+if [ -f /etc/howlate/env ]; then
+  chmod 0600 /etc/howlate/env
+  chown root:root /etc/howlate/env
+fi
 
 echo "==> Installing services"
 install -m 0644 "$APP_DIR"/repo/"$COMPONENT"/deploy/howlate-*.service /etc/systemd/system/
@@ -70,6 +93,8 @@ systemctl enable howlate-timetable.timer
 # file cleanly before the new version picks up.
 systemctl restart howlate-record.service howlate-upload.service
 systemctl restart howlate-timetable.timer
+# Brief pause so a fast startup crash is caught by is-active below.
+sleep 2
 
 echo
 echo "==> Done. Current state:"

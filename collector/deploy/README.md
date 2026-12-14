@@ -22,7 +22,7 @@ Paths on the machine:
 /opt/howlate/repo          the git checkout, whole repository
 /opt/howlate/venv          the virtualenv, collector dependencies only
 /var/lib/howlate/data      the spool, where files wait to be uploaded
-/etc/howlate/env           the heartbeat URL, root-owned, outside the repo
+/etc/howlate/env           optional heartbeat URLs, root-owned, outside the repo
 ```
 
 The collector writes about 1 GB a day compressed, from roughly 15 GB of raw
@@ -37,15 +37,18 @@ Two things have to exist first, and neither is created by the script.
 how both the uploader and the timetable job authenticate. There is no key file
 anywhere on the machine.
 
-**`/etc/howlate/env`**, holding one line:
+**`/etc/howlate/env`**, holding optional dead-man's-switch heartbeat URLs:
 
 ```
-HOWLATE_HEARTBEAT_URL=https://hc-ping.com/<uuid>
+HOWLATE_HEARTBEAT_URL=https://hc-ping.com/<record-uuid>
+HOWLATE_UPLOAD_HEARTBEAT_URL=https://hc-ping.com/<upload-uuid>
+HOWLATE_TIMETABLE_HEARTBEAT_URL=https://hc-ping.com/<timetable-uuid>
 ```
 
-Owned by root, mode 0640. systemd reads it before dropping to the `howlate`
-user, so the user itself never needs access. The recorder runs fine without this
-file; it just goes unwatched.
+Owned by root, mode 0600 (`setup.sh` enforces `root:root` `0600` when the
+file exists). systemd reads it as root before dropping to the `howlate` user,
+so the user itself never needs filesystem access. Any unset URL simply disables
+that unit's external heartbeat; all three units run fine without the file.
 
 ## Deploying
 
@@ -74,9 +77,9 @@ Healthy output looks like this, with both feeds named and a finished file every
 five minutes:
 
 ```
-  [LACMTA] connected
-  [LACMTA_Rail] connected
-  finished vehicle_positions-20260818T043014Z.jsonl.gz (LACMTA=61402, LACMTA_Rail=6284)
+2026-08-18T04:25:01.123456Z INFO    [record] [LACMTA] connected
+2026-08-18T04:25:01.234567Z INFO    [record] [LACMTA_Rail] connected
+2026-08-18T04:30:14.345678Z INFO    [record] finished vehicle_positions-20260818T043014Z.jsonl.gz (LACMTA=61402, LACMTA_Rail=6284)
 ```
 
 Those counts swing widely by time of day, but they never reach zero. Metro sends
@@ -131,9 +134,13 @@ action needed. Metro handed out a socket that was open but delivering nothing an
 the recorder threw it away. Worth watching only if it repeats for hours, which
 means Metro is consistently serving dead subscriptions.
 
-**The spool directory is growing.** Uploads are failing. Collection continues and
-nothing is lost yet; there are about three weeks of room. Check
-`journalctl -u howlate-upload`.
+**The spool directory is growing (or upload heartbeat failed).** Uploads are
+failing or spool disk usage crossed 80%. Collection continues and nothing is
+lost yet; there are about three weeks of room. The uploader circuit-breaks on
+the first GCS error, backs off up to 5 minutes, and alerts via
+`HOWLATE_UPLOAD_HEARTBEAT_URL`. Check `journalctl -u howlate-upload`. `setup.sh`
+also caps `journald` at `500M` (`/etc/systemd/journald.conf.d/howlate.conf`) so
+outage logs cannot eat into the spool budget.
 
 ## Cold storage
 
@@ -168,8 +175,13 @@ there is no key file on the machine, nothing to rotate, and nothing to leak if
 the instance were compromised.
 
 The collector runs as `howlate`, a system user with no login shell, which cannot
-log in or reach anything outside its own directory.
+log in or reach anything outside its own directory. All three systemd units
+enforce sandboxing (`NoNewPrivileges=true`, `ProtectSystem=strict`,
+`ProtectHome=true`, `PrivateTmp=true`, `ReadWritePaths=/var/lib/howlate`) and
+memory caps (`MemoryMax=512M` for `record`, `256M` for `upload` and
+`timetable`), with `OOMScoreAdjust=-500` protecting `howlate-record` ahead of
+everything else on the 1 GB VM.
 
-The one genuine secret is the heartbeat URL, which lives in a root-owned file
-outside the repository. Anyone holding it can silence the alarm, which is the
-only harm it can do.
+The only genuine secrets are the heartbeat URLs in `/etc/howlate/env`, outside
+the repository. Anyone holding them can silence an alarm, which is the only harm
+they can do.

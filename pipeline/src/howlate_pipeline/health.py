@@ -33,6 +33,8 @@ def parse(document: object) -> tuple[dict, list[dict]] | None:
 
     The report comes from the bucket, so this is where its shape is checked.
     """
+    if not isinstance(document, dict):
+        return None
     try:
         stats = document["stats"]
         row = {
@@ -50,7 +52,7 @@ def parse(document: object) -> tuple[dict, list[dict]] | None:
             "observations": stats["observations"],
         }
         checks = [check_row(check) for check in document["checks"]]
-    except (KeyError, TypeError, AttributeError):
+    except KeyError, TypeError, AttributeError:
         return None
     if not (DAY.fullmatch(str(row["service_date"])) and isinstance(row["ok"], bool)):
         return None
@@ -91,7 +93,7 @@ def document(reports: Path | None, last: str, days: int) -> dict:
         for path in sorted(reports.glob("service_date=*/report.json")):
             try:
                 parsed = parse(json.loads(path.read_text()))
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 parsed = None
             if parsed is None:
                 print(f"  skipped the report in {path.parent.name}: unreadable or missing a field")

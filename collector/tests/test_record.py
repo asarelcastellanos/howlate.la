@@ -129,7 +129,7 @@ async def test_total_silence_raises_the_alarm() -> None:
     pings = []
     original = record.heartbeat
 
-    async def capture(suffix: str = "") -> None:
+    async def capture(suffix: str = "", body: str = "") -> None:
         pings.append(suffix)
 
     record.heartbeat = capture
@@ -155,7 +155,7 @@ async def test_alarm_stays_quiet_while_data_flows() -> None:
     pings = []
     original = record.heartbeat
 
-    async def capture(suffix: str = "") -> None:
+    async def capture(suffix: str = "", body: str = "") -> None:
         pings.append(suffix)
 
     record.heartbeat = capture
@@ -199,7 +199,12 @@ def test_stalled_feeds_still_names_one_quiet_feed() -> None:
 
 
 async def main() -> int:
-    # Minutes in production, seconds here.
+    # Minutes in production, seconds here. Restored in finally.
+    orig_check, orig_stale, orig_alarm = (
+        record.CHECK_SECONDS,
+        record.STALE_SECONDS,
+        record.ALARM_SECONDS,
+    )
     record.CHECK_SECONDS = 0.1
     record.STALE_SECONDS = 1
     record.ALARM_SECONDS = 2
@@ -215,28 +220,34 @@ async def main() -> int:
     ]
 
     failures = 0
-    for name, coroutine in tests:
+    try:
+        for name, coroutine in tests:
+            try:
+                # Bounded, because the thing being tested is a recorder that once
+                # waited sixteen hours for a message. A test of that must fail
+                # rather than join it.
+                await asyncio.wait_for(coroutine, timeout=20)
+                print(f"  ok    {name}")
+            except AssertionError as error:
+                failures += 1
+                print(f"  FAIL  {name}\n          {error}")
+            except TimeoutError:
+                failures += 1
+                print(f"  FAIL  {name}\n          hung, gave up after 20s")
+
         try:
-            # Bounded, because the thing being tested is a recorder that once
-            # waited sixteen hours for a message. A test of that must fail
-            # rather than join it.
-            await asyncio.wait_for(coroutine, timeout=20)
-            print(f"  ok    {name}")
+            test_stalled_feeds_still_names_one_quiet_feed()
+            print("  ok    one quiet feed is still named")
         except AssertionError as error:
             failures += 1
-            print(f"  FAIL  {name}\n          {error}")
-        except TimeoutError:
-            failures += 1
-            print(f"  FAIL  {name}\n          hung, gave up after 20s")
+            print(f"  FAIL  one quiet feed is still named\n          {error}")
+    finally:
+        spool.close()
+        record.CHECK_SECONDS = orig_check
+        record.STALE_SECONDS = orig_stale
+        record.ALARM_SECONDS = orig_alarm
+        shutil.rmtree(directory, ignore_errors=True)
 
-    try:
-        test_stalled_feeds_still_names_one_quiet_feed()
-        print("  ok    one quiet feed is still named")
-    except AssertionError as error:
-        failures += 1
-        print(f"  FAIL  one quiet feed is still named\n          {error}")
-
-    shutil.rmtree(directory, ignore_errors=True)
     print(f"\n{len(tests) + 1 - failures}/{len(tests) + 1} passed")
     return 1 if failures else 0
 

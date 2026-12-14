@@ -20,7 +20,7 @@ python -m howlate_pipeline aggregate
 
 `arrivals` measures one service day and writes one Parquet partition per
 table, about 25 seconds for all 120 lines. `aggregate` reads every partition
-of one layout version and emits the small JSON files a browser fetches. Both
+of one layout version and emits compact JSON summary files. Both
 upload to `gs://howlate-derived`. The live event-driven path is not built.
 
 The layout is versioned, so days written by different code never mix:
@@ -213,9 +213,6 @@ accepts the cost. Only the owner uses it. The guard covers vehicle positions
 under `vehicle_positions/`. Timetables under `gtfs/` are not guarded because the
 whole prefix is 0.2 GB, and `gs://howlate-derived` is not guarded.
 
-Nothing is published yet. Roughly a month of collection is where patterns
-separate from noise, so there is no hurry.
-
 ## What the collector already produces
 
 ```
@@ -341,12 +338,15 @@ The site reads the files `aggregate` writes and nothing else. Each kind of file
 has a JSON Schema (draft 2020-12) in `pipeline/schemas/`:
 
 ```
-index.schema.json     site/index.json
-status.schema.json    site/status.json
-line.schema.json      site/lines/<line>.json
-network.schema.json   site/network.json
-health.schema.json    site/health.json
-current.schema.json   site/current.json, the pointer to the latest run
+index.schema.json             site/index.json
+status.schema.json            site/status.json
+line.schema.json              site/lines/<line>.json
+network.schema.json           site/network.json
+health.schema.json            site/health.json
+current.schema.json           site/current.json, the pointer to the latest run
+commute/index.schema.json     site/commute/index.json
+commute/stops.schema.json     site/commute/stops.json
+commute/slice.schema.json     site/commute/<line>-<dir>-<day_type>.json
 ```
 
 The `description` on each field says what it means, in plain words, for the
@@ -354,18 +354,18 @@ people building the site. Every object sets `additionalProperties: false` and
 lists every key as required. A number or string is `null` only where the code
 can emit null, which today is a stop's `lat` and `lon`.
 
-`pipeline/tests/test_contract.py` builds the site from the hand-made fixture day
-and checks that every file validates. It renames each key in turn, and adds an
-unknown key to each object, and checks that validation fails. It also fails when
-`aggregate` writes a kind of file with no schema, or a schema has no file. A
-change to an output field needs its schema in the same PR.
+`pipeline/tests/test_contract.py` builds the site and commute files from the
+hand-made fixture day and checks that every file validates. It renames each key
+in turn, and adds an unknown key to each object, and checks that validation
+fails. It also fails when `aggregate` writes a kind of file with no schema, or a
+schema has no file. A change to an output field needs its schema in the same PR.
 
-The schemas are not part of the runtime. The image copies `pipeline/src` only,
-and `jsonschema` is in the `test` extra, not in `requirements.lock`. The test
-skips only when it is not in a checkout, as in the container job, which mounts
-`pipeline/tests` alone. `npm run types` in `web/` generates
-`web/src/lib/data/types.ts` from these schemas, and CI fails when the committed
-file is stale. See "Data" in `web/README.md`.
+The schemas themselves are not part of the runtime (`jsonschema` stays in the
+`test` extra, not in `requirements.lock`), while `howlate_pipeline/validate.py`
+runs a zero-dependency structural check (required keys, types, finite numbers,
+coverage bounds) right before `aggregate.upload()` so malformed output never
+reaches Cloud Storage or R2. The contract test skips only when it is not in a checkout, as in the container
+job, which mounts `pipeline/tests` alone.
 
 ## Copying the site to R2
 
@@ -375,7 +375,9 @@ run to the R2 bucket `howlate`. It uploads every file under `site/runs/<run>/`,
 then writes `site/current.json` last, and only if the derived bucket still names
 that run. A copy that fails partway leaves R2 on the previous complete run. A
 successful copy deletes R2 runs the pointer does not list, except the runs R2's
-own pointer named before that copy, which the next copy deletes. A failed copy leaves
+own pointer named before that copy, which the next copy deletes. If reading R2's
+previous pointer fails with a transport/5xx error, pruning is skipped rather
+than risking deleting a run clients are still loading. A failed copy leaves
 the graded days and the Cloud Storage site saved, but `daily` exits non-zero and
 pings failure.
 
@@ -442,9 +444,8 @@ python -m howlate_pipeline publish-r2 [--run 20261115T130000Z-a1b2c3]
 ```
 
 The files are public and read-only, so `deploy/r2-cors.json` lets any origin GET
-and HEAD them. The origin stays `*` because the data is public, and because
-preview deployments on pages.dev subdomains need to read it. The site reads the
-bucket through the custom domain `https://data.howlate.la`. Paste it in the dashboard under the bucket's Settings, CORS
+and HEAD them. The data is served through the custom domain
+`https://data.howlate.la`. Paste it in the dashboard under the bucket's Settings, CORS
 Policy. Wrangler takes the same rules in its own shape:
 `npx wrangler r2 bucket cors set howlate --file pipeline/deploy/r2-cors.wrangler.json`.
 At 20 MB a day, about 0.6 GB a month leaves Google Cloud, cents at $0.12/GB.
@@ -458,9 +459,32 @@ rounded to 10 seconds and coded as the change from the stop before, and each pat
 timetable offset at every stop it was measured at, coded the same way. The format is in the
 docstring of `howlate_pipeline/commute.py`, and the reasons and the 450,000 byte limit are in
 [ADR-0004](../docs/adr/0004-split-commute-files-by-direction-and-day-type.md). A file over the
-limit gzipped makes `build_site` return 1, so the daily job reports the day as failed, and the site
-is still published. `scripts/commute_build.py` runs the whole build on the backfill VM over 56
+limit gzipped, an unsafe line name, or a window with no day types makes
+`build_site` refuse to upload to Cloud Storage and return 1, and `daily` skips
+the R2 copy and pings failure—leaving the previous complete site live.
+`scripts/commute_build.py` runs the whole build on the backfill VM over 56
 days and reports file count, sizes, time and peak memory.
+
+## Runtime hardening & observability
+
+- **Logging (`log.py`):** `__main__.py` logs lifecycle events (daily start/end,
+  graded days, site uploads, and failures) to stderr as Cloud-Logging-compatible
+  JSON (`severity`, `job`, `message`, structured fields) on Cloud Run
+  (`CLOUD_RUN_JOB`/`K_SERVICE` set) or when `HOWLATE_LOG_FORMAT=json`, and as
+  readable lines locally.
+- **GCS reliability (`gcs.py`):** Blob downloads (`arrivals`, `gtfs`,
+  `aggregate`, `r2`), uploads (`arrivals`, `aggregate`), and deletes use
+  `DEFAULT_RETRY` with a 120s timeout; `aggregate.upload()` uses an 8-worker
+  thread pool for site files before atomically swapping `current.json` with
+  `if_generation_match`.
+- **Memory & atomic writes:** `daily` clears remaining raw partitions
+  (`backfill.clear_raw_cache()`) before `build_site()` to free ~2 GB on Cloud
+  Run's 16 GiB `tmpfs`. Parquet and JSON outputs write to `.partial` and
+  atomically replace targets; DuckDB connections close in `finally:`.
+- **Heartbeats:** `heartbeat()` makes up to 3 attempts (1s and 2s backoff) on
+  delivery errors; callers (`failure_lines()` and `run_daily()`) run `redact()`
+  to strip URLs, `gs://`/`s3://` paths, and emails from error text before
+  sending pings.
 
 ## Measured
 
