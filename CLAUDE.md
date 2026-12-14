@@ -1,7 +1,8 @@
 # HowLate
 
 Records where LA Metro's buses and trains actually are, grades every scheduled
-stop against the timetable, and will publish the result at howlate.la.
+stop against the timetable, and publishes the resulting JSON datasets to
+Cloudflare R2 (`data.howlate.la`).
 
 ## Layout
 
@@ -10,24 +11,25 @@ collector/   Runs on the VM. Holds Metro's two live feeds open and writes
              everything to gs://howlate-raw. The only part where a failure
              loses data for good.
 pipeline/    Runs elsewhere. Reads the raw archive, writes graded arrivals and
-             the site's JSON to gs://howlate-derived.
-web/         The public site. Stack decisions and commands are in
-             web/README.md.
-docs/        The release plan.
+             published JSON to gs://howlate-derived and Cloudflare R2.
+docs/        Short Architecture Decision Records (ADRs).
 ```
 
-Each package installs on its own. Never add a pipeline or site dependency to
-`collector/pyproject.toml`, because that puts it on the VM.
+Each package installs on its own. Never add a pipeline dependency to
+`collector/pyproject.toml`, because that puts it on the collector VM.
 
 ## Commands
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e collector -e "pipeline[test]" ruff
-.venv/bin/python collector/tests/test_record.py   # collector tests
-.venv/bin/python -m pytest pipeline/tests         # pipeline tests
-.venv/bin/ruff check .                            # lint
-.venv/bin/ruff format --check .                   # formatting
+python3.14 -m venv .venv
+.venv/bin/pip install -e collector -e "pipeline[test]" ruff==0.17.4 mypy==2.4.1
+.venv/bin/python collector/tests/test_collector_unit.py
+.venv/bin/python collector/tests/test_lifecycle.py
+.venv/bin/python collector/tests/test_record.py
+.venv/bin/python -m pytest pipeline/tests -q
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/mypy --ignore-missing-imports --python-version 3.14 collector/src pipeline/src
 ```
 
 ## Rules that protect the data
@@ -49,7 +51,7 @@ python3 -m venv .venv
   `arrivals` and `backfill` runs cost $22.60 in a project that costs about $2 a
   month.
 - This covers `arrivals` and `backfill` without `--raw-dir`, and
-  `gcloud storage cp`, `gcloud storage rsync` and `gsutil` on
+  `gcloud storage cp`, `gcloud storage rsync`, and `gsutil` on
   `gs://howlate-raw`.
 - Grading that needs the archive runs on the backfill VM, which reads for free.
   Use `pipeline/deploy/backfill-vm.sh`.
@@ -63,12 +65,11 @@ python3 -m venv .venv
 
 ## How work ships
 
-- Versions and their tests are in `docs/release-plan.md`. Each version is a
-  GitHub milestone, and each issue in it is one PR.
-- Feature branches are named `v0.X/short-name` and merge into
-  `release/vX.Y.Z`. The release branch merges into `main` only with the
-  owner's approval.
-- Every PR follows the `ship-a-change` process. Review rules are in
-  `REVIEW.md`.
-- Commit messages and PR descriptions follow the `git-messages` skill, with no
-  AI attribution.
+- Use conventional git branch names (`feat/`, `fix/`, `refactor/`, `chore/`,
+  `docs/`, `test/`). Do not use version numbers in branch names.
+- Never commit or push directly to `main`. Open a PR to `main` and merge only
+  with the owner's approval.
+- Write commit subjects in the imperative at 50 characters or fewer, with a 1 to
+  5 bullet body explaining what changed and why. Add no AI attribution to
+  commits, PRs, issues, or docs.
+- Project review rules are in `REVIEW.md`.
