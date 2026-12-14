@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("howlate_collector.spool")
 
 # Relative on purpose. systemd sets WorkingDirectory to /var/lib/howlate, so
 # this resolves there on the VM and to ./data in the repository when run by hand.

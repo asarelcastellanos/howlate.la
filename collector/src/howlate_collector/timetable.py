@@ -36,7 +36,7 @@ from google.cloud import storage
 
 from howlate_collector import BUCKET, log, routes
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("howlate_collector.timetable")
 
 PREFIX = "gtfs"
 

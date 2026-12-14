@@ -312,6 +312,15 @@ class RecordErrorHandlingTests(unittest.TestCase):
         with self.assertRaises(record.SpoolWriteError):
             asyncio.run(run())
 
+    def test_all_collector_loggers_sit_under_howlate_collector_namespace(self) -> None:
+        # When run via `python -m howlate_collector.record`, __name__ is "__main__",
+        # so module loggers must name howlate_collector.* explicitly to reach log.configure().
+        for mod in (record, upload, timetable, spool):
+            self.assertTrue(
+                mod.logger.name.startswith("howlate_collector."),
+                f"{mod} logger {mod.logger.name!r} would miss log.configure()",
+            )
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
