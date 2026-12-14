@@ -39,7 +39,7 @@ import websockets
 from howlate_collector import log, routes
 from howlate_collector.spool import DATA_DIR, RotatingFile, compress, recover_orphans
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("howlate_collector.record")
 
 ROTATE_SECONDS = 5 * 60
 

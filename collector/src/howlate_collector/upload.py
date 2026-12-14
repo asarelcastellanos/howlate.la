@@ -30,7 +30,7 @@ from google.cloud import storage
 from howlate_collector import BUCKET, log
 from howlate_collector.spool import DATA_DIR, PREFIX
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("howlate_collector.upload")
 
 # How often to look for newly finished files when healthy.
 SWEEP_SECONDS = 30
