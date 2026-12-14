@@ -30,5 +30,15 @@ RestartSec=5
 KillSignal=SIGTERM
 TimeoutStopSec=60
 
+# Resource & sandboxing hardening for the 1 GB e2-micro. OOMScoreAdjust protects
+# the recorder (the only process whose death loses data) ahead of upload/timetable.
+OOMScoreAdjust=-500
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/howlate
+
 [Install]
 WantedBy=multi-user.target

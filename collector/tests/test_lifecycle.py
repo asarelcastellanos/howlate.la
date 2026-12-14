@@ -11,10 +11,10 @@ is checked rather than trusted:
 - Only vehicle_positions/ moves. gtfs/ holds the timetables every regrade
   reads, and moving it would add a retrieval fee to every one of them.
 - Positions go to Coldline at 30 days and Archive at 365. The daily job grades
-  the seven days ending two days back, each with the UTC partitions either
-  side of it, so it reads raw files up to about ten days old and never pays a
-  retrieval fee; a backfill or regrade of older days does, at $0.02/GB
-  (Coldline) or $0.05/GB (Archive).
+  the seven days ending yesterday (at 08:00 Pacific), each with the UTC
+  partitions either side of it, so it reads raw files up to about nine days old
+  and never pays a retrieval fee; a backfill or regrade of older days does, at
+  $0.02/GB (Coldline) or $0.05/GB (Archive).
 - Each rule matches only the class it moves from, so an object moves forward
   one step at a time and never back to a warmer class.
 - The file holds the rule list and nothing else, and each rule only the keys

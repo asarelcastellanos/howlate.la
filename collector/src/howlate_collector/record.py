@@ -26,7 +26,9 @@ gone. Almost every decision in this file follows from that.
 """
 
 import asyncio
+import logging
 import os
+import random
 import signal
 import time
 from collections import Counter
@@ -34,8 +36,10 @@ from collections import Counter
 import requests
 import websockets
 
-from howlate_collector import routes
+from howlate_collector import log, routes
 from howlate_collector.spool import DATA_DIR, RotatingFile, compress, recover_orphans
+
+logger = logging.getLogger(__name__)
 
 ROTATE_SECONDS = 5 * 60
 
@@ -44,7 +48,7 @@ ROTATE_SECONDS = 5 * 60
 # relied on to drive anything. This doubles as how long it takes to notice a
 # stop signal, which is why it is one second and not ten: waiting ten seconds
 # for Ctrl-C is miserable.
-CHECK_SECONDS = 1
+CHECK_SECONDS: float = 1
 
 # How long a connected feed may deliver nothing before its socket is treated as
 # dead and replaced. Both feeds send around the clock: across the first 1,422
@@ -53,12 +57,12 @@ CHECK_SECONDS = 1
 # messages, at 3am and 2am respectively. So five minutes of silence is already
 # far outside anything Metro has ever done, while being several times longer
 # than the slowest reconnection.
-STALE_SECONDS = 5 * 60
+STALE_SECONDS: float = 5 * 60
 
 # How long nothing at all may reach the spool before the alarm goes up. Longer
 # than STALE_SECONDS on purpose, so a feed that goes quiet gets one reconnection
 # to fix itself before anybody is woken.
-ALARM_SECONDS = 10 * 60
+ALARM_SECONDS: float = 10 * 60
 
 # How many files in a row one feed may contribute nothing to before it is
 # treated as broken rather than merely quiet. Three files is fifteen minutes,
@@ -71,7 +75,7 @@ SILENT_FILES = 3
 HEARTBEAT_URL = os.environ.get("HOWLATE_HEARTBEAT_URL", "")
 
 
-async def heartbeat(suffix: str = "") -> None:
+async def heartbeat(suffix: str = "", body: str = "") -> None:
     """Report in, so that silence from this machine is itself an alarm.
 
     Nothing inside a process can notice its own absence, or that it is still
@@ -83,10 +87,26 @@ async def heartbeat(suffix: str = "") -> None:
     """
     if not HEARTBEAT_URL:
         return
+
+    def _send() -> None:
+        if body:
+            response = requests.post(HEARTBEAT_URL + suffix, data=body.encode("utf-8"), timeout=10)
+        else:
+            response = requests.get(HEARTBEAT_URL + suffix, timeout=10)
+        response.raise_for_status()
+
     try:
-        await asyncio.to_thread(requests.get, HEARTBEAT_URL + suffix, timeout=10)
+        await asyncio.to_thread(_send)
     except Exception as error:
-        print(f"  heartbeat failed ({type(error).__name__}), continuing anyway")
+        logger.warning("heartbeat failed (%s), continuing anyway", type(error).__name__)
+
+
+class SpoolWriteError(OSError):
+    """Raised when writing a received frame to local disk fails (e.g. ENOSPC).
+
+    Kept distinct from network errors so feed() does not swallow disk exhaustion
+    as a WebSocket disconnect and silently reconnect in a loop.
+    """
 
 
 async def feed(agency: str, codes: list[str], spool: RotatingFile, stopping: asyncio.Event) -> None:
@@ -114,7 +134,7 @@ async def feed(agency: str, codes: list[str], spool: RotatingFile, stopping: asy
             # Metro to acknowledge a disconnect it never acknowledges. We are
             # only ever reading, so there is nothing to lose by not waiting.
             async with websockets.connect(url, close_timeout=1) as socket:
-                print(f"  [{agency}] connected")
+                logger.info("[%s] connected", agency)
                 backoff = 1.0
                 last_message = time.monotonic()
 
@@ -129,35 +149,45 @@ async def feed(agency: str, codes: list[str], spool: RotatingFile, stopping: asy
                         # opens a new one immediately. No backoff: this is not a
                         # server refusing connections, it is one handing out a
                         # connection that does not work, and the next one may.
-                        print(
-                            f"  [{agency}] connected but silent for "
-                            f"{quiet / 60:.0f} min, reconnecting"
+                        logger.warning(
+                            "[%s] connected but silent for %.0f min, reconnecting",
+                            agency,
+                            quiet / 60,
                         )
                         break
 
                     last_message = time.monotonic()
-                    spool.write(agency, message)
+                    try:
+                        spool.write(agency, message)
+                    except OSError as error:
+                        raise SpoolWriteError(
+                            error.errno, f"spool write failed: {error}"
+                        ) from error
 
-        except asyncio.CancelledError:
+        except asyncio.CancelledError, SpoolWriteError:
             raise
         except Exception as error:
             if stopping.is_set():
                 break
-            print(
-                f"  [{agency}] lost connection ({type(error).__name__}), retrying in {backoff:.0f}s"
+            # Small jitter keeps bus and rail feeds from reconnecting in lockstep.
+            delay = backoff * random.uniform(0.8, 1.2)
+            logger.warning(
+                "[%s] lost connection (%s), retrying in %.1fs",
+                agency,
+                type(error).__name__,
+                delay,
             )
 
-            waited = 0.0
-            while waited < backoff and not stopping.is_set():
-                await asyncio.sleep(1)
-                waited += 1
+            deadline = time.monotonic() + delay
+            while time.monotonic() < deadline and not stopping.is_set():
+                await asyncio.sleep(min(1.0, max(0.05, deadline - time.monotonic())))
 
             # Back off so a long outage does not hammer Metro, but cap it so
             # recovery is never more than a minute away.
-            backoff = min(backoff * 2, 60)
+            backoff = min(backoff * 2, 60.0)
 
 
-def stalled_feeds(silent: Counter, counted: Counter, agencies: list[str]) -> list[str]:
+def stalled_feeds(silent: Counter[str], counted: Counter[str], agencies: list[str]) -> list[str]:
     """Tally one finished file against the silence counters, naming any feed now stalled.
 
     Only ever called for a file that had something in it, so at least one feed
@@ -183,15 +213,20 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event) -> None:
     nothing to say.
     """
     agencies = list(routes.FEEDS)
-    silent = Counter()
+    silent: Counter[str] = Counter()
     last_delivery = time.monotonic()
 
     while not stopping.is_set():
         await asyncio.sleep(CHECK_SECONDS)
         if not spool.due():
             if time.monotonic() - last_delivery >= ALARM_SECONDS:
-                print(f"  nothing from either feed in {ALARM_SECONDS // 60} min, raising the alarm")
-                await heartbeat("/fail")
+                logger.error(
+                    "nothing from either feed in %d min, raising the alarm",
+                    int(ALARM_SECONDS // 60),
+                )
+                await heartbeat(
+                    "/fail", f"no messages from either feed in {int(ALARM_SECONDS // 60)}m"
+                )
                 # Reset, so a long outage reports every ALARM_SECONDS rather
                 # than once. A watcher hearing nothing further cannot tell a
                 # continuing outage from a recovery it missed.
@@ -207,14 +242,18 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event) -> None:
         # seconds, and doing it here would stall both feeds for that long.
         shipped = await asyncio.to_thread(compress, finished)
         tally = ", ".join(f"{name}={count}" for name, count in sorted(counted.items()))
-        print(f"  finished {shipped.name} ({tally})")
+        logger.info("finished %s (%s)", shipped.name, tally)
 
         stalled = stalled_feeds(silent, counted, agencies)
         if stalled:
             # Deliberately not gating the ordinary heartbeat on both feeds being
             # healthy: a thirty-second rail reconnect would then raise an alarm.
-            print(f"  nothing from {', '.join(stalled)} in {SILENT_FILES} files, raising the alarm")
-            await heartbeat("/fail")
+            logger.error(
+                "nothing from %s in %d files, raising the alarm",
+                ", ".join(stalled),
+                SILENT_FILES,
+            )
+            await heartbeat("/fail", f"stalled feeds ({SILENT_FILES} files): {', '.join(stalled)}")
         else:
             # After compressing, not before, so a heartbeat means the whole
             # chain worked rather than just the socket. A compressor that had
@@ -238,30 +277,39 @@ async def record() -> None:
         loop.add_signal_handler(sig, stopping.set)
 
     listed = ", ".join(f"{len(codes)} {agency}" for agency, (codes, _) in routes.FEEDS.items())
-    print(f"recording {listed} to {DATA_DIR}/")
-    print(f"starting a new file every {ROTATE_SECONDS} seconds")
-    print("press Ctrl-C to stop\n")
+    logger.info("recording %s to %s/ (rotate=%ds)", listed, DATA_DIR, ROTATE_SECONDS)
 
     try:
-        # Each feed swallows its own errors, so anything reaching here is a bug
-        # rather than a bad night on the network. Letting it take the group down
-        # and be restarted is the right answer to a bug; limping along
+        # Each feed swallows its own network errors, so anything reaching here
+        # is a bug or local disk failure (SpoolWriteError). Letting it take the
+        # group down and be restarted is the right answer; limping along
         # half-connected, quietly recording half the network, is not.
         async with asyncio.TaskGroup() as group:
             for agency, (codes, _) in routes.FEEDS.items():
                 group.create_task(feed(agency, codes, spool, stopping))
             group.create_task(rotator(spool, stopping))
+    except BaseException as error:
+        if not isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
+            logger.critical("recorder aborted: %s", error)
+            await heartbeat("/fail", f"recorder crashed: {type(error).__name__}: {error}")
+        raise
     finally:
         # Runs on a stop signal and on any error, so the file in progress is
         # finished rather than left looking like it is still being written.
         # Compressed inline: there may be no loop left to await a thread on.
-        print("\nstopping")
-        finished, _ = spool.close()
-        if finished is not None:
-            compress(finished)
+        logger.info("stopping recorder")
+        try:
+            finished, _ = spool.close()
+            if finished is not None:
+                compress(finished)
+        except OSError as error:
+            # Keep the original failure visible; recover_orphans() will pick up
+            # the .raw file once disk space is restored.
+            logger.error("shutdown flush/compress failed: %s", error)
 
 
 def main() -> None:
+    log.configure("record")
     asyncio.run(record())
 
 
