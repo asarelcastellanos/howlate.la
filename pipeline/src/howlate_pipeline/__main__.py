@@ -37,6 +37,7 @@ R2_PUBLIC_URL fails the run. `publish-r2` does not read R2_PUBLIC_URL.
 """
 
 import argparse
+import logging
 import os
 import re
 import sys
@@ -59,9 +60,13 @@ from howlate_pipeline import (
     commute,
     gtfs,
     labels,
+    log,
     r2,
     report,
+    validate,
 )
+
+logger = logging.getLogger("howlate_pipeline")
 
 # Measured 2026-11-13 to 2026-11-16: the last bus report for a service day came
 # between 05:49 and 06:12 Pacific the next morning, because the timetable has
@@ -180,34 +185,39 @@ def grade_day(
         sys.exit(f"no raw files found for {service_date}")
 
     con = arrivals.connect()
-    arrivals.load_observations(con, files, service_date)
+    try:
+        arrivals.load_observations(con, files, service_date)
 
-    # After the observations, because the timetable is chosen by how many of the
-    # reported trip_ids it holds. Before any download, so a day with no raw files
-    # costs no timetable.
-    print(f"timetables for {service_date}:")
-    read: dict[str, list[Path]] = {}
-    directories = timetables or gtfs.prepare(
-        bucket(), service_date, cache / "gtfs", arrivals.observed_trip_ids(con), read
-    )
-    arrivals.load_schedule(con, directories, service_date, read)
-    arrivals.match_rail_runs(con, directories, service_date)
-    arrivals.match(con, service_date)
-    arrivals.interpolate(con)
-    arrivals.trips(con)
+        # After the observations, because the timetable is chosen by how many of the
+        # reported trip_ids it holds. Before any download, so a day with no raw files
+        # costs no timetable.
+        print(f"timetables for {service_date}:")
+        read: dict[str, list[Path]] = {}
+        directories = timetables or gtfs.prepare(
+            bucket(), service_date, cache / "gtfs", arrivals.observed_trip_ids(con), read
+        )
+        arrivals.load_schedule(con, directories, service_date, read)
+        arrivals.match_rail_runs(con, directories, service_date)
+        arrivals.match(con, service_date)
+        arrivals.interpolate(con)
+        arrivals.trips(con)
 
-    # The old report goes first. Until the new one is saved, nothing on disk
-    # may claim this day is finished.
-    (out / report_path(service_date)).unlink(missing_ok=True)
-    written = arrivals.write(con, out, service_date)
-    path = written["arrivals"]
-    size = path.stat().st_size
-    rows = con.sql("SELECT count(*) FROM arrivals").fetchone()[0]
+        # The old report goes first. Until the new one is saved, nothing on disk
+        # may claim this day is finished.
+        (out / report_path(service_date)).unlink(missing_ok=True)
+        written = arrivals.write(con, out, service_date)
+        path = written["arrivals"]
+        size = path.stat().st_size
+        row = con.sql("SELECT count(*) FROM arrivals").fetchone()
+        rows = row[0] if row is not None else 0
 
-    report.show(con, service_date)
-    # Saved last so that, in the bucket, a report is the sign a day finished.
-    saved = report.document(con, service_date)
-    written["reports"] = report.save(saved, out / report_path(service_date))
+        # Compute the report document once and render stdout from it, avoiding
+        # running every report SQL query twice per day.
+        saved = report.document(con, service_date)
+        report.print_document(saved, service_date)
+        written["reports"] = report.save(saved, out / report_path(service_date))
+    finally:
+        con.close()
     print(
         f"\n  wrote {path} ({size / 1e6:.1f} MB, {rows:,} rows, "
         f"{size / rows if rows else 0:.1f} bytes/row) in {time.monotonic() - started:.0f}s"
@@ -220,6 +230,17 @@ def grade_day(
     # A failed check is not a failed run: the day's numbers are written either
     # way. The status is here so a scheduler shows a red job rather than burying
     # a drifting feed in a log nobody reads.
+    logger.info(
+        "graded service day",
+        extra={
+            "fields": {
+                "service_date": service_date,
+                "rows": rows,
+                "ok": bool(saved["ok"]),
+                "elapsed_s": round(time.monotonic() - started, 1),
+            }
+        },
+    )
     return 0 if saved["ok"] else 2
 
 
@@ -275,13 +296,20 @@ def heartbeat(ok: bool, summary: str) -> None:
     url = os.environ.get("HOWLATE_HEARTBEAT_URL", "").strip()
     if not url:
         return
-    try:
-        request = urllib.request.Request(
-            url if ok else f"{url}/fail", data=summary.encode()[:10_000], method="POST"
-        )
-        urllib.request.urlopen(request, timeout=10).close()
-    except Exception as error:
-        print(f"  heartbeat failed: {type(error).__name__}")
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            request = urllib.request.Request(
+                url if ok else f"{url}/fail", data=summary.encode()[:10_000], method="POST"
+            )
+            urllib.request.urlopen(request, timeout=10).close()
+            return
+        except Exception as error:
+            last_error = error
+            if attempt < 2:
+                time.sleep(attempt + 1)
+    if last_error is not None:
+        print(f"  heartbeat failed: {type(last_error).__name__}")
 
 
 # A URL runs to the next whitespace. Stopping at a quote or bracket left the tail
@@ -393,8 +421,11 @@ def run_daily(args: argparse.Namespace) -> int:
     the first non-empty line of its error. When the days do not fit in the ping,
     it says how many it left out.
     """
-    # Set in the image, so each run's log shows which code it ran.
-    print(f"howlate-pipeline at commit {os.environ.get('HOWLATE_COMMIT', 'unknown')}")
+    commit = os.environ.get("HOWLATE_COMMIT", "unknown")
+    print(f"howlate-pipeline at commit {commit}")
+    logger.info(
+        "starting daily run", extra={"fields": {"commit": commit, "catch_up": args.catch_up}}
+    )
     last = backfill.parse_day(yesterday())
     first = last - timedelta(days=args.catch_up - 1)
     bucket = Bucket()
@@ -415,6 +446,9 @@ def run_daily(args: argparse.Namespace) -> int:
             is_done=report_exists(bucket, args.out, upload=True),
             after_day=lambda day: backfill.prune_cache(args.cache, day),
         )
+        # Free remaining D and D+1 raw partitions (~2 GB on Cloud Run tmpfs)
+        # before fetching all historical Parquet and building the site.
+        backfill.clear_raw_cache(args.cache)
         code = backfill.exit_code(result)
         summary = ", ".join(f"{key} {len(days)}" for key, days in result.items())
         graded = args.cache / "graded" / arrivals.VERSION
@@ -425,16 +459,22 @@ def run_daily(args: argparse.Namespace) -> int:
             heartbeat(False, ping_body(f"no finished day to publish: {summary}", failures, result))
             return code or 1
         site_code = build_site(bucket, graded, cache=args.cache, out=args.out / "site")
-        r2_problem = copy_to_r2(bucket, args.out / "site")
-        if site_code and not r2_problem:
-            r2_problem = "the commute build failed, see the run log"
+        if site_code:
+            r2_problem: str | None = "site build failed; skipped GCS/R2 publish, see the run log"
+        else:
+            r2_problem = copy_to_r2(bucket, args.out / "site")
     except BaseException as error:
+        logger.error("daily run crashed", extra={"fields": {"error": redact(repr(error))}})
         heartbeat(False, f"daily run crashed: {redact(repr(error))}")
         raise
 
     if r2_problem:
+        logger.error(
+            "daily run failed", extra={"fields": {"problem": r2_problem, "summary": summary}}
+        )
         heartbeat(False, ping_body(f"{r2_problem}. {summary}", failures, result))
         return code or 1
+    logger.info("daily run finished", extra={"fields": {"code": code, "summary": summary}})
     heartbeat(code == 0, ping_body(summary, failures, result))
     return code
 
@@ -517,49 +557,57 @@ def build_site(
     """
     started = time.monotonic()
     con = arrivals.connect()
+    try:
+        first, last, days = aggregate.load(con, arrivals_dir)
+        print(f"{days} service day(s) collected, {first} to {last}")
+        if days < 20:
+            # Said plainly rather than hidden, because every median below rests on it.
+            print(
+                f"  NOTE only {days} day(s) of data. Roughly a month is where "
+                f"patterns separate from noise, so treat these as provisional."
+            )
 
-    first, last, days = aggregate.load(con, arrivals_dir)
-    print(f"{days} service day(s) collected, {first} to {last}")
-    if days < 20:
-        # Said plainly rather than hidden, because every median below rests on it.
+        print("labels:")
+        directories = timetables or gtfs.prepare(bucket(), last.replace("-", ""), cache / "gtfs")
+        catalogue = labels.load(con, directories)
         print(
-            f"  NOTE only {days} day(s) of data. Roughly a month is where "
-            f"patterns separate from noise, so treat these as provisional."
+            f"  {len(catalogue['lines'])} lines, {len(catalogue['directions'])} directions, "
+            f"{len(catalogue['stops']):,} stops named"
         )
 
-    print("labels:")
-    directories = timetables or gtfs.prepare(bucket(), last.replace("-", ""), cache / "gtfs")
-    catalogue = labels.load(con, directories)
-    print(
-        f"  {len(catalogue['lines'])} lines, {len(catalogue['directions'])} directions, "
-        f"{len(catalogue['stops']):,} stops named"
-    )
+        written, names = aggregate.build(
+            con,
+            catalogue,
+            out,
+            first,
+            last,
+            days,
+            reports or aggregate.reports_beside(arrivals_dir),
+        )
+        biggest = max(written, key=lambda row: row[2], default=None)
+        total = sum(row[1] for row in written)
 
-    written, names = aggregate.build(
-        con, catalogue, out, first, last, days, reports or aggregate.reports_beside(arrivals_dir)
-    )
-    biggest = max(written, key=lambda row: row[2])
-    total = sum(row[1] for row in written)
+        print("commute:")
+        latest = last.replace("-", "")
+        window_days = commute.graded_days(arrivals_dir, latest)
+        seen = commute.observed_trips(con, commute.window_files(arrivals_dir, latest))
 
-    print("commute:")
-    latest = last.replace("-", "")
-    window_days = commute.graded_days(arrivals_dir, latest)
-    seen = commute.observed_trips(con, commute.window_files(arrivals_dir, latest))
+        def timetable(day: str) -> Path:
+            if timetables:
+                return timetables[BUS_AGENCY]
+            return gtfs.prepare(
+                bucket(),
+                day,
+                cache / "gtfs",
+                {BUS_AGENCY: seen.get(day, set())},
+                feeds={"gtfs_bus": BUS_AGENCY},
+            )[BUS_AGENCY]
 
-    def timetable(day: str) -> Path:
-        if timetables:
-            return timetables[BUS_AGENCY]
-        return gtfs.prepare(
-            bucket(),
-            day,
-            cache / "gtfs",
-            {BUS_AGENCY: seen.get(day, set())},
-            feeds={"gtfs_bus": BUS_AGENCY},
-        )[BUS_AGENCY]
-
-    types = commute.day_types(window_days, timetable)
-    commute_names, over, stats = commute.build(con, arrivals_dir, latest, types, catalogue, out)
-    names += commute_names
+        types = commute.day_types(window_days, timetable)
+        commute_names, over, stats = commute.build(con, arrivals_dir, latest, types, catalogue, out)
+        names += commute_names
+    finally:
+        con.close()
     print(
         f"  {stats['files']} files + stops.json + index.json, {stats['total_raw'] / 1e6:.1f} MB raw, "
         f"largest {stats['largest_gzip']:,} bytes gzipped, median {stats['median_gzip']:,.0f}"
@@ -577,12 +625,18 @@ def build_site(
     print(
         f"\n  wrote {len(written)} line files + index.json + status.json + network.json + health.json to {out}"
     )
-    print(
-        f"  {total / 1e6:.2f} MB total, largest is line {biggest[0]} at "
-        f"{biggest[1] / 1e3:.0f} KB ({biggest[2] / 1e3:.0f} KB gzipped)"
-    )
-    if upload:
+    if biggest is not None:
+        print(
+            f"  {total / 1e6:.2f} MB total, largest is line {biggest[0]} at "
+            f"{biggest[1] / 1e3:.0f} KB ({biggest[2] / 1e3:.0f} KB gzipped)"
+        )
+    if failed:
+        logger.error("refusing to upload site: commute build failed")
+        print("  refusing to upload site: commute build failed")
+    elif upload:
+        validate.site_output(out, names)
         count, where = aggregate.upload(bucket(), out, names)
+        logger.info("uploaded site", extra={"fields": {"files": count, "where": where}})
         print(f"  uploaded {count} files to {where}")
 
     print(f"  in {time.monotonic() - started:.0f}s")
@@ -713,6 +767,7 @@ def main() -> None:
     every.set_defaults(run=run_aggregate)
 
     args = parser.parse_args()
+    log.configure(args.job)
     sys.exit(args.run(args))
 
 

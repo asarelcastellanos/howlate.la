@@ -53,7 +53,8 @@ def parse_day(text: str) -> datetime:
     if not match:
         raise SystemExit(f"{text!r} is not a day; write it as YYYY-MM-DD")
     try:
-        return datetime(*(int(part) for part in match.groups() if part is not None))
+        year, month, day = (int(part) for part in match.groups() if part is not None)
+        return datetime(year, month, day)
     except ValueError:
         raise SystemExit(f"{text!r} is not a real date") from None
 
@@ -91,6 +92,18 @@ def prune_cache(cache: Path, service_date: str) -> None:
                 stuck.append(f"{partition.name}: {error}")
     if stuck:
         raise OSError(f"could not delete cached partitions: {', '.join(sorted(stuck))}")
+
+
+def clear_raw_cache(cache: Path) -> None:
+    """Delete all cached raw partitions after grading finishes.
+
+    On Cloud Run /work is backed by RAM (16 GiB shared with DuckDB). Removing
+    the ~2 GB of remaining D and D+1 raw partitions before aggregate/commute
+    runs keeps peak memory well below the container limit.
+    """
+    root = cache / "vehicle_positions"
+    if root.exists():
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def run(

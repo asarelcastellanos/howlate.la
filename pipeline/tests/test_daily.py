@@ -253,7 +253,6 @@ def test_a_day_with_no_raw_files_raises_the_alarm_and_names_the_day(monkeypatch,
     monkeypatch.setattr(cli.arrivals, "fetch_raw", lambda client, day, cache, allow_egress: [])
     assert run() == 1
     assert run.pings == [False]
-    # The heartbeat summary only counts days. The day is named in the log.
     log = capsys.readouterr().out
     assert "20261107 failed: SystemExit('no raw files found for 20261107')" in log
     assert "errors: 20261107" in log
@@ -587,13 +586,41 @@ def test_heartbeat_pings_the_url_or_its_fail_endpoint(monkeypatch):
     assert opened.urls == ["https://hc-ping.com/abc", "https://hc-ping.com/abc/fail"]
 
 
-def test_a_failed_ping_does_not_fail_the_run(monkeypatch):
+def test_a_failed_ping_retries_three_times_and_does_not_fail_the_run(monkeypatch, capsys):
+    attempts = 0
+
     def unreachable(request, timeout):
+        nonlocal attempts
+        attempts += 1
         raise OSError("network down")
 
+    sleeps = []
     monkeypatch.setenv("HOWLATE_HEARTBEAT_URL", "https://hc-ping.com/abc")
     monkeypatch.setattr(cli.urllib.request, "urlopen", unreachable)
+    monkeypatch.setattr(cli.time, "sleep", sleeps.append)
     cli.heartbeat(True, "fine")
+    assert attempts == 3
+    assert sleeps == [1, 2]
+    assert "heartbeat failed: OSError" in capsys.readouterr().out
+
+
+def test_heartbeat_succeeds_after_a_transient_error(monkeypatch):
+    attempts = 0
+    opened = Opened()
+
+    def flaky(request, timeout):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OSError("temporary glitch")
+        return opened(request, timeout)
+
+    monkeypatch.setenv("HOWLATE_HEARTBEAT_URL", "https://hc-ping.com/abc")
+    monkeypatch.setattr(cli.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+    cli.heartbeat(False, "broken")
+    assert attempts == 2
+    assert opened.urls == ["https://hc-ping.com/abc/fail"]
 
 
 def test_a_secret_saved_with_a_newline_still_reaches_fail(monkeypatch):
@@ -606,10 +633,58 @@ def test_a_secret_saved_with_a_newline_still_reaches_fail(monkeypatch):
 
 def test_a_bad_url_is_ignored_without_printing_the_secret(monkeypatch, capsys):
     monkeypatch.setenv("HOWLATE_HEARTBEAT_URL", "hc-ping.com/secret-uuid")
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
     cli.heartbeat(False, "broken")
     printed = capsys.readouterr().out
     assert "heartbeat failed: ValueError" in printed
     assert "secret-uuid" not in printed
+
+
+@pytest.mark.parametrize("mode", ["over", "skipped", "empty_types"])
+def test_build_site_refuses_upload_when_commute_fails(tmp_path, monkeypatch, mode):
+    from fixture_day import SERVICE_DATE, run_day
+
+    con = run_day(tmp_path / "day")
+    arrivals.write(con, tmp_path / "out", SERVICE_DATE)
+    arrivals_dir = tmp_path / "out" / "arrivals" / arrivals.VERSION
+    uploaded = []
+    monkeypatch.setattr(cli.aggregate, "upload", lambda *a, **kw: uploaded.append(1) or (0, ""))
+
+    if mode == "over":
+        monkeypatch.setattr(cli.commute, "LIMIT", 1)
+    elif mode == "skipped":
+        orig = cli.commute.build
+
+        def with_skipped(*a, **kw):
+            names, over, stats = orig(*a, **kw)
+            stats["skipped_lines"] = ["bad/line"]
+            return names, over, stats
+
+        monkeypatch.setattr(cli.commute, "build", with_skipped)
+    elif mode == "empty_types":
+        monkeypatch.setattr(cli.commute, "day_types", lambda *a, **kw: {})
+
+    code = cli.build_site(
+        cli.Bucket(),
+        arrivals_dir,
+        cache=tmp_path / "cache",
+        out=tmp_path / "site",
+        timetables={"LACMTA": tmp_path / "day" / "gtfs_bus"},
+        upload=True,
+    )
+    assert code == 1
+    assert uploaded == []
+
+
+def test_run_daily_skips_r2_copy_and_preserves_exit_code_when_site_build_fails(
+    monkeypatch, tmp_path
+):
+    run = Run(monkeypatch, tmp_path, codes={"20261107": 2})
+    monkeypatch.setattr(cli, "build_site", lambda *a, **kw: 1)
+    assert run() == 2
+    assert run.copied == []
+    assert run.pings == [False]
+    assert "site build failed; skipped GCS/R2 publish" in run.summaries[0]
 
 
 def test_duckdb_takes_its_memory_and_spill_settings_from_the_job(monkeypatch, tmp_path):

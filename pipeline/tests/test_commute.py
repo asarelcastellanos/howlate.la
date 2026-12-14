@@ -1,4 +1,4 @@
-"""The claims of F0 in docs/spec/v0.6.0.md, C1 to C5, checked on small hand-built days."""
+"""Commute file encoding and day-type behavior checked on small hand-built days."""
 
 import csv
 from pathlib import Path

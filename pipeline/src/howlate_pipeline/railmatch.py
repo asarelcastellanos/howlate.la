@@ -86,9 +86,11 @@ class Stretch:
 
 def clock(text: str | None) -> int | None:
     """A GTFS clock such as 25:30:00 as seconds from the service day's base."""
+    if text is None:
+        return None
     try:
         hours, minutes, seconds = (int(part) for part in text.strip().split(":"))
-    except (AttributeError, ValueError):
+    except ValueError:
         return None
     return hours * 3600 + minutes * 60 + seconds
 
@@ -128,7 +130,7 @@ def load_timetable(directories: list[Path], service_date: str) -> tuple[dict, di
                 arr = clock(row["arrival_time"])
                 dep = clock(row["departure_time"])
                 arr, dep = arr if arr is not None else dep, dep if dep is not None else arr
-                if arr is not None:
+                if arr is not None and dep is not None:
                     stops[row["trip_id"]].append(
                         (int(row["stop_sequence"]), row["stop_id"], arr, dep)
                     )
@@ -167,10 +169,11 @@ def nearest(lat: float, lon: float, stations: list) -> tuple[int, float]:
 
 def map_trip(trip: Trip, stations: list, coords: dict) -> dict:
     """The trip's times by reference station, matched by coordinates."""
-    mapped = {}
+    mapped: dict[int, tuple[int, int]] = {}
     for _, stop_id, arr, dep in trip.stops:
         if stop_id in coords:
-            k, dist = nearest(*coords[stop_id], stations)
+            lat, lon = coords[stop_id]
+            k, dist = nearest(lat, lon, stations)
             if dist <= MAP_M:
                 mapped.setdefault(k, (arr, dep))
     return mapped
@@ -254,7 +257,9 @@ def split_runs(found: list[Stretch]) -> list[tuple[int, list[Stretch]]]:
     A reversal starts a new run at the station where the vehicle turned, so a
     terminal is the end of one run and the origin of the next.
     """
-    runs, current, sign = [], [], 0
+    runs: list[tuple[int, list[Stretch]]] = []
+    current: list[Stretch] = []
+    sign = 0
     for stretch in found:
         if current:
             step = stretch.k - current[-1].k
@@ -312,9 +317,9 @@ def vehicle_runs(samples: list, routes: dict, reported=None) -> list[dict]:
         route = reported(run["start"], run["end"]) if reported else None
         return (-run["stations"], route is not None and route != run["route"])
 
-    for run in sorted(candidates, key=rank):
-        if not any(overlaps(run, other) for other in chosen):
-            chosen.append(run)
+    for cand in sorted(candidates, key=rank):
+        if not any(overlaps(cand, other) for other in chosen):
+            chosen.append(cand)
     return sorted(chosen, key=lambda r: r["start"])
 
 
@@ -484,7 +489,7 @@ def segments(decisions: list[Decision]) -> list[tuple]:
         run = d.run
         following = decisions[i + 1].run["start"] if i + 1 < len(decisions) else None
         end = run["end"] if following is None else min(run["end"], following - 1)
-        trip = d.trip.trip_id if d.outcome == "matched" else None
+        trip = d.trip.trip_id if d.outcome == "matched" and d.trip is not None else None
         tail = end + GAP_S if following is None else min(following - 1, end + GAP_S)
         head = run["start"] - LAYOVER_S
         if previous_end is not None:

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://howlate.la/schemas/commute/stops.schema.json",
+  "title": "Commute stop catalogue",
+  "description": "commute/stops.json. Bus stop coordinates and names, sorted by stop_id.",
+  "type": "array",
+  "items": {
+    "type": "array",
+    "minItems": 4,
+    "maxItems": 4,
+    "prefixItems": [
+      {"type": "string", "minLength": 1},
+      {"type": "string"},
+      {"type": "number", "minimum": -90, "maximum": 90},
+      {"type": "number", "minimum": -180, "maximum": 180}
+    ]
+  }
+}

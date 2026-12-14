@@ -166,6 +166,7 @@ def summarise(
         "early",
         "with_delay",
     ]
+    assert row is not None
     stats = dict(zip(keys, row, strict=True))
 
     # Observations are counted from the observation side, not the joined side: a
@@ -181,6 +182,7 @@ def summarise(
           ON s.agency = o.agency AND s.trip_id = o.trip_id
          AND s.stop_sequence = o.stop_sequence
     """).fetchone()
+    assert obs is not None
     stats |= dict(zip(["observations", "joined", "stop_match", "ambiguous"], obs, strict=True))
 
     explained = explained_unmatched(con)
@@ -455,11 +457,16 @@ def minutes(seconds: float | None) -> str:
 
 def show(con: duckdb.DuckDBPyConnection, service_date: str) -> bool:
     """Print the report. Returns True if everything was within expectations."""
-    rail = rail_misfits(con)
-    s = summarise(con, rail)
+    return print_document(document(con, service_date), service_date)
+
+
+def print_document(doc: dict, service_date: str | None = None) -> bool:
+    """Print a precomputed report document. Returns True if every binding check passed."""
+    s = doc["stats"]
+    label_date = service_date or doc["service_date"].replace("-", "")
 
     print(
-        f"\n  {service_date}: {s['lines']} lines, {s['trips']:,} trips, "
+        f"\n  {label_date}: {s['lines']} lines, {s['trips']:,} trips, "
         f"{s['scheduled_stops']:,} scheduled stops"
     )
     print(
@@ -482,11 +489,11 @@ def show(con: duckdb.DuckDBPyConnection, service_date: str) -> bool:
     )
 
     print()
-    for agency, lines, stops, measured, interpolated in by_agency(con):
+    for row in doc["agencies"]:
         print(
-            f"  {agency:<12} {lines:>4} lines  {stops:>8,} scheduled  "
-            f"{measured:>8,} measured ({pct(measured, stops):.1f}%)  "
-            f"{interpolated:>8,} interpolated ({pct(interpolated, stops):.1f}%)"
+            f"  {row['agency']:<12} {row['lines']:>4} lines  {row['scheduled_stops']:>8,} scheduled  "
+            f"{row['measured']:>8,} measured ({pct(row['measured'], row['scheduled_stops']):.1f}%)  "
+            f"{row['interpolated']:>8,} interpolated ({pct(row['interpolated'], row['scheduled_stops']):.1f}%)"
         )
 
     if s["explained"]:
@@ -494,15 +501,15 @@ def show(con: duckdb.DuckDBPyConnection, service_date: str) -> bool:
         print(
             "  explained: "
             + ", ".join(
-                f"{agency} {observations:,} observations on {trips:,} trips"
-                for agency, observations, trips in explained_unmatched(con)
+                f"{row['agency']} {row['observations']:,} observations on {row['trips']:,} trips"
+                for row in doc["explained_unmatched"]
             )
         )
-        for note in notes(s):
+        for note in doc["notes"]:
             print(f"  {note}")
 
     print()
-    found = checks(con, s)
+    found = doc["checks"]
     for check in found:
         mark = "ok  " if check["ok"] else "CHECK"
         if check["kind"] == "range":
@@ -514,25 +521,29 @@ def show(con: duckdb.DuckDBPyConnection, service_date: str) -> bool:
             print(f"  {mark} {check['value']:8,}  {check['label']} (expect {check['expect']})")
         if not binding(check) and not check["ok"]:
             print(f"          {ADVISORY_NOTE}")
-    for agency, line, stops in silent_lines(con)[:10]:
-        print(f"          {agency} {line}: {stops:,} scheduled stops, nothing observed")
-    for agency, line, stops in silent_event_lines(con):
+    for row in doc["silent_lines"][:10]:
         print(
-            f"          info {agency} {line}: event-only line, {stops:,} scheduled stops, "
-            "nothing observed, not checked"
+            f"          {row['agency']} {row['line']}: "
+            f"{row['scheduled_stops']:,} scheduled stops, nothing observed"
         )
-    for line, trusted, matched, ungraded in rail_matching(con):
+    for row in doc["silent_event_lines"]:
         print(
-            f"          {RAIL_AGENCY} {line}: {trusted:,} runs graded on their reported trip, "
-            f"{matched:,} matched by position, {ungraded:,} left ungraded"
+            f"          info {row['agency']} {row['line']}: event-only line, "
+            f"{row['scheduled_stops']:,} scheduled stops, nothing observed, not checked"
+        )
+    for row in doc["rail_matching"]:
+        print(
+            f"          {RAIL_AGENCY} {row['line']}: {row['trusted']:,} runs graded on their reported trip, "
+            f"{row['matched']:,} matched by position, {row['ungraded']:,} left ungraded"
         )
     limit = EXPECTED["rail_misfit_pct"][1]
-    for line, runs, misfits in rail:
-        if runs >= MIN_LINE_RUNS and pct(misfits, runs) > limit:
+    for row in doc["rail_misfits"]:
+        if row["runs"] >= MIN_LINE_RUNS and pct(row["misfits"], row["runs"]) > limit:
             print(
-                f"          {RAIL_AGENCY} {line}: {misfits:,} of {runs:,} runs fit another trip better"
+                f"          {RAIL_AGENCY} {row['line']}: {row['misfits']:,} of {row['runs']:,} "
+                f"runs fit another trip better"
             )
-    return day_ok(found)
+    return bool(doc["ok"])
 
 
 def binding(check: dict) -> bool:

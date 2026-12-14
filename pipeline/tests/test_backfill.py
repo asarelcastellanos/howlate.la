@@ -145,6 +145,20 @@ def test_pruning_an_empty_cache_is_harmless(tmp_path):
     backfill.prune_cache(tmp_path, "20260818")
 
 
+def test_clear_raw_cache_removes_all_raw_partitions_and_keeps_gtfs(tmp_path):
+    raw = tmp_path / "vehicle_positions" / "dt=2026-08-18"
+    gtfs_dir = tmp_path / "gtfs" / "gtfs_bus-2026-08-18"
+    raw.mkdir(parents=True)
+    gtfs_dir.mkdir(parents=True)
+    (raw / "part.jsonl.gz").write_bytes(b"x")
+
+    backfill.clear_raw_cache(tmp_path)
+    assert not (tmp_path / "vehicle_positions").exists()
+    assert gtfs_dir.exists()
+    # Calling again when already absent is a no-op.
+    backfill.clear_raw_cache(tmp_path)
+
+
 def test_a_failing_done_check_does_not_stop_the_rest():
     archive = Archive()
 

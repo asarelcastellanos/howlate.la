@@ -16,7 +16,7 @@ import test_write
 from fixture_day import SERVICE_DATE, run_day
 from test_health import rail_failing_day, three_days
 
-from howlate_pipeline import DERIVED_BUCKET, aggregate, arrivals, health, labels, railmatch
+from howlate_pipeline import DERIVED_BUCKET, aggregate, arrivals, commute, health, labels, railmatch
 
 ROOT = Path(__file__).resolve().parents[1]
 if not (ROOT / "pyproject.toml").is_file():
@@ -218,3 +218,51 @@ def test_every_file_kind_has_a_schema_and_every_schema_a_file_kind(site):
 
 def test_a_new_output_file_without_a_schema_is_caught():
     assert missing_schemas(["index.json", "lines/1.json", "leaderboard.json"]) == {"leaderboard"}
+
+
+def test_every_commute_file_matches_commute_schemas(tmp_path):
+    con = run_day(tmp_path / "day")
+    arrivals.write(con, tmp_path / "out", SERVICE_DATE)
+    graded = arrivals.connect()
+    try:
+        arrivals_dir = tmp_path / "out" / "arrivals" / arrivals.VERSION
+        catalogue = labels.load(graded, {"LACMTA": tmp_path / "day" / "gtfs_bus"})
+        site = tmp_path / "site"
+        names, over, _ = commute.build(
+            graded, arrivals_dir, SERVICE_DATE, {SERVICE_DATE: "weekday"}, catalogue, site
+        )
+    finally:
+        graded.close()
+
+    assert not over
+    assert "commute/index.json" in names
+    assert "commute/stops.json" in names
+    slices = [n for n in names if n not in ("commute/index.json", "commute/stops.json")]
+    assert slices == ["commute/720-0-weekday.json"]
+
+    commute_schemas = SCHEMAS / "commute"
+    for name in names:
+        if name == "commute/index.json":
+            schema_name = "index.schema.json"
+        elif name == "commute/stops.json":
+            schema_name = "stops.schema.json"
+        else:
+            schema_name = "slice.schema.json"
+        schema = json.loads((commute_schemas / schema_name).read_text())
+        Draft202012Validator.check_schema(schema)
+        check = Draft202012Validator(schema)
+        doc = json.loads((site / name).read_text())
+        errors = [e.message for e in check.iter_errors(doc)]
+        assert not errors, f"{name}: {errors[:3]}"
+
+        # Verify strict schema rejects renamed or extra keys on every object.
+        if isinstance(doc, dict):
+            for path in objects(doc):
+                for key in list(at(doc, path)):
+                    renamed = copy.deepcopy(doc)
+                    target = at(renamed, path)
+                    target[f"{key}_renamed"] = target.pop(key)
+                    assert list(check.iter_errors(renamed)), (name, "renamed", path, key)
+                extra = copy.deepcopy(doc)
+                at(extra, path)["extra_field"] = 1
+                assert list(check.iter_errors(extra)), (name, "added", path)
