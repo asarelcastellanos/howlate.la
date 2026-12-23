@@ -68,3 +68,7 @@ See [collector/deploy/README.md](collector/deploy/README.md) and
 
 Vehicle positions and GTFS timetables are published by LA Metro for developers.
 HowLate is not affiliated with LA Metro.
+
+## License
+
+The code is released under the [MIT License](LICENSE).
