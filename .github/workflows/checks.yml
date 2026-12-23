@@ -1,4 +1,5 @@
-# Lint, format, type check, and tests on every PR and on every push to main.
+# Lint, format, type check, and tests on PRs and on pushes to main. A job runs
+# only when a file it reads changed, so a change to docs alone runs none.
 #
 # Runs on Python 3.14 across all jobs to match local development and the
 # pipeline container image (python:3.14.10-slim). What each run covers:
@@ -38,7 +39,48 @@ permissions:
   contents: read
 
 jobs:
+  # Decides which jobs below this change needs. Each one runs when a file it
+  # reads changed, or when this workflow did. The pipeline job also reads the
+  # collector's route list. Docs inside a package count, because a pipeline
+  # test reads pipeline/README.md.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lint: ${{ steps.needed.outputs.lint }}
+      collector: ${{ steps.needed.outputs.collector }}
+      pipeline: ${{ steps.needed.outputs.pipeline }}
+      container: ${{ steps.needed.outputs.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, so the commit main was on before a push is present.
+          fetch-depth: 0
+
+      - name: Find the jobs this change needs
+        id: needed
+        env:
+          # A PR is checked out as its merge into the base branch, so the first
+          # parent is the base. A push is compared with where main was before.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        # --no-renames lists the old path of a moved file too, so moving a
+        # file out of a package still runs that package's jobs.
+        run: |
+          changed=$(git diff --name-only --no-renames "$BASE" HEAD)
+          echo "$changed"
+          needed() {
+            grep -qE "^($1|\.github/workflows/checks\.yml$)" <<<"$changed" && echo true || echo false
+          }
+          {
+            echo "lint=$(needed 'collector/|pipeline/|ruff\.toml$')"
+            echo "collector=$(needed 'collector/')"
+            echo "pipeline=$(needed 'pipeline/|collector/')"
+            echo "container=$(needed 'pipeline/|\.dockerignore$')"
+          } >> "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -61,6 +103,8 @@ jobs:
 
   collector:
     name: collector (python 3.14)
+    needs: changes
+    if: needs.changes.outputs.collector == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -91,6 +135,8 @@ jobs:
 
   pipeline:
     name: pipeline (python 3.14)
+    needs: changes
+    if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -126,6 +172,8 @@ jobs:
   # runs as. A broken image fails here. The deploy builds its own image, so
   # this does not prove what is deployed; pinning that build is part of #17.
   container:
+    needs: changes
+    if: needs.changes.outputs.container == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -145,15 +193,22 @@ jobs:
           python -m pytest /tests -q -p no:cacheprovider --basetemp /work/pytest"
 
   # One stable name for branch protection to require, whatever the jobs above
-  # become later.
+  # become later. A job the change needs must pass, and a job it does not need
+  # must be skipped, so a job that was cancelled or never started fails here.
   all-checks:
-    needs: [lint, collector, pipeline, container]
+    needs: [changes, lint, collector, pipeline, container]
     if: always()
     runs-on: ubuntu-latest
+    env:
+      LINT: ${{ needs.changes.outputs.lint == 'true' && 'success' || 'skipped' }}
+      COLLECTOR: ${{ needs.changes.outputs.collector == 'true' && 'success' || 'skipped' }}
+      PIPELINE: ${{ needs.changes.outputs.pipeline == 'true' && 'success' || 'skipped' }}
+      CONTAINER: ${{ needs.changes.outputs.container == 'true' && 'success' || 'skipped' }}
     steps:
-      - name: Every check passed
+      - name: Every needed check passed
         run: >-
-          test "${{ needs.lint.result }}" = success &&
-          test "${{ needs.collector.result }}" = success &&
-          test "${{ needs.pipeline.result }}" = success &&
-          test "${{ needs.container.result }}" = success
+          test "${{ needs.changes.result }}" = success &&
+          test "${{ needs.lint.result }}" = "$LINT" &&
+          test "${{ needs.collector.result }}" = "$COLLECTOR" &&
+          test "${{ needs.pipeline.result }}" = "$PIPELINE" &&
+          test "${{ needs.container.result }}" = "$CONTAINER"
