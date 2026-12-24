@@ -69,6 +69,19 @@ def feed_url(agency: str, codes: list[str]) -> str:
     return f"wss://api.metro.net/ws/{agency}/vehicle_positions/{','.join(codes)}"
 
 
+# The names Swiftly knows the two feeds by. Metro's websocket is a pass-through
+# for Swiftly, so this is the same data one step closer to its source.
+SWIFTLY_AGENCIES = {BUS_AGENCY: "lametro", RAIL_AGENCY: "lametro-rail"}
+
+
+def swiftly_url(agency: str) -> str:
+    """Where Swiftly serves one feed, every vehicle in a single response."""
+    return (
+        f"https://api.goswift.ly/real-time/{SWIFTLY_AGENCIES[agency]}"
+        "/gtfs-rt-vehicle-positions?format=json"
+    )
+
+
 def codes_from_timetable(archive: bytes) -> list[str]:
     """The line codes in a timetable zip, spelled the way the feed expects.
 

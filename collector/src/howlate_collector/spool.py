@@ -144,8 +144,11 @@ class RotatingFile:
         self._lines = 0
         self._by_agency = Counter()
 
-    def write(self, agency: str, message: str | bytes) -> None:
+    def write(self, agency: str, message: str | bytes, source: str = "") -> None:
         """Append one message from one feed.
+
+        `source` is named on the line only when the message did not come from
+        Metro's websocket, so the archive can tell the two apart later.
 
         Spliced in as text, never decoded and re-encoded on the fast path, so
         what lands on disk is byte for byte what Metro sent.
@@ -159,8 +162,9 @@ class RotatingFile:
             self._open()
         assert self._file is not None
 
+        origin = f'"source":"{source}",' if source else ""
         self._file.write(
-            f'{{"received_at":"{stamp(utc_now())}","agency":"{agency}","payload":{payload}}}\n'
+            f'{{"received_at":"{stamp(utc_now())}","agency":"{agency}",{origin}"payload":{payload}}}\n'
         )
         # Per line, so a hard kill loses nothing already accepted. Cheap enough
         # to be worth it: 400 messages a second is about 200 KB/s.

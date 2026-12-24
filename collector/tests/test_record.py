@@ -15,10 +15,13 @@ The clocks are shortened from minutes to seconds. The quantity being tested is
 """
 
 import asyncio
+import json
 import shutil
 import sys
 import tempfile
+import threading
 from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -83,7 +86,7 @@ async def run_feed(server: Server, seconds: float, spool: RotatingFile) -> None:
     original = routes.feed_url
     routes.feed_url = lambda agency, codes: f"ws://127.0.0.1:{server.port}"
     stopping = asyncio.Event()
-    task = asyncio.create_task(record.feed("LACMTA", [], spool, stopping))
+    task = asyncio.create_task(record.feed("LACMTA", [], spool, stopping, {"LACMTA": 0.0}))
     try:
         await asyncio.sleep(seconds)
     finally:
@@ -184,6 +187,115 @@ async def test_alarm_stays_quiet_while_data_flows() -> None:
     assert pings.count("") >= 2, f"expected ordinary heartbeats, got {pings}"
 
 
+# What Swiftly answers with: the whole fleet in one body. The second vehicle is
+# parked with no trip, and must not reach the archive.
+SWIFTLY_BODY = json.dumps(
+    {
+        "header": {"gtfsRealtimeVersion": "2.0"},
+        "entity": [
+            {
+                "id": "5816",
+                "vehicle": {
+                    "trip": {"tripId": "1", "routeId": "108-13207"},
+                    "vehicle": {"id": "5816"},
+                },
+            },
+            {"id": "5900", "vehicle": {"vehicle": {"id": "5900"}}},
+        ],
+    }
+).encode()
+
+
+class Swiftly:
+    """A stand-in for Swiftly, counting the polls it receives."""
+
+    def __init__(self):
+        self.polls = 0
+        self.keys = set()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.polls += 1
+                outer.keys.add(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(SWIFTLY_BODY)
+
+            def log_message(self, *_):
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+
+    def __enter__(self):
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+async def run_swiftly(server: Swiftly, heard: dict[str, float], seconds: float) -> list[dict]:
+    """Run the Swiftly task against the local server and return what it recorded."""
+    original = routes.swiftly_url
+    routes.swiftly_url = lambda agency: server.url
+    stopping = asyncio.Event()
+    directory = Path(tempfile.mkdtemp())
+    try:
+        spool = RotatingFile(directory, rotate_seconds=3600)
+        task = asyncio.create_task(record.swiftly("LACMTA", spool, stopping, heard))
+        await asyncio.sleep(seconds)
+        stopping.set()
+        await asyncio.wait_for(task, timeout=5)
+        finished, _ = spool.close()
+        return [json.loads(line) for line in finished.read_text().splitlines()] if finished else []
+    finally:
+        routes.swiftly_url = original
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+async def test_swiftly_records_while_the_websocket_is_silent() -> None:
+    """23 December 2026: Metro's websocket sent nothing for a day while Swiftly kept serving."""
+    with Swiftly() as server:
+        lines = await run_swiftly(server, heard={"LACMTA": 0.0}, seconds=1.5)
+
+    assert server.polls >= 2, f"expected repeated polls, got {server.polls}"
+    assert server.keys == {"test-key"}, f"key not sent as the Authorization header: {server.keys}"
+    assert lines, "nothing recorded from Swiftly during a websocket outage"
+    assert all(line["source"] == "swiftly" for line in lines), "lines not marked as Swiftly's"
+    assert {line["payload"]["id"] for line in lines} == {"5816"}, (
+        "expected only the vehicle on a trip, one line per vehicle"
+    )
+    assert lines[0]["payload"]["vehicle"]["trip"]["tripId"] == "1"
+    assert lines[0]["payload"]["route_code"] == "108", "route_code not derived as Metro derives it"
+
+
+async def test_swiftly_stays_out_while_the_websocket_delivers() -> None:
+    """Polling beside a working websocket would double the archive and spend the rate limit."""
+    heard = {"LACMTA": 0.0}
+    stopping = asyncio.Event()
+
+    async def websocket_delivering():
+        while not stopping.is_set():
+            heard["LACMTA"] = record.time.monotonic()
+            await asyncio.sleep(0.05)
+
+    heard["LACMTA"] = record.time.monotonic()
+    delivering = asyncio.create_task(websocket_delivering())
+    try:
+        with Swiftly() as server:
+            lines = await run_swiftly(server, heard, seconds=1.5)
+    finally:
+        stopping.set()
+        await delivering
+
+    assert server.polls == 0, f"polled Swiftly {server.polls} times beside a working websocket"
+    assert lines == []
+
+
 def test_stalled_feeds_still_names_one_quiet_feed() -> None:
     """The older check, which catches one feed dying while the other carries on."""
     silent = Counter()
@@ -208,6 +320,14 @@ async def main() -> int:
     record.CHECK_SECONDS = 0.1
     record.STALE_SECONDS = 1
     record.ALARM_SECONDS = 2
+    orig_key, orig_after, orig_poll = (
+        record.SWIFTLY_API_KEY,
+        record.SWIFTLY_AFTER_SECONDS,
+        record.SWIFTLY_POLL_SECONDS,
+    )
+    record.SWIFTLY_API_KEY = "test-key"
+    record.SWIFTLY_AFTER_SECONDS = 0.5
+    record.SWIFTLY_POLL_SECONDS = 0.2
 
     directory = Path(tempfile.mkdtemp())
     spool = RotatingFile(directory, rotate_seconds=3600)
@@ -217,6 +337,14 @@ async def main() -> int:
         ("a delivering socket is left alone", test_delivering_socket_is_left_alone(spool)),
         ("total silence raises the alarm", test_total_silence_raises_the_alarm()),
         ("no alarm while data flows", test_alarm_stays_quiet_while_data_flows()),
+        (
+            "Swiftly records while the websocket is silent",
+            test_swiftly_records_while_the_websocket_is_silent(),
+        ),
+        (
+            "Swiftly stays out while the websocket delivers",
+            test_swiftly_stays_out_while_the_websocket_delivers(),
+        ),
     ]
 
     failures = 0
@@ -246,6 +374,9 @@ async def main() -> int:
         record.CHECK_SECONDS = orig_check
         record.STALE_SECONDS = orig_stale
         record.ALARM_SECONDS = orig_alarm
+        record.SWIFTLY_API_KEY = orig_key
+        record.SWIFTLY_AFTER_SECONDS = orig_after
+        record.SWIFTLY_POLL_SECONDS = orig_poll
         shutil.rmtree(directory, ignore_errors=True)
 
     print(f"\n{len(tests) + 1 - failures}/{len(tests) + 1} passed")
