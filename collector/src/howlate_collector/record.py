@@ -8,6 +8,8 @@ This module owns the connections, the clock, and the heartbeat. It never talks
 to Cloud Storage; upload.py picks up from the spool directory on its own.
 
 Three tasks run side by side: one per feed, plus a rotator holding the clock.
+With a Swiftly key set there is a fourth and fifth, one per feed, which poll
+Swiftly for the same vehicles whenever Metro's websocket has gone quiet.
 Rotation is a separate task rather than something the feeds do between messages,
 because a file must keep closing on schedule even while a connection is down. A
 feed that cannot reconnect must not be able to strand the data the other feed is
@@ -26,6 +28,7 @@ gone. Almost every decision in this file follows from that.
 """
 
 import asyncio
+import json
 import logging
 import os
 import random
@@ -74,6 +77,20 @@ SILENT_FILES = 3
 # the URL is effectively a password.
 HEARTBEAT_URL = os.environ.get("HOWLATE_HEARTBEAT_URL", "")
 
+# Swiftly is where Metro's websocket gets its data, and it has stayed up while
+# the websocket was down for a day. Unset, the recorder never polls it.
+SWIFTLY_API_KEY = os.environ.get("HOWLATE_SWIFTLY_API_KEY", "")
+
+# How long the websocket may deliver nothing for a feed before Swiftly is polled
+# in its place. Far shorter than STALE_SECONDS because being wrong here costs a
+# few duplicate records, where waiting costs minutes nobody can get back.
+SWIFTLY_AFTER_SECONDS: float = 60
+
+# Swiftly allows 180 requests per 15 minutes per key, and two feeds at this
+# interval make 150. A bus reports a new position about every 10 seconds, so a
+# longer interval would miss reports and a shorter one would leave no margin.
+SWIFTLY_POLL_SECONDS: float = 12
+
 
 async def heartbeat(suffix: str = "", body: str = "") -> None:
     """Report in, so that silence from this machine is itself an alarm.
@@ -109,8 +126,17 @@ class SpoolWriteError(OSError):
     """
 
 
-async def feed(agency: str, codes: list[str], spool: RotatingFile, stopping: asyncio.Event) -> None:
+async def feed(
+    agency: str,
+    codes: list[str],
+    spool: RotatingFile,
+    stopping: asyncio.Event,
+    heard: dict[str, float],
+) -> None:
     """Keep one feed connected and delivering, and write whatever arrives.
+
+    `heard` holds when each feed's websocket last delivered, which is how
+    swiftly() knows to step in.
 
     One of these per feed, each holding its own backoff, so a rail connection
     that is flapping never delays the buses reconnecting.
@@ -156,7 +182,7 @@ async def feed(agency: str, codes: list[str], spool: RotatingFile, stopping: asy
                         )
                         break
 
-                    last_message = time.monotonic()
+                    last_message = heard[agency] = time.monotonic()
                     try:
                         spool.write(agency, message)
                     except OSError as error:
@@ -185,6 +211,75 @@ async def feed(agency: str, codes: list[str], spool: RotatingFile, stopping: asy
             # Back off so a long outage does not hammer Metro, but cap it so
             # recovery is never more than a minute away.
             backoff = min(backoff * 2, 60.0)
+
+
+def fetch_swiftly(url: str) -> list[str]:
+    """One poll of Swiftly: every vehicle on a trip, each as its own message.
+
+    Swiftly answers with the whole fleet at once, where the websocket sends one
+    vehicle per message. Splitting it here gives the archive the same line per
+    vehicle either way, so nothing downstream needs to know which it is reading.
+    Vehicles with no trip are left out, as the websocket leaves them out. Each
+    message gets the `route_code` Metro adds to its own, which is the routeId up
+    to the first dash, so both sources put the same fields in the archive.
+    """
+    response = requests.get(url, headers={"Authorization": SWIFTLY_API_KEY}, timeout=10)
+    response.raise_for_status()
+    messages = []
+    for entity in response.json().get("entity", []):
+        trip = entity.get("vehicle", {}).get("trip")
+        if trip is None:
+            continue
+        entity["route_code"] = trip["routeId"].split("-")[0]
+        messages.append(json.dumps(entity, separators=(",", ":")))
+    return messages
+
+
+async def swiftly(
+    agency: str, spool: RotatingFile, stopping: asyncio.Event, heard: dict[str, float]
+) -> None:
+    """Record one feed from Swiftly for as long as Metro's websocket is not delivering it.
+
+    The websocket stays the first choice, and feed() keeps reconnecting it
+    throughout. When it delivers again this goes back to waiting.
+    """
+    url = routes.swiftly_url(agency)
+    polling = False
+
+    while not stopping.is_set():
+        if time.monotonic() - heard[agency] < SWIFTLY_AFTER_SECONDS:
+            if polling:
+                logger.info("[%s] websocket delivering again, leaving Swiftly", agency)
+                polling = False
+            await asyncio.sleep(CHECK_SECONDS)
+            continue
+
+        if not polling:
+            logger.warning(
+                "[%s] nothing from the websocket in %.0fs, recording from Swiftly",
+                agency,
+                SWIFTLY_AFTER_SECONDS,
+            )
+            polling = True
+
+        try:
+            messages = await asyncio.to_thread(fetch_swiftly, url)
+        except Exception as error:
+            # Retried at the ordinary interval, which is already the fastest
+            # the rate limit allows.
+            logger.warning("[%s] Swiftly poll failed (%s: %s)", agency, type(error).__name__, error)
+            messages = []
+
+        try:
+            for message in messages:
+                spool.write(agency, message, source="swiftly")
+        except OSError as error:
+            raise SpoolWriteError(error.errno, f"spool write failed: {error}") from error
+
+        try:
+            await asyncio.wait_for(stopping.wait(), timeout=SWIFTLY_POLL_SECONDS)
+        except TimeoutError:
+            pass
 
 
 def stalled_feeds(silent: Counter[str], counted: Counter[str], agencies: list[str]) -> list[str]:
@@ -278,6 +373,11 @@ async def record() -> None:
 
     listed = ", ".join(f"{len(codes)} {agency}" for agency, (codes, _) in routes.FEEDS.items())
     logger.info("recording %s to %s/ (rotate=%ds)", listed, DATA_DIR, ROTATE_SECONDS)
+    if not SWIFTLY_API_KEY:
+        logger.warning("no HOWLATE_SWIFTLY_API_KEY, a websocket outage will go unrecorded")
+
+    started = time.monotonic()
+    heard = dict.fromkeys(routes.FEEDS, started)
 
     try:
         # Each feed swallows its own network errors, so anything reaching here
@@ -286,7 +386,9 @@ async def record() -> None:
         # half-connected, quietly recording half the network, is not.
         async with asyncio.TaskGroup() as group:
             for agency, (codes, _) in routes.FEEDS.items():
-                group.create_task(feed(agency, codes, spool, stopping))
+                group.create_task(feed(agency, codes, spool, stopping, heard))
+                if SWIFTLY_API_KEY:
+                    group.create_task(swiftly(agency, spool, stopping, heard))
             group.create_task(rotator(spool, stopping))
     except BaseException as error:
         if not isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):

@@ -11,7 +11,7 @@ transitions in `/var/lib/howlate/data/`:
 
 | Module | Schedule | Role |
 | --- | --- | --- |
-| `record.py` | Continuous | Holds bus (`LACMTA`) and rail (`LACMTA_Rail`) WebSockets open, detects silent sockets (5 min), rotates and gzips every 5 min with `fsync()` + `os.replace()`. |
+| `record.py` | Continuous | Holds bus (`LACMTA`) and rail (`LACMTA_Rail`) WebSockets open, detects silent sockets (5 min), records a feed from Swiftly while its WebSocket delivers nothing (60 s), rotates and gzips every 5 min with `fsync()` + `os.replace()`. |
 | `upload.py` | Continuous | Streams finished `*.jsonl.gz` files oldest-first to `gs://howlate-raw`, unlinking locally only after GCS confirms. Circuit-breaks and backs off on outages; alerts on failures or disk >= 80%. |
 | `timetable.py` | Every 6h | Conditional `GET` (`If-None-Match` + SHA-256 fallback) of Metro's bus/rail GTFS zips, validates with `testzip()`, saves new revisions, and exits `2` on route drift against `routes.py`. |
 

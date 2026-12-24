@@ -27,6 +27,7 @@ Always Free compute allowance.
    HOWLATE_HEARTBEAT_URL=https://hc-ping.com/<record-uuid>
    HOWLATE_UPLOAD_HEARTBEAT_URL=https://hc-ping.com/<upload-uuid>
    HOWLATE_TIMETABLE_HEARTBEAT_URL=https://hc-ping.com/<timetable-uuid>
+   HOWLATE_SWIFTLY_API_KEY=<key>
    ```
 
 ## Deploying
@@ -73,6 +74,11 @@ minutes:
   one feed missed 3 consecutive 5-minute files, or a local disk write failed
   (`SpoolWriteError`). Check `journalctl -u howlate-record`.
 - **Recorder heartbeat went silent:** The VM or `howlate-record` is down.
+- **`nothing from the websocket in 60s, recording from Swiftly`:** Metro's
+  websocket stopped delivering that feed, and the recorder is polling Swiftly
+  for it every 12 seconds until the websocket delivers again. Those lines carry
+  `"source":"swiftly"` in the archive. Needs `HOWLATE_SWIFTLY_API_KEY`;
+  without it the outage goes unrecorded.
 - **`connected but silent for 5 min, reconnecting`:** Expected watchdog behavior
   when Metro serves a silent socket.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
