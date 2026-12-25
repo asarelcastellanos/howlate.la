@@ -97,10 +97,11 @@ minutes:
   The next poll runs at its ordinary time.
 - **`connected but silent for 5 min, reconnecting`:** Expected watchdog behavior
   when Metro serves a silent socket.
-- **`lost connection (...), retrying in 60.0s`:** Metro's websocket refused or
-  closed a connection. The wait doubles from 1 second to 60 and returns to 1
-  second only once a message arrives, so a websocket that is down is asked
-  about once a minute per feed. The text in brackets is the reason given.
+- **`lost connection (...), retrying in ...s`:** Metro's websocket refused or
+  closed a connection. The wait doubles from 1 second to 60, give or take a
+  fifth, and returns to 1 second only once a message arrives, so a websocket
+  that is down is asked about once a minute per feed. The text in brackets is
+  the reason given.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
   crossed 80%. Collection continues with ~3 weeks of local buffer while
   `upload.py` circuit-breaks and backs off up to 5 minutes. Check
