@@ -8,7 +8,7 @@
   import { localStops, vehicleInfo, stopInfo, type Stop } from '../details';
   import { addArrows, stopLayer } from '../mapStops';
   import { heading, opacity, playing, position } from '../motion';
-  import { drawTracks, previewVehicles } from '../downtown';
+  import { drawTracks, previewVehicles, type PreviewVehicle } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
   import { Maximize2 } from '@lucide/svelte';
   const downtown = {center:[-118.25,34.05] as [number,number],zoom:14,bearing:0,pitch:0};
@@ -36,6 +36,17 @@
   }
   let discrete = $state(false);
   const clock = () => discrete ? Infinity : Date.now();
+  function loopMotion(v: PreviewVehicle, reduced: boolean) {
+    return (node: SVGGElement) => {
+      if (reduced || typeof node.animate !== 'function') return;
+      const anim = node.animate(v.keyframes, {
+        duration: v.duration * 1000,
+        delay: v.delay * 1000,
+        iterations: Infinity,
+      });
+      return () => anim.cancel();
+    };
+  }
   let intro = $state(true);
   let selected = $state('');
   let full = $state(false);
@@ -319,7 +330,8 @@
         {/each}
         {#each previewFleet as v (v.id + ":" + drawingScale)}
           <g class={['loop-vehicle',{reverse:v.reverse}]} aria-hidden="true"
-            style={`offset-path:path("${v.d}");--dur:${v.duration}s;--delay:${v.delay}s;--rest:${v.rest}%`}
+            {@attach loopMotion(v, discrete)}
+            style={`offset-path:path("${v.d}");--rest:${v.rest}%`}
             data-line={v.line}>
             <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
               transform={'scale('+1/drawingScale+')'}

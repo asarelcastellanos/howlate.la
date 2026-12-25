@@ -157,7 +157,7 @@ test('Hero preview loops without live requests and full map loads live positions
   await expect(page.locator('.gps')).not.toContainText(/Live|delay/);
   expect(feeds).toEqual([]);
   await page.emulateMedia({reducedMotion:'reduce'});
-  await expect(page.locator('.city g.loop-vehicle').first()).toHaveCSS('animation-name','none');
+  await expect.poll(() => page.locator('.city g.loop-vehicle').first().evaluate(el => el.getAnimations().length)).toBe(0);
 
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   await page.getByText('Open full map').click();

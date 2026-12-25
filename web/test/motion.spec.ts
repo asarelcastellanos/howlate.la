@@ -16,6 +16,21 @@ test('hold doubtful reports, travel around bends and expire',()=>{
   expect(opacity(60000)).toBe(0);
 });
 
+test('preview loop pauses at real rail stations and bus stops',async ()=>{
+  const { drawTracks, previewVehicles } = await import('../src/downtown');
+  const fleet = previewVehicles(drawTracks(1));
+  expect(fleet).toHaveLength(9);
+  for (const v of fleet) {
+    let dwells = 0;
+    for (let i = 1; i < v.keyframes.length; i++) {
+      if (v.keyframes[i].offsetDistance === v.keyframes[i - 1].offsetDistance) dwells++;
+    }
+    if (v.line === 'A' || v.line === 'E') expect(dwells).toBe(5);
+    else if (v.line === 'B' || v.line === 'D') expect(dwells).toBe(3);
+    else expect(dwells).toBeGreaterThanOrEqual(4);
+  }
+});
+
 test('full map loads live positions and closing restores the downtown loop',async ({page})=>{
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   const now = Math.floor(Date.now()/1000);
