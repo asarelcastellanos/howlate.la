@@ -32,7 +32,8 @@ while True:
                         ident = ids.setdefault(key, len(ids) + 1)
                         point = vehicle["position"]
                         if ident not in fleet or stamp > fleet[ident][2]:
-                            fleet[ident] = [ident, code, stamp, point["longitude"], point["latitude"]]
+                            fleet[ident] = [ident, code, stamp, point["longitude"], point["latitude"],
+                                            vehicle.get("trip", {}).get("directionId")]
                     except (KeyError, ValueError, TypeError):
                         continue
         except FileNotFoundError:

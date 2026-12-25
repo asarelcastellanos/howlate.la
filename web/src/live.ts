@@ -3,17 +3,17 @@ import routes from './routes.json';
 
 const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
 const lines = new Map(routes.map(r => [codes[r.line] ?? r.line.split('/')[0], r]));
-type Fix = { line:string; color:string; rail:boolean; time:number; point:number[] };
+type Fix = { direction?:number; line:string; color:string; rail:boolean; time:number; point:number[] };
 export type Vehicle = Fix & { id:string };
 
 function readFix(row:unknown, now:number) {
   if (!Array.isArray(row)) return;
-  const [id, code, stamp, x, y] = row;
+  const [id, code, stamp, x, y, direction] = row;
   const route = lines.get(code);
   const time = stamp * 1000;
   if (!route || !Number.isInteger(id) || !Number.isFinite(time) || time > now + 5000 || now-time > 60000 ||
       !Number.isFinite(x) || !Number.isFinite(y) || x < -119 || x > -117 || y < 33 || y > 35) return;
-  return {id:String(id), fix:{line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
+  return {id:String(id), fix:{direction:direction === 0 || direction === 1 ? direction : undefined,line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
 }
 
 export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet:Vehicle[],status:string)=>void) {

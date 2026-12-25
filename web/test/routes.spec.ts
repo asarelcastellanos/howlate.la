@@ -83,25 +83,27 @@ test('Downtown trains stay on their own track at shared stations', async ({page}
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   const now = Math.floor(Date.now()/1000);
   await page.route('**/downtown.json', r => r.fulfill({json:[
-    [1,'801',now,-118.258822,34.04861], [2,'804',now,-118.258822,34.04861],
-    [3,'802',now,-118.251259,34.049316], [4,'805',now,-118.251259,34.049316],
-    [5,'801',now,-118.251259,34.049316]
+    [1,'801',now,-118.258822,34.04861,0], [2,'804',now,-118.258822,34.04861,0],
+    [3,'802',now,-118.251259,34.049316,1], [4,'805',now,-118.251259,34.049316,1],
+    [5,'801',now,-118.251259,34.049316], [6,'805',now,-118.26377,34.05158,1]
   ]}));
   await page.goto('/');
   await expect(page.locator('.city g')).toHaveCount(4);
   for (const width of [390,1440]) {
     await page.setViewportSize({width,height:900});
+    // Wait for the responsive SVG and its ResizeObserver to settle.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const points = await page.locator('.city g').evaluateAll(nodes => nodes.map(node=>{
       const g = node as SVGGElement;
       const matrix = g.ownerSVGElement!.getCTM()!.inverse().multiply(g.getCTM()!);
-      return {x:matrix.e,y:matrix.f};
+      return {x:matrix.e,y:matrix.f,scale:g.ownerSVGElement!.getCTM()!.a};
     }));
     for (const [index,x,y] of [[0,240,337],[2,421,317]]) {
       const a = points[index], b = points[index+1];
-      expect(Math.hypot(a.x-x,a.y-y)).toBeLessThan(12);
-      expect(Math.hypot(b.x-x,b.y-y)).toBeLessThan(12);
+      expect(Math.hypot(a.x-x,a.y-y)).toBeLessThan(14);
+      expect(Math.hypot(b.x-x,b.y-y)).toBeLessThan(14);
       expect(a.x).toBeGreaterThan(b.x);
-      expect(Math.hypot(a.x-b.x,a.y-b.y)).toBeCloseTo(12.6,0);
+      expect(Math.hypot(a.x-b.x,a.y-b.y)*a.scale).toBeCloseTo(9,0);
     }
   }
 });

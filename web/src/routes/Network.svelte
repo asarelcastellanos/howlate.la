@@ -6,7 +6,7 @@
   import routes from '../routes.json';
 
   import { inDowntown } from '../projection';
-  import { markerStyle } from '../downtown';
+  import { drawTracks, markerStyle, stops } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
   import { Maximize2 } from '@lucide/svelte';
   let selected = $state('');
@@ -17,6 +17,8 @@
   let requested = $state(false);
   let gps = $state('Waiting for GPS');
   let markers = $state.raw<(Vehicle & {style:string})[]>([]);
+  let drawingScale = $state(1);
+  let drawing = $state.raw(drawTracks(1));
   let visible = false;
   let refresh = () => {};
   let launch = () => {};
@@ -62,7 +64,7 @@
     refresh = () => {
       if (!full) {
         markers = fleet.filter(v => inDowntown(v.point)).flatMap(v => {
-          const style = markerStyle(v);
+          const style = markerStyle(v,drawing);
           return style ? [{...v,style}] : [];
         });
       } else if (ready) {
@@ -152,7 +154,16 @@
     };
     const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; });
     observer.observe(slot);
-    return () => { observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
+    const resize = new ResizeObserver(() => {
+      const scale = Math.max(slot.clientWidth/740, slot.clientHeight/670);
+      if (scale > 0 && scale !== drawingScale) {
+        drawingScale = scale;
+        drawing = drawTracks(scale);
+        refresh();
+      }
+    });
+    resize.observe(slot);
+    return () => { resize.disconnect(); observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
   });
 </script>
 
@@ -170,7 +181,17 @@
     {#if !full}
       <svg class="city" viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Downtown LA transit map">
         <image href="/downtown.webp" width="740" height="670"/>
-        {#each markers as v (v.id)}
+        {#each drawing as track}
+          <path d={track.d} fill="none" stroke="white" stroke-width="10" vector-effect="non-scaling-stroke"/>
+        {/each}
+        {#each drawing as track}
+          <path d={track.d} fill="none" stroke={track.color} stroke-width="6" vector-effect="non-scaling-stroke"/>
+        {/each}
+        {#each stops as stop}
+          <circle cx={stop.x} cy={stop.y} r={stop.transfer ? 17 : 11} fill="white" stroke="#1c2025" stroke-width="4"/>
+          {#if stop.transfer}<circle cx={stop.x} cy={stop.y} r="10" fill="none" stroke="#1c2025" stroke-width="2.5"/>{/if}
+        {/each}
+        {#each markers as v (v.id + ":" + drawingScale)}
           <g style={v.style} data-line={v.line}>
             <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
             <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
