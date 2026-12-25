@@ -34,18 +34,21 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
   let waiting = false;
   let last = 0;
   let wasFull = false;
+  const seeded = new Set<boolean>();
   async function poll() {
     const full = isFull();
     if ((full && !network.size) || waiting || document.hidden || !visible() || (full === wasFull && Date.now()-last < interval)) return;
     waiting = true;
     wasFull = full;
     last = Date.now();
-    const url = base + (full ? 'positions.json' : 'downtown.json');
+    const seed = import.meta.env.DEV && !seeded.has(full);
+    const url = base + (full ? 'positions.json' : 'downtown.json') + (seed ? '?history=1' : '');
     try {
       const response = await fetch(url,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
       if (!response.ok) return;
       const rows:unknown = await response.json();
       if (!Array.isArray(rows)) return;
+      if (seed) seeded.add(full);
       const now = Date.now();
       for (const row of rows) {
         const parsed = readFix(row,now);
@@ -66,7 +69,7 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
         const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
         const match = (preferred && matchTrack([preferred],fix.point)) ?? matchTrack(paths,fix.point);
         if (!match) continue;
-        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,interval);
+        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28);
         if (motion) fleet.set(id,{id,...fix,motion});
       }
     } catch {

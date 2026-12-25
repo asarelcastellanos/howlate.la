@@ -7,7 +7,7 @@
 
   import { localStops, vehicleInfo, stopInfo, type Stop } from '../details';
   import { addArrows, stopLayer } from '../mapStops';
-  import { heading, opacity, position } from '../motion';
+  import { heading, opacity, playing, playbackDelay, position } from '../motion';
   import { inDowntown } from '../projection';
   import { drawTracks, markerStyle } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
@@ -23,7 +23,7 @@
   }
   function inspectVehicle(v:Vehicle) {
     inspected = v.id;
-    detail = vehicleInfo(v);
+    detail = vehicleInfo(v,clock());
   }
   function inspectStop(stop:Stop) {
     inspected = '';
@@ -35,6 +35,9 @@
       action();
     }
   }
+  let discrete = $state(false);
+  const clock = () => discrete ? Infinity : Date.now();
+  let intro = $state(true);
   let selected = $state('');
   let full = $state(false);
   let shell: HTMLDialogElement;
@@ -56,6 +59,7 @@
     const rect = slot.getBoundingClientRect();
     selected = line;
     dismiss();
+    intro = false;
     full = true;
     shell.close();
     shell.showModal();
@@ -91,12 +95,17 @@
     let fleet:Vehicle[] = [];
     const network = new globalThis.Map<string,number[][][]>();
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    discrete = reduced.matches;
     let visibleFleet:Vehicle[] = [];
     function selectVehicles() {
       if (!map || !full) return;
       const bounds = map.getBounds();
-      visibleFleet = fleet.filter(v=>(!selected || v.line===selected) &&
-        bounds.contains([v.point[0],v.point[1]]));
+      const now = clock();
+      visibleFleet = fleet.filter(v=>{
+        if (selected && v.line!==selected) return false;
+        const [x,y] = position(v.motion,now);
+        return bounds.contains([x,y]) || bounds.contains([v.point[0],v.point[1]]);
+      });
       drawVehicles();
     }
     function drawVehicles() {
@@ -112,15 +121,31 @@
         })
       });
     }
+    const entrance = window.setTimeout(()=>intro=false,1100);
+    let lastFrame = 0;
+    function updateDetails() {
+      if (!inspected) return;
+      const vehicle = fleet.find(v=>v.id===inspected);
+      if (!vehicle) return dismiss();
+      const next = vehicleInfo(vehicle,clock());
+      if (next.description!==detail?.description || next.level!==detail.level) detail = next;
+    }
     const timer = window.setInterval(()=>{
+      if (document.hidden || (!visible && !full)) return;
       const now = Date.now();
-      if (full && visibleFleet.some(v=>now-v.time>=45000 ||
-        (!reduced.matches && now<=v.motion.start+v.motion.duration+250))) drawVehicles();
+      if (inspected && !discrete) updateDetails();
+      if (full) {
+        if (visibleFleet.some(v=>now-v.time>=45000 || (!reduced.matches && playing(v.motion,now)))) drawVehicles();
+      } else if (!reduced.matches && now-lastFrame>=350 && markers.some(v=>playing(v.motion,now))) {
+        lastFrame=now;
+        refresh();
+      }
     },200);
     refresh = () => {
       if (!full) {
-        markers = fleet.filter(v => inDowntown(v.point)).flatMap(v => {
-          const style = markerStyle(v,drawing);
+        const now = clock();
+        markers = fleet.filter(v => inDowntown(v.point) || (playing(v.motion,now) && inDowntown(position(v.motion,now)))).flatMap(v => {
+          const style = markerStyle(v,drawing,now);
           return style ? [{...v,style}] : [];
         });
       } else if (ready) {
@@ -129,11 +154,7 @@
     };
     const unsubscribe = subscribe(()=>full,()=>visible || full,(values,label)=>{
       fleet = values;
-      if (inspected) {
-        const vehicle = values.find(v=>v.id===inspected);
-        if (vehicle) detail = vehicleInfo(vehicle);
-        else dismiss();
-      }
+      updateDetails();
       gps = label;
       refresh();
     },network);
@@ -186,7 +207,6 @@
           view.easeTo({...downtown,duration:duration()});
         };
         view.on('moveend',selectVehicles);
-        reduced.addEventListener('change',drawVehicles,{signal});
 
         focusLine = line => {
           dismiss();
@@ -244,6 +264,11 @@
       requested = true;
       start().catch(() => { if (!signal.aborted) status = 'Map unavailable. Check WebGL and refresh.'; });
     };
+    reduced.addEventListener('change',()=>{
+      discrete = reduced.matches;
+      updateDetails();
+      refresh();
+    },{signal});
     const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; });
     observer.observe(slot);
     const resize = new ResizeObserver(() => {
@@ -255,7 +280,7 @@
       }
     });
     resize.observe(slot);
-    return () => { clearInterval(timer); resize.disconnect(); observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
+    return () => { clearInterval(timer); clearTimeout(entrance); resize.disconnect(); observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
   });
 </script>
 
@@ -274,13 +299,14 @@
 </div>
     {/if}
     {#if !full}
-      <svg class="city" viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="group" aria-label="Downtown LA transit map">
+      <svg class={["city",{intro}]} viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="group" aria-label="Downtown LA transit map">
         <image href="/downtown.webp" width="740" height="670"/>
         {#each drawing as track}
-          <path d={track.d} fill="none" stroke="white" stroke-width="10" vector-effect="non-scaling-stroke"/>
+          {#if intro}<path d={track.d} fill="none" stroke={track.color} stroke-width={6/drawingScale} opacity="0.2"/>{/if}
+          <path class="rail-path" pathLength="1" d={track.d} fill="none" stroke="white" stroke-width={10/drawingScale}/>
         {/each}
         {#each drawing as track}
-          <path d={track.d} fill="none" stroke={track.color} stroke-width="6" vector-effect="non-scaling-stroke"/>
+          <path class="rail-path" pathLength="1" d={track.d} fill="none" stroke={track.color} stroke-width={6/drawingScale}/>
         {/each}
         {#each localStops as stop}
           <circle cx={stop.x} cy={stop.y}
@@ -293,7 +319,7 @@
         {#each markers as v (v.id + ":" + drawingScale)}
           <g role="button" tabindex="0" aria-label={(v.rail ? 'Train ' : 'Bus ')+v.line}
             onclick={()=>inspectVehicle(v)} onkeydown={e=>activate(e,()=>inspectVehicle(v))}
-            style={v.style} style:--travel={v.motion.duration+'ms'}
+            style={v.style}
             style:opacity={opacity(Date.now()-v.time)} data-line={v.line}>
             <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
             <circle r={12/drawingScale} fill="transparent"/>
@@ -324,6 +350,9 @@
     {/if}
     <div class="gps">
       {full ? '' : 'Downtown LA · '}{!full && gps==='Live' && !markers.length ? 'GPS unavailable' : gps}
+      {#if gps==='Live' && (full || markers.length) && !discrete}
+        <span class="delay"> · {playbackDelay/1000}s delay</span>
+      {/if}
       {#if full}
         <div class="stop-hint">{stopHint}</div>
       {:else}

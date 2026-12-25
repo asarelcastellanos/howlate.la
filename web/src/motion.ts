@@ -2,7 +2,9 @@
 const east = 92300, north = 110930;
 type Track = {points:number[][], distances:number[]};
 type Match = {track:Track, distance:number};
-export type Motion = Match & {from:number, start:number, time:number, duration:number};
+type Sample = {time:number, distance:number};
+export type Motion = Match & {time:number, samples:Sample[]};
+export const playbackDelay = 30000;
 const index = new WeakMap<number[][], Track>();
 
 function trackFor(points:number[][]) {
@@ -37,9 +39,25 @@ export function matchTrack(paths:number[][][], [x,y]:number[]) {
   return best;
 }
 
-function offset(m:Motion,now:number) {
-  const progress = m.duration ? Math.min(1,Math.max(0,(now-m.start)/m.duration)) : 1;
-  return m.from+(m.distance-m.from)*progress;
+// Play the recorded intervals, including dwell time. Never run past the newest fix.
+export function offset(m:Motion,now:number) {
+  const cursor = now-playbackDelay;
+  let previous = m.samples[0];
+  if (cursor<=previous.time) return previous.distance;
+  for (let i=1;i<m.samples.length;i++) {
+    const next = m.samples[i];
+    if (cursor<=next.time) {
+      const progress = (cursor-previous.time)/(next.time-previous.time);
+      return previous.distance+(next.distance-previous.distance)*progress;
+    }
+    previous = next;
+  }
+  return m.distance;
+}
+
+export function playing(m:Motion,now:number) {
+  const cursor = now-playbackDelay;
+  return m.samples.length>1 && cursor>=m.samples[0].time && cursor<=m.time+500;
 }
 
 function segment(m:Motion,now:number) {
@@ -65,28 +83,30 @@ export function position(m:Motion,now:number) {
   return a.map((n,i)=>n+t*(b[i]-n));
 }
 
-export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30,pollInterval=0):Motion|undefined {
-  const prior = old && now-old.time < 60000 ? old : undefined;
-  const elapsed = prior ? time-prior.time : 0;
-  let duration = elapsed;
-  let from = match.distance;
-  if (prior) {
-    const previous = prior.track === match.track ? prior :
-      matchTrack([match.track.points],position(prior,Infinity));
-    // Allow the speed limit plus 50 m of location noise across reports.
-    if (!previous || elapsed<=0 || Math.abs(previous.distance-match.distance)>50+elapsed*maxMetersPerSecond/1000) return;
-    // Validate with report timestamps, then pace playback against arrivals.
-    if (pollInterval && previous.distance !== match.distance) {
-      const cadence = Math.round((now-prior.start)/pollInterval)*pollInterval;
-      const wait = Math.min(30000,Math.max(pollInterval+2000,cadence));
-      duration = Math.min(Math.max(elapsed,wait),60000-(now-time));
-    } else if (previous.distance === match.distance) {
-      duration = 0;
+export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30):Motion|undefined {
+  const samples:Sample[] = [];
+  if (old && now-old.time<60000) {
+    if (time<=old.time) return;
+    // Keep one fix before the playback cursor to interpolate the current segment.
+    const cursor = now-playbackDelay;
+    for (let i=0;i<old.samples.length;i++) {
+      const sample = old.samples[i];
+      if (old.samples[i+1]?.time<=cursor) continue;
+      if (old.track===match.track) {
+        samples.push(sample);
+      } else {
+        // The downtown crop and full map use different portions of the same path.
+        const point = position(old,sample.time+playbackDelay);
+        const mapped = matchTrack([match.track.points],point);
+        if (mapped) samples.push({time:sample.time,distance:mapped.distance});
+      }
     }
-    from = prior.track===match.track ? offset(prior,now) :
-      matchTrack([match.track.points],position(prior,now))?.distance ?? previous.distance;
+    const previous = samples.at(-1);
+    if (!previous || previous.time!==old.time ||
+        Math.abs(previous.distance-match.distance)>50+(time-old.time)*maxMetersPerSecond/1000) return;
   }
-  return {...match,from,time,start:now,duration};
+  samples.push({time,distance:match.distance});
+  return {...match,time,samples};
 }
 
 export function opacity(age:number) {

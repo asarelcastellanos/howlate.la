@@ -1,7 +1,7 @@
 import data from './mapData.json' with {type:'json'};
 import type { Vehicle } from './live';
 import { project } from './projection';
-import { heading } from './motion';
+import { heading, position } from './motion';
 
 export type Stop = typeof data.stops[number];
 export const localStops = data.stops.map(stop=>({...stop,...project(stop.point)}));
@@ -21,14 +21,14 @@ export function stopInfo(stop:Stop) {
     level:level(stop.lines,stop.point,stop.rail)};
 }
 
-export function vehicleInfo(v:Vehicle) {
+export function vehicleInfo(v:Vehicle,now=Infinity) {
   const targets:Record<string,string> = data.targets;
   const target = targets[v.line+v.direction];
-  const degrees = heading(v.motion,Infinity);
+  const degrees = heading(v.motion,now);
   const compass = ['North','Northeast','East','Southeast','South','Southwest','West','Northwest'];
   const direction = v.direction === undefined ? 'Direction unavailable' :
     compass[Math.round(degrees/45)%8]+'bound';
   return {name:v.rail?v.line+' Line':'Bus '+v.line,
     description:direction+(target?' · Toward '+target:''),
-    level:level([v.line],v.point,v.rail)};
+    level:level([v.line],position(v.motion,now),v.rail)};
 }

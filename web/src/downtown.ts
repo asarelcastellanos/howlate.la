@@ -1,3 +1,4 @@
+import { offset, position } from './motion';
 import { project } from './projection';
 import { tracks } from './tracks.json';
 import type { Vehicle } from './live';
@@ -69,17 +70,24 @@ export function drawTracks(scale:number) {
   });
 }
 
-export function markerStyle(vehicle: Vehicle, drawing:ReturnType<typeof drawTracks>) {
-  const fix = project(vehicle.point);
+const busPaths = new WeakMap<number[][],string>();
+
+export function markerStyle(vehicle: Vehicle, drawing:ReturnType<typeof drawTracks>,now:number) {
   if (!vehicle.rail) {
-    const {track,distance} = vehicle.motion;
-    const d = track.points.map((point,i)=>{
-      const {x,y} = project(point);
-      return (i ? 'L' : 'M') + x.toFixed(2) + ',' + y.toFixed(2);
-    }).join('');
+    const {track} = vehicle.motion;
+    const distance = offset(vehicle.motion,now);
+    let d = busPaths.get(track.points);
+    if (!d) {
+      d = track.points.map((point,i)=>{
+        const {x,y} = project(point);
+        return (i ? 'L' : 'M') + x.toFixed(2) + ',' + y.toFixed(2);
+      }).join('');
+      busPaths.set(track.points,d);
+    }
     const percent = 100*distance/(track.distances[track.distances.length-1] || 1);
     return `offset-path:path("${d}");offset-anchor:0 0;offset-distance:${percent}%`;
   }
+  const fix = project(position(vehicle.motion,now));
   const track = drawing.find(t => t.line === vehicle.line);
   if (!track) return null;
   const matches = track.directions.map(points => nearest(points,fix));
