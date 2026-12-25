@@ -210,7 +210,9 @@
   <button class="menu" aria-label="Menu" aria-expanded={menu} onclick={() => menu = !menu}>{menu ? 'Close' : '☰'}</button>
   <nav class={{menu}}>
     <button onclick={() => explore()}>Routes</button>
-    <a href="https://www.metro.net/riding/schedules-2/">Metro schedules</a>
+    <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
+    <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>
+    <a role="link" aria-disabled="true" title="Coming soon">About</a>
   </nav>
 </header>
 <main>
@@ -281,4 +283,7 @@
   </section>
   <Network bind:this={network}/>
 </main>
-<footer>Independent of LA Metro. Route data from LA Metro, December 2026. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</footer>
+<footer>
+  <span>Independent of LA Metro. Route data from LA Metro, December 2026. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</span>
+  <a class="schedules" href="https://www.metro.net/riding/schedules-2/">LA Metro schedules ↗</a>
+</footer>
