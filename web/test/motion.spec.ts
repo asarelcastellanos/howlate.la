@@ -52,7 +52,7 @@ test('buses follow routes and return to live downtown after closing the map',asy
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   const now = Math.floor(Date.now()/1000);
   await page.clock.install({time:new Date(now*1000)});
-  let row = [22,'20',now,-118.2482,34.04289,0];
+  let row = [22,'20',now,-118.2482,34.04289,1];
   await page.route('**/downtown.json',r=>r.fulfill({json:[row]}));
   await page.route('**/positions.json',r=>r.fulfill({json:[row]}));
   await page.goto('/');
@@ -62,7 +62,7 @@ test('buses follow routes and return to live downtown after closing the map',asy
   await expect(bus).toHaveCSS('offset-path',/^path/);
   const start = await bus.evaluate(el=>el.style.offsetDistance);
   async function report(seconds:number,x:number,y:number) {
-    row = [22,'20',now+seconds,x,y,0];
+    row = [22,'20',now+seconds,x,y,1];
     const response = page.waitForResponse('**/downtown.json');
     await page.clock.fastForward(10500);
     await response;

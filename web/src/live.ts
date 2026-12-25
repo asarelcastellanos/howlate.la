@@ -1,4 +1,5 @@
 import {advance, matchTrack, type Motion} from './motion';
+import data from './mapData.json';
 import buses from './buses.json';
 import {tracks} from './tracks.json';
 import routes from './routes.json';
@@ -53,10 +54,14 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
         const old = fleet.get(id);
         if (old && old.time >= fix.time) continue;
         const local = tracks[fix.line as keyof typeof tracks];
-        const paths = full ? network.get(fix.line) :
+        let paths = full ? network.get(fix.line) :
           !fix.rail ? buses[fix.line as keyof typeof buses] :
           local && (fix.direction === undefined ? [local[0],local[1]] : [local[fix.direction]]);
         if (!paths) continue;
+        if (fix.direction !== undefined && (full || !fix.rail)) {
+          const directions:Record<string,number[]> = full ? data.directions : data.local;
+          paths = paths.filter((_,i)=>directions[fix.line]?.[i]===fix.direction);
+        }
         const prior = old?.line === fix.line && old.direction === fix.direction ? old.motion : undefined;
         const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
         const match = (preferred && matchTrack([preferred],fix.point)) ?? matchTrack(paths,fix.point);

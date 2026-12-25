@@ -1,12 +1,11 @@
 import { project } from './projection';
-import { tracks, stations } from './tracks.json';
+import { tracks } from './tracks.json';
 import type { Vehicle } from './live';
 import routes from './routes.json';
 
 type Point = ReturnType<typeof project>;
 type Line = keyof typeof tracks;
 const lines = Object.keys(tracks) as Line[];
-export const stops = stations.map(s => ({...project(s.point), transfer:s.id === '80122S'}));
 
 function nearest(points: Point[], fix: Point) {
   let error = Infinity;

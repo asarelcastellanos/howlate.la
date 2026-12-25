@@ -109,3 +109,15 @@ input::placeholder { color:#626970 }
 .city g { transition:offset-distance var(--travel) linear,opacity 1s linear }
 .credit { position:absolute; bottom:2px; right:6px; background:#ffffffeb; font-size:10px; font-weight:400 }
 @media(prefers-reduced-motion:reduce) { .city g { transition:none } }
+.city [role=button] { cursor:pointer }
+.city [role=button]:focus-visible { outline:2px solid var(--ink); outline-offset:2px }
+.center-map,.map-detail { position:absolute; z-index:3; background:white; border:0; border-radius:10px; box-shadow:0 2px 10px #16243b18 }
+.center-map { font-size:13px; font-weight:600; padding:10px }
+.center-map { left:14px; top:84px }
+.map-detail { left:14px; bottom:calc(6% + 58px); padding:12px 38px 12px 14px; max-width:min(320px,100% - 28px); display:grid; gap:4px; font-size:13px }
+.map-detail strong { font-size:15px }
+.map-detail small,.stop-hint { font-size:12px; color:#535b64; font-weight:500 }
+.map-detail button { position:absolute; right:0; top:0; font-size:22px; width:36px; height:36px }
+.full .map-detail { bottom:104px }
+.stop-hint { margin-top:5px }
+.full .gps { max-width:calc(100% - 28px) }

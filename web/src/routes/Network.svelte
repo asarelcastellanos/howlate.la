@@ -5,12 +5,36 @@
   import 'maplibre-gl/dist/maplibre-gl.css';
   import routes from '../routes.json';
 
-  import { opacity, position } from '../motion';
+  import { localStops, vehicleInfo, stopInfo, type Stop } from '../details';
+  import { addArrows, stopLayer } from '../mapStops';
+  import { heading, opacity, position } from '../motion';
   import { inDowntown } from '../projection';
-  import { drawTracks, markerStyle, stops } from '../downtown';
+  import { drawTracks, markerStyle } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
   import { Maximize2 } from '@lucide/svelte';
   const downtown = {center:[-118.25,34.05] as [number,number],zoom:14,bearing:0,pitch:0};
+  let stopHint = $state('');
+  let detail = $state<ReturnType<typeof stopInfo>>();
+  let inspected = '';
+  let centerMap = () => {};
+  function dismiss() {
+    inspected = '';
+    detail = undefined;
+  }
+  function inspectVehicle(v:Vehicle) {
+    inspected = v.id;
+    detail = vehicleInfo(v);
+  }
+  function inspectStop(stop:Stop) {
+    inspected = '';
+    detail = stopInfo(stop);
+  }
+  function activate(e:KeyboardEvent,action:()=>void) {
+    if (e.key==='Enter' || e.key===' ') {
+      e.preventDefault();
+      action();
+    }
+  }
   let selected = $state('');
   let full = $state(false);
   let shell: HTMLDialogElement;
@@ -31,6 +55,7 @@
     previous = document.activeElement as HTMLElement;
     const rect = slot.getBoundingClientRect();
     selected = line;
+    dismiss();
     full = true;
     shell.close();
     shell.showModal();
@@ -43,6 +68,7 @@
   }
 
   async function close() {
+    dismiss();
     full = false;
     selected = '';
     shell.close();
@@ -81,7 +107,8 @@
           const alpha = opacity(now-v.time);
           return {type:'Feature',geometry:{type:'Point',coordinates:
             position(v.motion,reduced.matches ? Infinity : now)},
-            properties:{color:v.color,alpha}};
+            properties:{color:v.color,alpha,id:v.id,
+              ...(v.direction===undefined ? {} : {heading:heading(v.motion,reduced.matches ? Infinity : now)})}};
         })
       });
     }
@@ -102,6 +129,11 @@
     };
     const unsubscribe = subscribe(()=>full,()=>visible || full,(values,label)=>{
       fleet = values;
+      if (inspected) {
+        const vehicle = values.find(v=>v.id===inspected);
+        if (vehicle) detail = vehicleInfo(vehicle);
+        else dismiss();
+      }
       gps = label;
       refresh();
     },network);
@@ -147,10 +179,17 @@
         if (signal.aborted) return;
         if (status === 'Loading routes…') status = '';
         ready = true;
+        const stopView = stopLayer(view,signal,()=>full,()=>selected,text=>stopHint=text);
+        addArrows(view);
+        centerMap = ()=>{
+          dismiss();
+          view.easeTo({...downtown,duration:duration()});
+        };
         view.on('moveend',selectVehicles);
         reduced.addEventListener('change',drawVehicles,{signal});
 
         focusLine = line => {
+          dismiss();
           selected = line;
           refresh();
           view.resize();
@@ -170,11 +209,33 @@
             for (const path of feature.geometry.coordinates) for (const point of path) bounds.extend(point);
           }
           view.fitBounds(bounds,{padding:40,duration:duration(),linear:true});
+          void stopView.update();
         };
         focusLine(selected);
-        view.on('click','routes',event => {
-          const line = event.features?.[0]?.properties.line;
-          if (line && full) focusLine(line);
+        view.on('click',event => {
+          if (!full) return;
+          const {x,y}=event.point;
+          const hits=view.queryRenderedFeatures([[x-5,y-5],[x+5,y+5]],{layers:['vehicles','stops','routes']});
+          function closest(layer:string) {
+            let distance=Infinity;
+            return hits.filter(f=>f.layer.id===layer).reduce<typeof hits[number]|undefined>((best,f)=>{
+              const point=f.geometry;
+              if (point.type!=='Point') return best;
+              const screen=view.project([point.coordinates[0],point.coordinates[1]]);
+              const gap=Math.hypot(screen.x-x,screen.y-y);
+              if (gap>=distance) return best;
+              distance=gap;
+              return f;
+            },undefined);
+          }
+          const marker=closest('vehicles');
+          const vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          const stop=closest('stops');
+          if (vehicle && (!stop || inspected!==vehicle.id)) return inspectVehicle(vehicle);
+          if (stop) return inspectStop(stopView.at(stop.properties.index));
+          const line=hits.find(f=>f.layer.id==='routes')?.properties.line;
+          if (line) focusLine(line);
+          else dismiss();
         });
       });
     }
@@ -198,6 +259,9 @@
   });
 </script>
 
+<svelte:window onkeydown={e=>{
+  if (e.key==='Escape' && detail) {e.preventDefault();dismiss();}
+}}/>
 <div class="preview" bind:this={slot}>
   <dialog open bind:this={shell} class={{full}} aria-label="Metro route explorer" oncancel={e => {e.preventDefault(); close();}}>
     {#if full}
@@ -210,7 +274,7 @@
 </div>
     {/if}
     {#if !full}
-      <svg class="city" viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Downtown LA transit map">
+      <svg class="city" viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="group" aria-label="Downtown LA transit map">
         <image href="/downtown.webp" width="740" height="670"/>
         {#each drawing as track}
           <path d={track.d} fill="none" stroke="white" stroke-width="10" vector-effect="non-scaling-stroke"/>
@@ -218,17 +282,27 @@
         {#each drawing as track}
           <path d={track.d} fill="none" stroke={track.color} stroke-width="6" vector-effect="non-scaling-stroke"/>
         {/each}
-        {#each stops as stop}
-          <circle cx={stop.x} cy={stop.y} r={stop.transfer ? 17 : 11} fill="white" stroke="#1c2025" stroke-width="4"/>
-          {#if stop.transfer}<circle cx={stop.x} cy={stop.y} r="10" fill="none" stroke="#1c2025" stroke-width="2.5"/>{/if}
+        {#each localStops as stop}
+          <circle cx={stop.x} cy={stop.y}
+            r={stop.lines.length>2 ? 17 : 11}
+            fill="white" stroke="#1c2025" stroke-width="4"
+            role="button" tabindex="0" aria-label={stop.name}
+            onclick={()=>inspectStop(stop)} onkeydown={e=>activate(e,()=>inspectStop(stop))}/>
+          {#if stop.lines.length>2}<circle pointer-events="none" cx={stop.x} cy={stop.y} r="10" fill="none" stroke="#1c2025" stroke-width="2.5"/>{/if}
         {/each}
         {#each markers as v (v.id + ":" + drawingScale)}
-          <g style={v.style} style:--travel={v.motion.duration+'ms'}
+          <g role="button" tabindex="0" aria-label={(v.rail ? 'Train ' : 'Bus ')+v.line}
+            onclick={()=>inspectVehicle(v)} onkeydown={e=>activate(e,()=>inspectVehicle(v))}
+            style={v.style} style:--travel={v.motion.duration+'ms'}
             style:opacity={opacity(Date.now()-v.time)} data-line={v.line}>
             <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
+            <circle r={12/drawingScale} fill="transparent"/>
             <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
+              transform={'scale('+1/drawingScale+')'}
               fill={v.color} stroke="white" stroke-width="2"/>
-            <path d={v.rail ? 'M-5 0H5' : 'M-2 0H2'} stroke="white" stroke-width="3"/>
+            <path d={v.direction===undefined ? 'M-2 0H2' : 'M-2 -3L2 0L-2 3'}
+              transform={'scale('+1/drawingScale+') rotate('+(v.rail && v.direction===1 ? 180 : 0)+')'}
+              fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
           </g>
         {/each}
       </svg>
@@ -237,9 +311,22 @@
       <div role="status">{status}</div>
     {/if}
     <div class="map" bind:this={canvas}></div>
+    {#if full}
+      <button class="center-map" onclick={()=>centerMap()}>Downtown LA</button>
+    {/if}
+    {#if detail}
+      <div class="map-detail" aria-live="polite">
+        <button aria-label="Dismiss details" onclick={dismiss}>×</button>
+        <strong>{detail.name}</strong>
+        <span>{detail.description}</span>
+        <small>{detail.level}</small>
+      </div>
+    {/if}
     <div class="gps">
       {full ? '' : 'Downtown LA · '}{!full && gps==='Live' && !markers.length ? 'GPS unavailable' : gps}
-      {#if !full}
+      {#if full}
+        <div class="stop-hint">{stopHint}</div>
+      {:else}
         <div class="map-key" role="group" aria-label="Map legend">
           {#if gps !== 'Scheduled routes'}
             <span><i class="train-symbol"></i>Train</span>

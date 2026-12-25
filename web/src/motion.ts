@@ -42,7 +42,7 @@ function offset(m:Motion,now:number) {
   return m.from+(m.distance-m.from)*progress;
 }
 
-export function position(m:Motion,now:number) {
+function segment(m:Motion,now:number) {
   const d = offset(m,now);
   const {points,distances} = m.track;
   let lo=0, hi=points.length-1;
@@ -52,7 +52,17 @@ export function position(m:Motion,now:number) {
     else hi=mid;
   }
   const t = (d-distances[lo])/(distances[hi]-distances[lo] || 1);
-  return points[lo].map((n,i)=>n+t*(points[hi][i]-n));
+  return {a:points[lo],b:points[hi],t};
+}
+
+export function heading(m:Motion,now:number) {
+  const {a,b} = segment(m,now);
+  return (Math.atan2((b[0]-a[0])*east,(b[1]-a[1])*north)*180/Math.PI+360)%360;
+}
+
+export function position(m:Motion,now:number) {
+  const {a,b,t} = segment(m,now);
+  return a.map((n,i)=>n+t*(b[i]-n));
 }
 
 export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30,pollInterval=0):Motion|undefined {
