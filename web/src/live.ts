@@ -61,7 +61,7 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
         const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
         const match = (preferred && matchTrack([preferred],fix.point)) ?? matchTrack(paths,fix.point);
         if (!match) continue;
-        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28);
+        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,interval);
         if (motion) fleet.set(id,{id,...fix,motion});
       }
     } catch {

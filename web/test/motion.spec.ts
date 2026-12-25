@@ -56,6 +56,7 @@ test('buses follow routes and return to live downtown after closing the map',asy
   await page.route('**/downtown.json',r=>r.fulfill({json:[row]}));
   await page.route('**/positions.json',r=>r.fulfill({json:[row]}));
   await page.goto('/');
+  await expect(page.getByRole("group",{name:"Map legend"})).toHaveText("Train Bus Station",{useInnerText:true});
   const bus = page.locator('.city g[data-line="20"]');
   await expect(bus).toHaveCount(1);
   await expect(bus).toHaveCSS('offset-path',/^path/);
@@ -77,10 +78,22 @@ test('buses follow routes and return to live downtown after closing the map',asy
   await page.getByLabel('Map route').selectOption('720');
   await page.getByRole('button',{name:'Close map'}).click();
   await expect(page.locator('.map')).toBeHidden();
-  await expect(page.locator('.gps')).toHaveText('Downtown LA · Live');
+  await expect(page.locator('.gps')).toHaveText('Downtown LA · Live Train Bus Station',{useInnerText:true});
   await expect(bus).toBeVisible();
   await page.clock.fastForward(50000);
   await expect.poll(()=>bus.evaluate(el=>Number(el.style.opacity))).toBeLessThan(1);
   await page.clock.fastForward(12000);
   await expect(bus).toHaveCount(0);
+});
+
+test('bridge short reports without predicting beyond the latest point',()=>{
+  const paths=[[[0,0],[0.01,0]]];
+  const first=advance(matchTrack(paths,[0,0])!,1000,1000)!;
+  const moving=advance(matchTrack(paths,[0.001,0])!,6000,11000,first,28,10000)!;
+  expect(position(moving,21000)[0]).toBeGreaterThan(0);
+  expect(position(moving,21000)[0]).toBeLessThan(0.001);
+  expect(position(moving,23000)[0]).toBeCloseTo(0.001,6);
+  expect(position(moving,40000)[0]).toBeCloseTo(0.001,6);
+  const stopped=advance(matchTrack(paths,[0.001,0])!,16000,21000,moving,28,10000)!;
+  expect(position(stopped,24000)[0]).toBeCloseTo(0.001,6);
 });

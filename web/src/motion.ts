@@ -55,15 +55,24 @@ export function position(m:Motion,now:number) {
   return points[lo].map((n,i)=>n+t*(points[hi][i]-n));
 }
 
-export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30):Motion|undefined {
+export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30,pollInterval=0):Motion|undefined {
   const prior = old && now-old.time < 60000 ? old : undefined;
-  const duration = prior ? time-prior.time : 0;
+  const elapsed = prior ? time-prior.time : 0;
+  let duration = elapsed;
   let from = match.distance;
   if (prior) {
     const previous = prior.track === match.track ? prior :
       matchTrack([match.track.points],position(prior,Infinity));
     // Allow the speed limit plus 50 m of location noise across reports.
-    if (!previous || duration<=0 || Math.abs(previous.distance-match.distance)>50+duration*maxMetersPerSecond/1000) return;
+    if (!previous || elapsed<=0 || Math.abs(previous.distance-match.distance)>50+elapsed*maxMetersPerSecond/1000) return;
+    // Validate with report timestamps, then pace playback against arrivals.
+    if (pollInterval && previous.distance !== match.distance) {
+      const cadence = Math.round((now-prior.start)/pollInterval)*pollInterval;
+      const wait = Math.min(30000,Math.max(pollInterval+2000,cadence));
+      duration = Math.min(Math.max(elapsed,wait),60000-(now-time));
+    } else if (previous.distance === match.distance) {
+      duration = 0;
+    }
     from = prior.track===match.track ? offset(prior,now) :
       matchTrack([match.track.points],position(prior,now))?.distance ?? previous.distance;
   }

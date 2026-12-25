@@ -237,7 +237,18 @@
       <div role="status">{status}</div>
     {/if}
     <div class="map" bind:this={canvas}></div>
-    <div class="gps">{full ? '' : 'Downtown LA · '}{!full && gps==='Live' && !markers.length ? 'GPS unavailable' : gps}</div>
+    <div class="gps">
+      {full ? '' : 'Downtown LA · '}{!full && gps==='Live' && !markers.length ? 'GPS unavailable' : gps}
+      {#if !full}
+        <div class="map-key" role="group" aria-label="Map legend">
+          {#if gps !== 'Scheduled routes'}
+            <span><i class="train-symbol"></i>Train</span>
+            <span><i class="bus-symbol"></i>Bus</span>
+          {/if}
+          <span><i class="station-symbol"></i>Station</span>
+        </div>
+      {/if}
+    </div>
     {#if !full}<button class="expand" onclick={() => expand()}><Maximize2 size={16}/> Open full map</button>{/if}
   </dialog>
 </div>

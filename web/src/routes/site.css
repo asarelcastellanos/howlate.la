@@ -92,6 +92,14 @@ input::placeholder { color:#626970 }
 .preview dialog.full { position:fixed; width:100vw; height:100dvh; border-radius:0 }
 .expand { z-index:2; gap:10px }
 .gps { position:absolute; top:14px; left:14px; background:white; padding:9px 12px; border-radius:9px; font-size:13px; font-weight:600; pointer-events:none }
+.map-key,.map-key span { display:flex; align-items:center }
+.map-key { gap:12px; margin-top:7px; font-size:12px; font-weight:500 }
+.map-key span { gap:5px }
+.map-key i { display:grid; place-items:center; height:10px }
+.train-symbol { width:19px; border-radius:6px; background:#0072bc }
+.bus-symbol { width:11px; border-radius:2px; background:#fc4c02 }
+.train-symbol::after,.bus-symbol::after { content:""; width:42%; height:2px; background:white }
+.station-symbol { width:10px; border-radius:50%; border:2px solid var(--ink) }
 .full .gps { top:auto; bottom:34px }
 .preview dialog:not(.full) .maplibregl-ctrl-top-right { display:none }
 .preview dialog:not(.full) .map { display:none }
