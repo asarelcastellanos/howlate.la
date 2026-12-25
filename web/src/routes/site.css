@@ -5,12 +5,13 @@ button,input,select,a { font:inherit; color:inherit }
 button,a { cursor:pointer; font-weight:700; background:none; border:none; padding:0; text-decoration:none }
 :focus-visible,form:focus-within { outline:3px solid #0072bc; outline-offset:3px }
 header,nav,form,.row,.track,.group,.tools { display:flex; align-items:center }
-header { position:relative; justify-content:space-between; padding:32px 0; border-bottom:1px solid var(--rule) }
-nav { gap:42px; font-size:18px }
+header { position:relative; justify-content:space-between; padding:18px 0; border-bottom:1px solid var(--rule) }
+header img { height:36px; width:auto }
+nav { gap:32px; font-size:16px }
 nav :hover { text-decoration:underline }
 button.menu { display:none }
-main { display:grid; grid-template-columns:44% 52%; justify-content:space-between; align-items:center; min-height:calc(100svh - 111px); padding:clamp(24px,4vh,60px) 0 }
-section { min-width:0; width:94% }
+main { display:grid; grid-template-columns:44% 52%; justify-content:space-between; align-items:start; padding:clamp(24px,4vh,48px) 0 clamp(32px,5vh,64px) }
+section { min-width:0; width:94%; padding-top:clamp(8px,1.5vh,20px) }
 h1 { margin:0; font-size:clamp(54px,5.8vw,104px); line-height:1; letter-spacing:-.035em }
 p { font-size:clamp(18px,1.32vw,23px); line-height:1.38; max-width:21em; color:#52575d; margin:20px 0 28px }
 form { position:relative; height:60px; gap:10px; background:white; border:1.5px solid #82888f; border-radius:12px; padding:0 6px 0 16px }
@@ -44,13 +45,13 @@ select { min-width:0; max-width:520px; padding:10px; border-radius:8px }
 .map { flex:1; background:#fafaf9 }
 @media(max-width:800px) {
   body { padding:0 6vw }
-  header { padding:15px 0 }
-  header img { width:158px; height:auto }
+  header { padding:14px 0 }
+  header img { width:152px; height:auto }
   button.menu { display:block; font-size:21px }
   nav { display:none }
   nav.menu { display:grid; gap:22px; position:absolute; top:100%; width:100%; background:white; z-index:1; padding:20px; border:1px solid var(--rule); border-radius:12px; justify-items:start }
-  main { display:flex; flex-direction:column; min-height:calc(100svh - 65px); padding:clamp(22px,4svh,44px) 0 0; gap:36px }
-  section { width:100% }
+  main { display:flex; flex-direction:column; min-height:calc(100svh - 65px); padding:clamp(20px,3.5svh,36px) 0 0; gap:36px }
+  section { width:100%; padding-top:0 }
   h1 { font-size:clamp(40px,11.3vw,68px) }
   p { margin:16px 0 24px; font-size:clamp(16px,3vw,20px) }
   form { height:52px; padding-left:10px; gap:6px }
