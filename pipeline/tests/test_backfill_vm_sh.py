@@ -94,11 +94,11 @@ def test_a_bad_script_path_stops_before_any_gcloud_call(tmp_path):
 
 
 def test_the_three_argument_call_still_creates_the_backfill_vm(tmp_path):
-    code, calls = run_with_fake_gcloud(tmp_path, "release/v0.3.0", "2026-11-01", "2026-11-02")
+    code, calls = run_with_fake_gcloud(tmp_path, "feat/count-positions", "2026-11-01", "2026-11-02")
     assert code == 0
     create = next(c for c in calls if c.startswith("compute instances create"))
     assert (
-        "--metadata howlate-ref=release/v0.3.0,howlate-first=2026-11-01,howlate-last=2026-11-02 "
+        "--metadata howlate-ref=feat/count-positions,howlate-first=2026-11-01,howlate-last=2026-11-02 "
         in create
     )
     assert "howlate-script" not in create

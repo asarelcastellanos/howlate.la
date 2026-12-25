@@ -3,7 +3,7 @@
 #
 #   bash pipeline/deploy/daily.sh
 #
-# Run it from a terminal, on a commit on release/ or main, after setup.sh.
+# Run it from a terminal, on a commit on main, after setup.sh.
 #
 # The first time, it asks for the healthchecks.io ping URL at a hidden prompt
 # and stores it in Secret Manager. The URL never appears on a command line, in

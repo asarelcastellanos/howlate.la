@@ -2,9 +2,9 @@
 # Grade every collected day once, on a temporary VM beside the archive.
 #
 #   bash pipeline/deploy/backfill-vm.sh [--script <path> [--run <id>]] <git-ref> <first-day> [last-day]
-#   bash pipeline/deploy/backfill-vm.sh release/v0.3.0 2026-08-18
+#   bash pipeline/deploy/backfill-vm.sh main 2026-08-18
 #   bash pipeline/deploy/backfill-vm.sh --script pipeline/scripts/count_positions.py \
-#     v0.5.2/vm-script-mode 2026-11-20 2026-11-20
+#     feat/count-positions 2026-11-20 2026-11-20
 #
 # One date means through the latest complete service day, which can be several
 # days of 1.2 GB each. Pass the last day too for a one-day run.
@@ -117,7 +117,7 @@ if [ -n "$RUN_ID" ]; then
   fi
 fi
 
-REF=${1:?git ref to run, e.g. release/v0.3.0}
+REF=${1:?git ref to run, e.g. main}
 FIRST=${2:?first service day, e.g. 2026-08-18}
 # The latest complete service day in Los Angeles. Bus service runs to 05:45 the
 # next morning and the last bus report of four measured days came at 06:12, so
