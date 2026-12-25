@@ -55,15 +55,15 @@ export function position(m:Motion,now:number) {
   return points[lo].map((n,i)=>n+t*(points[hi][i]-n));
 }
 
-export function advance(match:Match,time:number,now:number,old?:Motion):Motion|undefined {
+export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30):Motion|undefined {
   const prior = old && now-old.time < 60000 ? old : undefined;
   const duration = prior ? time-prior.time : 0;
   let from = match.distance;
   if (prior) {
     const previous = prior.track === match.track ? prior :
       matchTrack([match.track.points],position(prior,Infinity));
-    // Allow 30 m/s plus 50 m of location noise across reports.
-    if (!previous || duration<=0 || Math.abs(previous.distance-match.distance)>50+duration*0.03) return;
+    // Allow the speed limit plus 50 m of location noise across reports.
+    if (!previous || duration<=0 || Math.abs(previous.distance-match.distance)>50+duration*maxMetersPerSecond/1000) return;
     from = prior.track===match.track ? offset(prior,now) :
       matchTrack([match.track.points],position(prior,now))?.distance ?? previous.distance;
   }

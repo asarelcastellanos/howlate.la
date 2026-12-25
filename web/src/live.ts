@@ -1,4 +1,5 @@
 import {advance, matchTrack, type Motion} from './motion';
+import buses from './buses.json';
 import {tracks} from './tracks.json';
 import routes from './routes.json';
 
@@ -6,7 +7,7 @@ import routes from './routes.json';
 const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
 const lines = new Map(routes.map(r => [codes[r.line] ?? r.line.split('/')[0], r]));
 type Fix = { direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
-export type Vehicle = Fix & { id:string; motion?:Motion };
+export type Vehicle = Fix & { id:string; motion:Motion };
 
 function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
   if (!Array.isArray(row)) return;
@@ -51,19 +52,16 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
         const {id,fix} = parsed;
         const old = fleet.get(id);
         if (old && old.time >= fix.time) continue;
-        if (!fix.rail) {
-          fleet.set(id,{id,...fix});
-          continue;
-        }
         const local = tracks[fix.line as keyof typeof tracks];
-        const paths = full ? network.get(fix.line) : local &&
-          (fix.direction === undefined ? [local[0],local[1]] : [local[fix.direction]]);
+        const paths = full ? network.get(fix.line) :
+          !fix.rail ? buses[fix.line as keyof typeof buses] :
+          local && (fix.direction === undefined ? [local[0],local[1]] : [local[fix.direction]]);
         if (!paths) continue;
         const prior = old?.line === fix.line && old.direction === fix.direction ? old.motion : undefined;
         const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
         const match = (preferred && matchTrack([preferred],fix.point)) ?? matchTrack(paths,fix.point);
         if (!match) continue;
-        const motion = advance(match,fix.time,now,prior);
+        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28);
         if (motion) fleet.set(id,{id,...fix,motion});
       }
     } catch {
@@ -79,7 +77,7 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
   }
   retry = window.setInterval(() => {
     if (document.hidden || !visible()) return;
-    if ([...fleet.values()].some(v=>Date.now()-v.time >= (v.rail && !isFull() ? 45000 : 60000))) update();
+    if ([...fleet.values()].some(v=>Date.now()-v.time >= (!isFull() ? 45000 : 60000))) update();
     void poll();
   },1000);
   void poll();

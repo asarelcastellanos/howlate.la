@@ -38,7 +38,7 @@ test('downtown holds a bad fix, resumes on report timing and fades',async ({page
   await report(19,-118.253834,34.053916);
   expect(await train.evaluate(el=>el.style.offsetDistance)).toBe(start);
   await report(30,-118.266437,34.040336);
-  await expect(train).toHaveCSS('transition-duration','8s, 30s, 1s');
+  await expect(train).toHaveCSS('transition-duration','30s, 1s');
   expect(await train.evaluate(el=>el.style.offsetDistance)).not.toBe(start);
   await page.emulateMedia({reducedMotion:'reduce'});
   await expect(train).toHaveCSS('transition-duration','0s');
@@ -46,4 +46,41 @@ test('downtown holds a bad fix, resumes on report timing and fades',async ({page
   await expect.poll(()=>train.evaluate(el=>Number(el.style.opacity))).toBeLessThan(1);
   await page.clock.fastForward(12000);
   await expect(train).toHaveCount(0);
+});
+
+test('buses follow routes and return to live downtown after closing the map',async ({page})=>{
+  test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
+  const now = Math.floor(Date.now()/1000);
+  await page.clock.install({time:new Date(now*1000)});
+  let row = [22,'20',now,-118.2482,34.04289,0];
+  await page.route('**/downtown.json',r=>r.fulfill({json:[row]}));
+  await page.route('**/positions.json',r=>r.fulfill({json:[row]}));
+  await page.goto('/');
+  const bus = page.locator('.city g[data-line="20"]');
+  await expect(bus).toHaveCount(1);
+  await expect(bus).toHaveCSS('offset-path',/^path/);
+  const start = await bus.evaluate(el=>el.style.offsetDistance);
+  async function report(seconds:number,x:number,y:number) {
+    row = [22,'20',now+seconds,x,y,0];
+    const response = page.waitForResponse('**/downtown.json');
+    await page.clock.fastForward(10500);
+    await response;
+    await page.clock.runFor(100);
+  }
+  await report(10,-118.25732,34.05238);
+  expect(await bus.evaluate(el=>el.style.offsetDistance)).toBe(start);
+  await report(20,-118.24853,34.04193);
+  await expect(bus).toHaveCSS('transition-duration',/20s/);
+  expect(await bus.evaluate(el=>el.style.offsetDistance)).not.toBe(start);
+  await page.getByText('Open full map').click();
+  await expect(page.locator('dialog [role=status]')).toBeEmpty({timeout:15000});
+  await page.getByLabel('Map route').selectOption('720');
+  await page.getByRole('button',{name:'Close map'}).click();
+  await expect(page.locator('.map')).toBeHidden();
+  await expect(page.locator('.gps')).toHaveText('Downtown LA · Live');
+  await expect(bus).toBeVisible();
+  await page.clock.fastForward(50000);
+  await expect.poll(()=>bus.evaluate(el=>Number(el.style.opacity))).toBeLessThan(1);
+  await page.clock.fastForward(12000);
+  await expect(bus).toHaveCount(0);
 });

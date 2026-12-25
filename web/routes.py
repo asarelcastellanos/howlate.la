@@ -43,6 +43,23 @@ def downtown(feed, shapes):
     Path("src/tracks.json").write_text(json.dumps(dict(tracks=tracks, stations=stations)) + "\n")
 
 
+def downtown_buses(features):
+    bounds = box(-118.271, 34.035, -118.236, 34.062)
+    buses = {}
+    for feature in features:
+        if feature["properties"]["rail"]:
+            continue
+        paths = {}
+        for points in feature["geometry"]["coordinates"]:
+            for part in get_parts(LineString(points).intersection(bounds)):
+                if part.length:
+                    path = tuple((round(x,5), round(y,5)) for x,y in part.coords)
+                    paths[path] = None
+        if paths:
+            buses[feature["properties"]["line"]] = list(paths)
+    Path("src/buses.json").write_text(json.dumps(buses, separators=(",", ":")) + "\n")
+
+
 def routes(path, rail):
     with zipfile.ZipFile(path) as feed:
         shapes = defaultdict(list)
@@ -88,6 +105,7 @@ if __name__ == "__main__":
         paths = route.pop("paths")
         features.append(dict(type="Feature", properties=route,
                              geometry=dict(type="MultiLineString", coordinates=paths)))
+    downtown_buses(features)
     collection = dict(type="FeatureCollection", features=features)
     Path("static/network.geojson").write_text(json.dumps(collection, separators=(",", ":")) + "\n")
     Path("src/routes.json").write_text(json.dumps(network, indent=2) + "\n")

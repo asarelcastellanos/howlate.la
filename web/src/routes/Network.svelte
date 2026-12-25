@@ -10,6 +10,7 @@
   import { drawTracks, markerStyle, stops } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
   import { Maximize2 } from '@lucide/svelte';
+  const downtown = {center:[-118.25,34.05] as [number,number],zoom:14,bearing:0,pitch:0};
   let selected = $state('');
   let full = $state(false);
   let shell: HTMLDialogElement;
@@ -64,23 +65,30 @@
     let fleet:Vehicle[] = [];
     const network = new globalThis.Map<string,number[][][]>();
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    let trains:Vehicle[] = [];
-    function drawTrains() {
+    let visibleFleet:Vehicle[] = [];
+    function selectVehicles() {
+      if (!map || !full) return;
+      const bounds = map.getBounds();
+      visibleFleet = fleet.filter(v=>(!selected || v.line===selected) &&
+        bounds.contains([v.point[0],v.point[1]]));
+      drawVehicles();
+    }
+    function drawVehicles() {
       if (!ready || !full || document.hidden) return;
       const now = Date.now();
-      map?.getSource<import('maplibre-gl').GeoJSONSource>('trains')?.setData({
-        type:'FeatureCollection', features:trains.map(v=>{
+      map?.getSource<import('maplibre-gl').GeoJSONSource>('vehicles')?.setData({
+        type:'FeatureCollection', features:visibleFleet.map(v=>{
           const alpha = opacity(now-v.time);
           return {type:'Feature',geometry:{type:'Point',coordinates:
-            v.motion ? position(v.motion,reduced.matches ? Infinity : now) : v.point},
+            position(v.motion,reduced.matches ? Infinity : now)},
             properties:{color:v.color,alpha}};
         })
       });
     }
     const timer = window.setInterval(()=>{
       const now = Date.now();
-      if (full && trains.some(v=>now-v.time>=45000 ||
-        (!reduced.matches && v.motion && now<=v.motion.start+v.motion.duration+250))) drawTrains();
+      if (full && visibleFleet.some(v=>now-v.time>=45000 ||
+        (!reduced.matches && now<=v.motion.start+v.motion.duration+250))) drawVehicles();
     },200);
     refresh = () => {
       if (!full) {
@@ -89,14 +97,7 @@
           return style ? [{...v,style}] : [];
         });
       } else if (ready) {
-        trains = fleet.filter(v=>v.rail && (!selected || v.line===selected));
-        drawTrains();
-        map?.getSource<import('maplibre-gl').GeoJSONSource>('vehicles')?.setData({
-          type:'FeatureCollection', features:fleet.filter(v=>!v.rail && (!selected || v.line===selected)).map(v=>({
-            type:'Feature',geometry:{type:'Point',coordinates:v.point},
-            properties:{line:v.line,rail:v.rail,color:v.color}
-          }))
-        });
+        selectVehicles();
       }
     };
     const unsubscribe = subscribe(()=>full,()=>visible || full,(values,label)=>{
@@ -113,11 +114,11 @@
       const data = await response.json();
       if (signal.aborted) return;
       for (const feature of data.features) {
-        if (feature.properties.rail) network.set(feature.properties.line,feature.geometry.coordinates);
+        network.set(feature.properties.line,feature.geometry.coordinates);
       }
       lib.setWorkerUrl(workerUrl);
       const view = map = new lib.Map({
-        container: canvas, center: [-118.25,34.05], zoom: 14, maxZoom: 18, pixelRatio: Math.min(devicePixelRatio,1.5),
+        container: canvas, ...downtown, maxZoom: 18, pixelRatio: Math.min(devicePixelRatio,1.5),
         scrollZoom:false, dragPan:false, touchZoomRotate:false, doubleClickZoom:false, keyboard:false,
         style: {
           version: 8,
@@ -125,7 +126,6 @@
             streets: {type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
               tileSize:256, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'},
             metro: {type:'geojson',data},
-            trains: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
             vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}}
           },
           layers: [
@@ -135,9 +135,6 @@
               paint:{'line-color':['get','color'],'line-width':['case',['get','rail'],4,1.5],
                 'line-opacity':['case',['get','rail'],1,0.55]}},
             {id:'vehicles',source:'vehicles',type:'circle',paint:{
-              'circle-color':['get','color'],'circle-stroke-color':'white','circle-stroke-width':2,
-              'circle-radius':['interpolate',['linear'],['zoom'],8,3,14,7]}},
-            {id:'trains',source:'trains',type:'circle',paint:{
               'circle-color':['get','color'],'circle-stroke-color':'white','circle-stroke-width':2,
               'circle-opacity':['get','alpha'],'circle-stroke-opacity':['get','alpha'],
               'circle-radius':['interpolate',['linear'],['zoom'],8,3,14,7]}}
@@ -150,6 +147,8 @@
         if (signal.aborted) return;
         if (status === 'Loading routes…') status = '';
         ready = true;
+        view.on('moveend',selectVehicles);
+        reduced.addEventListener('change',drawVehicles,{signal});
 
         focusLine = line => {
           selected = line;
@@ -162,6 +161,7 @@
           view.setPaintProperty('routes','line-width',line ? 5 : ['case',['get','rail'],4,1.5]);
           view.setPaintProperty('routes','line-opacity',line ? 1 : ['case',['get','rail'],1,0.55]);
           if (!full) {
+            view.stop().jumpTo(downtown);
             return;
           }
           const bounds = new lib.LngLatBounds();
@@ -223,8 +223,8 @@
           {#if stop.transfer}<circle cx={stop.x} cy={stop.y} r="10" fill="none" stroke="#1c2025" stroke-width="2.5"/>{/if}
         {/each}
         {#each markers as v (v.id + ":" + drawingScale)}
-          <g style={v.style} style:--travel={v.motion ? v.motion.duration+'ms' : '8s'}
-            style:opacity={v.rail ? opacity(Date.now()-v.time) : 1} data-line={v.line}>
+          <g style={v.style} style:--travel={v.motion.duration+'ms'}
+            style:opacity={opacity(Date.now()-v.time)} data-line={v.line}>
             <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
             <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
               fill={v.color} stroke="white" stroke-width="2"/>
@@ -237,7 +237,7 @@
       <div role="status">{status}</div>
     {/if}
     <div class="map" bind:this={canvas}></div>
-    <div class="gps">{full ? '' : 'Downtown LA · '}{gps}</div>
+    <div class="gps">{full ? '' : 'Downtown LA · '}{!full && gps==='Live' && !markers.length ? 'GPS unavailable' : gps}</div>
     {#if !full}<button class="expand" onclick={() => expand()}><Maximize2 size={16}/> Open full map</button>{/if}
   </dialog>
 </div>

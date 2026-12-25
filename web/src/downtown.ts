@@ -72,7 +72,15 @@ export function drawTracks(scale:number) {
 
 export function markerStyle(vehicle: Vehicle, drawing:ReturnType<typeof drawTracks>) {
   const fix = project(vehicle.point);
-  if (!vehicle.rail) return `transform:translate(${fix.x}px,${fix.y}px)`;
+  if (!vehicle.rail) {
+    const {track,distance} = vehicle.motion;
+    const d = track.points.map((point,i)=>{
+      const {x,y} = project(point);
+      return (i ? 'L' : 'M') + x.toFixed(2) + ',' + y.toFixed(2);
+    }).join('');
+    const percent = 100*distance/(track.distances[track.distances.length-1] || 1);
+    return `offset-path:path("${d}");offset-anchor:0 0;offset-distance:${percent}%`;
+  }
   const track = drawing.find(t => t.line === vehicle.line);
   if (!track) return null;
   const matches = track.directions.map(points => nearest(points,fix));
