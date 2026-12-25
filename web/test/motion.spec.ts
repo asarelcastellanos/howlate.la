@@ -134,12 +134,13 @@ test('hero entrance runs once, aligns tabs and respects reduced motion',async({p
     });
   });
   await page.goto('/');
-  await expect(page.locator('.tabs')).toHaveCSS('justify-content','normal');
+  await expect(page.locator('.tabs')).toHaveCSS('justify-content','center');
   await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('trace-route'))).toBe('8');
   await page.getByLabel('Search routes').focus();
   await page.getByRole('tab',{name:'Bus'}).click();
   await page.setViewportSize({width:390,height:844});
   await expect(page.locator('.tabs')).toHaveCSS('justify-content','center');
+  await expect(page.locator('main')).toHaveCSS('row-gap','36px');
   await expect(page.locator('.city.intro')).toHaveCount(0);
   expect(await page.evaluate(()=>sessionStorage.getItem('search-arrive'))).toBe('1');
   await page.emulateMedia({reducedMotion:'reduce'});
