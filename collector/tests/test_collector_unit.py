@@ -303,9 +303,10 @@ class RecordErrorHandlingTests(unittest.TestCase):
 
         async def run() -> None:
             stopping = asyncio.Event()
+            delivered = {"LACMTA": float("-inf")}
             with patch.object(record.websockets, "connect", return_value=FakeSocket()):
                 await asyncio.wait_for(
-                    record.feed("LACMTA", ["720"], BrokenSpool(), stopping, {"LACMTA": 0.0}),  # type: ignore[arg-type]
+                    record.feed("LACMTA", ["720"], BrokenSpool(), stopping, delivered),  # type: ignore[arg-type]
                     timeout=5,
                 )
 
