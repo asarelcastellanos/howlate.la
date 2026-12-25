@@ -44,9 +44,10 @@ class Server:
     visible thing the recorder does when it decides a socket is dead.
     """
 
-    def __init__(self, *, burst: int, then_silent: bool):
+    def __init__(self, *, burst: int, then_silent: bool = False, closes: bool = False):
         self.burst = burst
         self.then_silent = then_silent
+        self.closes = closes
         self.connections = 0
         self._server = None
 
@@ -56,6 +57,9 @@ class Server:
             for _ in range(self.burst):
                 await socket.send(MESSAGE)
                 await asyncio.sleep(0.05)
+
+            if self.closes:
+                return
 
             if self.then_silent:
                 # Open, healthy, and saying nothing. The library answers pings
@@ -127,6 +131,29 @@ async def test_delivering_socket_is_left_alone(spool: RotatingFile) -> None:
 
     assert server.connections == 1, (
         f"a feed delivering steadily was reconnected {server.connections} times"
+    )
+
+
+async def test_socket_closed_at_once_is_retried_more_slowly(spool: RotatingFile) -> None:
+    """A server that accepts a connection and closes it has not started working.
+
+    Metro did exactly that from 24 December 2026. A connection that delivers
+    before it closes is another matter, and is still replaced within a second.
+    """
+    async with Server(burst=0, closes=True) as closing:
+        await run_feed(closing, seconds=8, spool=spool)
+    async with Server(burst=1, closes=True) as delivering:
+        await run_feed(delivering, seconds=4.5, spool=spool)
+
+    # Waits of 1s, 2s and 4s put the fourth connection before 8s and the fifth
+    # after it. A wait of 1s every time is seven connections or more.
+    assert closing.connections <= 5, (
+        f"a server closing every connection was asked {closing.connections} times in 8s"
+    )
+    # A wait of 1s every time is four connections in 4.5s. Waits that kept
+    # growing would be three.
+    assert delivering.connections >= 4, (
+        f"a feed that delivers and drops was reconnected only {delivering.connections} times"
     )
 
 
@@ -807,6 +834,10 @@ async def main() -> int:
     tests = [
         ("a silent socket is replaced", test_silent_socket_is_replaced(spool)),
         ("a delivering socket is left alone", test_delivering_socket_is_left_alone(spool)),
+        (
+            "a socket closed at once is retried more slowly",
+            test_socket_closed_at_once_is_retried_more_slowly(spool),
+        ),
         ("total silence raises the alarm", test_total_silence_raises_the_alarm()),
         ("no alarm while data flows", test_alarm_stays_quiet_while_data_flows()),
         ("Swiftly records each report once", test_swiftly_records_each_report_once()),

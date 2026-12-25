@@ -202,7 +202,6 @@ async def feed(
             # only ever reading, so there is nothing to lose by not waiting.
             async with websockets.connect(url, close_timeout=1) as socket:
                 logger.info("[%s] connected", agency)
-                backoff = 1.0
                 last_message = time.monotonic()
 
                 while not stopping.is_set():
@@ -224,6 +223,11 @@ async def feed(
                         break
 
                     last_message = time.monotonic()
+                    # Only a message shows the server is working again. From 24
+                    # December 2026 Metro accepted every connection and closed
+                    # it at once, and starting over on each connection had both
+                    # feeds asking about 2,500 times an hour between them.
+                    backoff = 1.0
                     covered = last_message - delivered[agency] < WEBSOCKET_AFTER_SECONDS
                     if covered != standing_by:
                         standing_by = covered
@@ -251,9 +255,10 @@ async def feed(
             # Small jitter keeps bus and rail feeds from reconnecting in lockstep.
             delay = backoff * random.uniform(0.8, 1.2)
             logger.warning(
-                "[%s] lost connection (%s), retrying in %.1fs",
+                "[%s] lost connection (%s: %s), retrying in %.1fs",
                 agency,
                 type(error).__name__,
+                error,
                 delay,
             )
 
