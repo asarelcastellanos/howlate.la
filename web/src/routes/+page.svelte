@@ -209,7 +209,7 @@
   <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>
   <button class="menu" aria-label="Menu" aria-expanded={menu} onclick={() => menu = !menu}>{menu ? 'Close' : '☰'}</button>
   <nav class={{menu}}>
-    <button onclick={() => explore()}>Routes</button>
+    <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
     <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
     <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>
     <a role="link" aria-disabled="true" title="Coming soon">About</a>
@@ -284,6 +284,28 @@
   <Network bind:this={network}/>
 </main>
 <footer>
-  <span>Independent of LA Metro. Route data from LA Metro, December 2026. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</span>
-  <a class="schedules" href="https://www.metro.net/riding/schedules-2/">LA Metro schedules ↗</a>
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <img src="/logo.png" alt="HowLate.LA" width="141" height="30"/>
+      <p>Independent LA Metro on-time tracking, built from live vehicle positions and published schedules.</p>
+      <p class="foot-note">Independent of LA Metro. Not affiliated with or endorsed by LA Metro.</p>
+    </div>
+    <div class="foot-col">
+      <h2>Explore</h2>
+      <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
+      <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
+      <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>
+      <a role="link" aria-disabled="true" title="Coming soon">About</a>
+    </div>
+    <div class="foot-col">
+      <h2>Resources</h2>
+      <a href="https://www.metro.net/riding/schedules-2/">LA Metro Schedules ↗</a>
+      <a href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
+      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a>
+    </div>
+  </div>
+  <div class="foot-bar">
+    <span>Route data from LA Metro, December 2026. Official line icons and route names belong to LA Metro.</span>
+    <span>Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
+  </div>
 </footer>
