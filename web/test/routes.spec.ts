@@ -3,13 +3,18 @@ import { test, expect } from '@playwright/test';
 for (const width of [390, 1440]) {
   test('Explore Metro at ' + width, async ({page}, info) => {
     const errors: string[] = [];
+    await page.route('**/downtown.json', r => r.fulfill({json:[]}));
+    await page.route('**/positions.json', r => r.fulfill({json:[]}));
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', msg => { if(msg.type()==='error') console.log(msg.text()); });
     page.on('requestfailed', r => console.log(r.url(),r.failure()));
     page.on('response', r => { if(r.status() >= 400) console.log(r.url(),r.status()); });
     await page.setViewportSize({width,height:900});
     await page.goto('/');
+    await expect(page.locator('.group').first().locator('button')).toHaveCount(6);
+    await page.getByRole('tab',{name:'Bus'}).click();
     await expect(page.locator('.group').first().locator('button')).toHaveCount(108);
+    await page.getByRole('tab',{name:'Rail'}).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.endsWith('.geojson')))).toBe(false);
     await page.screenshot({path:info.outputPath('hero.png')});
@@ -17,6 +22,7 @@ for (const width of [390, 1440]) {
     await search.fill('99999');
     await search.press('Enter');
     await expect(page.getByText(/No matching/)).toBeVisible();
+    await page.getByLabel('Pause carousel').click();
     await page.getByRole('button',{name:'A Line', exact:true}).click();
     await expect(search).toHaveValue('A Line');
     await search.press('Enter');
@@ -28,7 +34,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button',{name:'Zoom in'}).click();
     await page.screenshot({path:info.outputPath('map.png')});
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.locator('dialog.full')).toHaveCount(0);
     await page.getByText('Open full map',{exact:false}).click();
     await expect(route).toHaveValue('');
     await page.getByText('Close map').click();
@@ -59,4 +65,16 @@ test('Tap a combined line at narrow phone width', async ({browser}) => {
   await page.getByRole('option').first().tap();
   await expect(page.getByLabel('Map route')).toHaveValue('10/48');
   await page.close();
+});
+
+test('Skip expired positions and avoid the full feed in the hero', async ({page}) => {
+  const now = Math.floor(Date.now()/1000);
+  await page.route('**/downtown.json', r => r.fulfill({json:[
+    [1,'801',now,-118.25,34.05], [2,'20',now-120,-118.25,34.05]
+  ]}));
+  await page.goto('/');
+  test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
+  await expect(page.locator('.city g')).toHaveCount(1);
+  await expect(page.locator('.city title')).toHaveText('Train A');
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.endsWith('/positions.json')))).toBe(false);
 });

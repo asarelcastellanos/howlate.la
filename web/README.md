@@ -11,7 +11,7 @@ Run `npm run check`, then `npm run build && npm test`. The tests launch installe
 
 ## Map data
 
-The hero uses two fixed downtown illustrations exported from Sketch. Opening the map loads MapLibre and a December 2026 snapshot of LA Metro scheduled route shapes. The map includes both directions and service variants, so a selected line may branch. It does not track vehicles or report current service.
+The hero places SVG markers on a georeferenced Sketch export. Opening the map loads MapLibre and a December 2026 snapshot of LA Metro scheduled route shapes. The map includes both directions and service variants, so a selected line may branch.
 
 To refresh, download the [rail](https://gitlab.com/LACMTA/gtfs_rail/-/raw/master/gtfs_rail.zip) and [bus](https://gitlab.com/LACMTA/gtfs_bus/-/raw/master/gtfs_bus.zip) schedules. With Python 3 and Shapely 2 installed, run:
 
@@ -22,3 +22,17 @@ python3 routes.py gtfs_rail.zip gtfs_bus.zip
 Review the generated route list and geometry together. The generator orders points by GTFS sequence and simplifies in degrees at 0.00008 tolerance before rounding to five decimal places. It includes numbered bus lines plus G and J, excluding unnamed event shuttles. Route colors come from Metro with orange as the fallback.
 
 Street tiles come from OpenStreetMap's public service for local evaluation. Review the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and choose hosting for expected traffic before public launch.
+
+## Live preview
+
+With authorized SSH access to the collector, run `sh scripts/preview.sh` alongside the local dev server. This uses a compressed SSH connection to read the current spool. It sends compact positions to the local machine every 10 seconds while the site is in use. It stops streaming after about a minute without requests. Stop the script with Ctrl+C. VM outbound bandwidth may incur charges.
+
+The browser requests only the downtown subset until expansion. It drops fixes after 60 seconds, pauses polling when hidden, and polls every 30 seconds when the browser reports Data Saver or a 2G connection. Hero motion interpolates between fixes and can cut across corners. Reduced motion shows discrete updates. The full map shows discrete GPS fixes.
+
+Static builds show scheduled routes unless `VITE_POSITIONS_URL` points to a public snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `downtown.json` and `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude and latitude. A production publisher is not deployed by this PR.
+
+To exercise stale-data rejection using a browser fixture, run:
+
+```sh
+VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
+```

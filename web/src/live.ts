@@ -1,0 +1,71 @@
+import routes from './routes.json';
+
+
+const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
+const lines = new Map(routes.map(r => [codes[r.line] ?? r.line.split('/')[0], r]));
+type Fix = { line:string; color:string; rail:boolean; time:number; point:number[] };
+export type Vehicle = Fix & { id:string };
+
+function readFix(row:unknown, now:number) {
+  if (!Array.isArray(row)) return;
+  const [id, code, stamp, x, y] = row;
+  const route = lines.get(code);
+  const time = stamp * 1000;
+  if (!route || !Number.isInteger(id) || !Number.isFinite(time) || time > now + 5000 || now-time > 60000 ||
+      !Number.isFinite(x) || !Number.isFinite(y) || x < -119 || x > -117 || y < 33 || y > 35) return;
+  return {id:String(id), fix:{line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
+}
+
+export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet:Vehicle[],status:string)=>void) {
+  const fleet = new Map<string, Vehicle>();
+  const base = import.meta.env.DEV ? '/' : import.meta.env.VITE_POSITIONS_URL;
+  if (!base) {
+    render([], 'Scheduled routes');
+    return () => {};
+  }
+  const connection = (navigator as Navigator & {connection?:{saveData:boolean;effectiveType:string}}).connection;
+  const interval = connection?.saveData || connection?.effectiveType?.includes('2g') ? 30000 : 10000;
+  const controller = new AbortController();
+  let retry:number;
+  let waiting = false;
+  let last = 0;
+  let wasFull = false;
+  async function poll() {
+    const full = isFull();
+    if (waiting || document.hidden || !visible() || (full === wasFull && Date.now()-last < interval)) return;
+    waiting = true;
+    wasFull = full;
+    last = Date.now();
+    const url = base + (full ? 'positions.json' : 'downtown.json');
+    try {
+      const response = await fetch(url,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+      if (!response.ok) return;
+      const rows:unknown = await response.json();
+      if (!Array.isArray(rows)) return;
+      const now = Date.now();
+      for (const row of rows) {
+        const parsed = readFix(row,now);
+        if (!parsed) continue;
+        const {id,fix} = parsed;
+        const old = fleet.get(id);
+        if (!old || old.time < fix.time) fleet.set(id,{id,...fix});
+      }
+    } catch {
+      // The age check below also applies after a failed request.
+    } finally {
+      waiting = false;
+      if (!controller.signal.aborted) update();
+    }
+  }
+  function update() {
+    for (const [id,v] of fleet) if (Date.now()-v.time > 60000) fleet.delete(id);
+    render([...fleet.values()],fleet.size ? 'Live' : 'GPS unavailable');
+  }
+  retry = window.setInterval(() => {
+    if (document.hidden || !visible()) return;
+    if ([...fleet.values()].some(v=>Date.now()-v.time > 60000)) update();
+    void poll();
+  },1000);
+  void poll();
+  return () => { controller.abort(); clearInterval(retry); };
+}

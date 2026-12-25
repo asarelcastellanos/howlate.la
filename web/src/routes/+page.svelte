@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { TrainFront, BusFront, Pause, Play } from '@lucide/svelte';
   import routes from '../routes.json';
   import Network from './Network.svelte';
   import './site.css';
@@ -15,9 +16,14 @@
   function resume() {
     timer = setTimeout(() => touching = false, 1200);
   }
-  let dialog: HTMLDialogElement;
-  let selected = $state('');
-  let open = $state(false);
+  let network: Network;
+  let trains = $state(true);
+  function switchTab(railMode:boolean) {
+    trains = railMode;
+    paused = false;
+    touching = false;
+  }
+
   let invalid = $state(false);
   let suggesting = $state(false);
   let active = $state(-1);
@@ -41,9 +47,7 @@
 
   function explore(line = '') {
     menu = false;
-    selected = line;
-    open = true;
-    dialog.showModal();
+    network.expand(line);
   }
 
   function description(name: string) {
@@ -117,32 +121,33 @@
       </div>
     </form>
     <div role="status">{invalid || (!matches.length && query.trim()) ? 'No matching route. Try 720 or A.' : ''}</div>
-    <div class="row">Rail
-      {#each rail as r}
-        <button style:background={r.color} class={{dark:['C','E','K'].includes(r.line)}} aria-label={label(r.line)} aria-pressed={query === label(r.line)} onclick={() => choose(r.line)}>{r.line}</button>
-      {/each}
+    <div class="tabs" tabindex="-1" role="tablist" aria-label="Route type"
+      onkeydown={e => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+        e.preventDefault();
+        switchTab(e.key === 'Home' || (e.key !== 'End' && !trains));
+        document.getElementById(trains ? 'rail-tab' : 'bus-tab')?.focus();
+      }}>
+      <button id="rail-tab" role="tab" aria-controls="shortcuts" tabindex={trains ? 0 : -1} aria-selected={trains} onclick={() => switchTab(true)}><TrainFront size={18}/>Rail</button>
+      <button id="bus-tab" role="tab" aria-controls="shortcuts" tabindex={trains ? -1 : 0} aria-selected={!trains} onclick={() => switchTab(false)}><BusFront size={18}/>Bus</button>
     </div>
-    <div class="row">Bus
-      <div role="group" aria-label="Bus routes" class={["scroll",{paused:paused || touching}]} ontouchstart={() => { clearTimeout(timer); touching = true; }} ontouchend={resume} ontouchcancel={resume}>
+    {#key trains}
+    <div id="shortcuts" role="tabpanel" aria-labelledby={trains ? 'rail-tab' : 'bus-tab'} class={['row',{trains}]}>
+      <div role="group" aria-label={trains ? 'Rail routes' : 'Bus routes'} class={["scroll",{paused:paused || touching}]} ontouchstart={() => { clearTimeout(timer); touching = true; }} ontouchend={resume} ontouchcancel={resume}>
         <div class="track">
           {#each [false,true] as copy}
             <div class="group" aria-hidden={copy}>
-              {#each bus as r}
-                <button tabindex={copy ? -1 : 0} aria-label={label(r.line)} aria-pressed={query === label(r.line)} onclick={() => choose(r.line)}>{r.line}</button>
+              {#each trains ? rail : bus as r}
+                <button style:--badge={trains ? r.color : undefined} class={{dark:['C','E','K'].includes(r.line)}} tabindex={copy ? -1 : 0} aria-label={label(r.line)} aria-pressed={query === label(r.line)} onclick={() => choose(r.line)}>{#if trains}<span>{r.line}</span>Line{:else}{r.line}{/if}</button>
               {/each}
             </div>
           {/each}
         </div>
       </div>
-      <button class="pause" aria-label={paused ? 'Resume carousel' : 'Pause carousel'} onclick={() => paused = !paused}>{paused ? '▶' : 'Ⅱ'}</button>
+      <button class="pause" aria-label={paused ? 'Resume carousel' : 'Pause carousel'} onclick={() => paused = !paused}>{#if paused}<Play size={16}/>{:else}<Pause size={16}/>{/if}</button>
     </div>
+    {/key}
   </section>
-  <button class="preview" onclick={() => explore()}>
-    <picture><source media="(max-width: 800px)" srcset="/mobile.webp"/><img src="/desktop.webp" alt=""/></picture>
-    <span>⛶　Open full map</span>
-  </button>
+  <Network bind:this={network}/>
 </main>
 <footer>Independent of LA Metro. Route data from LA Metro, December 2026. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</footer>
-<dialog bind:this={dialog} aria-label="Metro route explorer" onclose={() => open = false}>
-  {#if open}<Network bind:selected close={() => dialog.close()}/>{/if}
-</dialog>

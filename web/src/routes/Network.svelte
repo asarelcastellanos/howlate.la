@@ -1,11 +1,52 @@
 <script lang="ts">
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { Map } from 'maplibre-gl';
   import 'maplibre-gl/dist/maplibre-gl.css';
   import routes from '../routes.json';
 
-  let { selected = $bindable(), close }: {selected: string; close: () => void} = $props();
+  import { subscribe, type Vehicle } from '../live';
+  import { Maximize2 } from '@lucide/svelte';
+  let selected = $state('');
+  let full = $state(false);
+  let shell: HTMLDialogElement;
+  let slot: HTMLDivElement;
+  let ready = $state(false);
+  let requested = $state(false);
+  let gps = $state('Waiting for GPS');
+  let markers = $state.raw<Vehicle[]>([]);
+  let visible = false;
+  let refresh = () => {};
+  let launch = () => {};
+  let previous: HTMLElement | null;
+  const duration = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 480;
+
+  export async function expand(line = '') {
+    previous = document.activeElement as HTMLElement;
+    const rect = slot.getBoundingClientRect();
+    selected = line;
+    full = true;
+    shell.close();
+    shell.showModal();
+    launch();
+    await tick();
+    shell.animate([{transformOrigin:'top left',transform:`translate(${rect.x}px,${rect.y}px) scale(${rect.width/innerWidth},${rect.height/innerHeight})`},
+      {transformOrigin:'top left',transform:'none'}],{duration:duration(),easing:'ease-out'});
+    focusLine(line);
+    shell.querySelector('select')?.focus();
+  }
+
+  async function close() {
+    full = false;
+    selected = '';
+    shell.close();
+    shell.open = true;
+    await tick();
+    focusLine('');
+    refresh();
+    previous?.focus({preventScroll:true});
+  }
+
   let canvas: HTMLDivElement;
   let status = $state('Loading routes…');
   let focusLine = (line: string) => {};
@@ -15,6 +56,26 @@
     const signal = controller.signal;
     let map: Map | undefined;
 
+    let fleet:Vehicle[] = [];
+    refresh = () => {
+      if (!full) {
+        markers = fleet.filter(v => v.point[0] >= -118.2705 && v.point[0] <= -118.228 &&
+          v.point[1] >= 34.0341 && v.point[1] <= 34.066);
+      } else if (ready) {
+        map?.getSource<import('maplibre-gl').GeoJSONSource>('vehicles')?.setData({
+          type:'FeatureCollection', features:fleet.filter(v=>!selected || v.line===selected).map(v=>({
+            type:'Feature',geometry:{type:'Point',coordinates:v.point},
+            properties:{line:v.line,rail:v.rail,color:v.color}
+          }))
+        });
+      }
+    };
+    const unsubscribe = subscribe(()=>full,()=>visible || full,(values,label)=>{
+      fleet = values;
+      gps = label;
+      refresh();
+    });
+    shell.open = true;
     async function start() {
       const [lib, response] = await Promise.all([
         import('maplibre-gl'), fetch('/network.geojson', { signal })
@@ -24,20 +85,25 @@
       if (signal.aborted) return;
       lib.setWorkerUrl(workerUrl);
       const view = map = new lib.Map({
-        container: canvas, center: [-118.25,34.05], zoom: 10, maxZoom: 18,
+        container: canvas, center: [-118.25,34.05], zoom: 14, maxZoom: 18, pixelRatio: Math.min(devicePixelRatio,1.5),
+        scrollZoom:false, dragPan:false, touchZoomRotate:false, doubleClickZoom:false, keyboard:false,
         style: {
           version: 8,
           sources: {
             streets: {type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
               tileSize:256, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'},
-            metro: {type:'geojson',data}
+            metro: {type:'geojson',data},
+            vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}}
           },
           layers: [
             {id:'streets',type:'raster',source:'streets',paint:{'raster-saturation':-1,'raster-opacity':0.45}},
             {id:'routes',type:'line',source:'metro',layout:{'line-join':'round','line-cap':'round',
               'line-sort-key':['case',['get','rail'],1,0]},
               paint:{'line-color':['get','color'],'line-width':['case',['get','rail'],4,1.5],
-                'line-opacity':['case',['get','rail'],1,0.55]}}
+                'line-opacity':['case',['get','rail'],1,0.55]}},
+            {id:'vehicles',source:'vehicles',type:'circle',paint:{
+              'circle-color':['get','color'],'circle-stroke-color':'white','circle-stroke-width':2,
+              'circle-radius':['interpolate',['linear'],['zoom'],8,3,14,7]}}
           ]
         }
       });
@@ -46,30 +112,49 @@
       view.once('load', () => {
         if (signal.aborted) return;
         if (status === 'Loading routes…') status = '';
+        ready = true;
+
         focusLine = line => {
+          refresh();
+          view.resize();
+          for (const handler of [view.scrollZoom,view.dragPan,view.touchZoomRotate,view.doubleClickZoom,view.keyboard]) {
+            if (full) handler.enable(); else handler.disable();
+          }
           selected = line;
           view.setFilter('routes',line ? ['==',['get','line'],line] : null);
           view.setPaintProperty('routes','line-width',line ? 5 : ['case',['get','rail'],4,1.5]);
           view.setPaintProperty('routes','line-opacity',line ? 1 : ['case',['get','rail'],1,0.55]);
+          if (!full) {
+            return;
+          }
           const bounds = new lib.LngLatBounds();
           for (const feature of data.features) {
             if (line && feature.properties.line !== line) continue;
             for (const path of feature.geometry.coordinates) for (const point of path) bounds.extend(point);
           }
-          view.fitBounds(bounds,{padding:40,duration:0});
+          view.fitBounds(bounds,{padding:40,duration:duration(),linear:true});
         };
         focusLine(selected);
         view.on('click','routes',event => {
           const line = event.features?.[0]?.properties.line;
-          if (line) focusLine(line);
+          if (line && full) focusLine(line);
         });
       });
     }
-    start().catch(() => { if (!signal.aborted) status = 'Map unavailable. Check WebGL and your connection, then reopen.'; });
-    return () => { controller.abort(); map?.remove(); };
+    launch = () => {
+      if (requested) return;
+      requested = true;
+      start().catch(() => { if (!signal.aborted) status = 'Map unavailable. Check WebGL and refresh.'; });
+    };
+    const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; });
+    observer.observe(slot);
+    return () => { observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
   });
 </script>
 
+<div class="preview" bind:this={slot}>
+  <dialog open bind:this={shell} class={{full}} aria-label="Metro route explorer" oncancel={e => {e.preventDefault(); close();}}>
+    {#if full}
 <div class="tools">
   <select aria-label="Map route" value={selected} onchange={e => focusLine(e.currentTarget.value)}>
     <option value="">All routes</option>
@@ -77,5 +162,25 @@
   </select>
   <button onclick={close}>Close map</button>
 </div>
-<div role="status">{status}</div>
-<div class="map" bind:this={canvas}></div>
+    {/if}
+    {#if !full}
+      <svg class="city" viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Downtown LA transit map">
+        <image href="/downtown.webp" width="740" height="670"/>
+        {#each markers as v (v.id)}
+          <g style:transform={'translate('+((v.point[0]+118.2705)*17410)+'px,'+((34.066-v.point[1])*21000)+'px)'}>
+            <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
+            <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
+              fill={v.color} stroke="white" stroke-width="2"/>
+            <path d={v.rail ? 'M-5 0H5' : 'M-2 0H2'} stroke="white" stroke-width="3"/>
+          </g>
+        {/each}
+      </svg>
+      <a class="credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    {:else}
+      <div role="status">{status}</div>
+    {/if}
+    <div class="map" bind:this={canvas}></div>
+    <div class="gps">{full ? '' : 'Downtown LA · '}{gps}</div>
+    {#if !full}<button class="expand" onclick={() => expand()}><Maximize2 size={16}/> Open full map</button>{/if}
+  </dialog>
+</div>
