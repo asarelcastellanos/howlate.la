@@ -11,9 +11,19 @@
   let input: HTMLInputElement;
   let menu = $state(false);
   let paused = $state(false);
+  let hovering = $state(false);
+  let focused = $state(false);
   let touching = $state(false);
+  let dragging = $state(false);
+  let reduced = $state(false);
+  let scroller = $state<HTMLDivElement>();
   let timer: ReturnType<typeof setTimeout>;
+  let drag: { id: number; startX: number; startScroll: number; moved: boolean } | null = null;
+  let suppressClick = false;
+  let pos = 0;
+
   function resume() {
+    clearTimeout(timer);
     timer = setTimeout(() => touching = false, 1200);
   }
   let network: Network;
@@ -22,7 +32,114 @@
     trains = railMode;
     paused = false;
     touching = false;
+    dragging = false;
+    focused = false;
   }
+
+  function groupWidth(el: HTMLElement) {
+    return el.querySelector<HTMLElement>('.group')?.offsetWidth ?? 0;
+  }
+
+  function wrapPosition(el: HTMLElement, target: number) {
+    const w = groupWidth(el);
+    if (w <= 0 || el.scrollWidth <= w * 2) return { x: target, shift: 0 };
+    let x = target;
+    let shift = 0;
+    while (x < w * 0.5) { x += w; shift += w; }
+    while (x >= w * 1.5) { x -= w; shift -= w; }
+    return { x, shift };
+  }
+
+  function syncWrap(el: HTMLElement) {
+    const { x, shift } = wrapPosition(el, el.scrollLeft);
+    if (shift !== 0) el.scrollLeft = x;
+    pos = el.scrollLeft;
+  }
+
+  function startDrag(event: PointerEvent) {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || !scroller) return;
+    drag = { id: event.pointerId, startX: event.clientX, startScroll: scroller.scrollLeft, moved: false };
+  }
+
+  function moveDrag(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.id || !scroller) return;
+    const dx = event.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) <= 4) return;
+      drag.moved = true;
+      dragging = true;
+      scroller.setPointerCapture(event.pointerId);
+    }
+    const { x, shift } = wrapPosition(scroller, drag.startScroll - dx);
+    drag.startScroll += shift;
+    scroller.scrollLeft = x;
+    pos = x;
+  }
+
+  function endDrag(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.id || !scroller) return;
+    if (drag.moved) {
+      suppressClick = true;
+      requestAnimationFrame(() => suppressClick = false);
+      if (scroller.hasPointerCapture(event.pointerId)) scroller.releasePointerCapture(event.pointerId);
+    }
+    drag = null;
+    dragging = false;
+  }
+
+  $effect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => reduced = media.matches;
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  });
+
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    const isRail = trains;
+    const init = () => {
+      const w = groupWidth(el);
+      if (w > 0 && el.scrollWidth > w * 2) {
+        el.scrollLeft = w;
+        pos = w;
+      } else {
+        el.scrollLeft = 0;
+        pos = 0;
+      }
+    };
+    init();
+    const resize = new ResizeObserver(() => {
+      const w = groupWidth(el);
+      if (w > 0 && el.scrollWidth > w * 2) syncWrap(el);
+    });
+    resize.observe(el);
+
+    let frame = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (!paused && !hovering && !focused && !touching && !dragging && !reduced && !document.hidden) {
+        const w = groupWidth(el);
+        if (w > 0 && el.scrollWidth > w * 2) {
+          if (Math.abs(el.scrollLeft - pos) > 1.5) pos = el.scrollLeft;
+          const duration = isRail ? 24 : (width <= 800 ? 105 : 115);
+          pos += (w / duration) * dt;
+          const { x } = wrapPosition(el, pos);
+          pos = x;
+          el.scrollLeft = pos;
+        }
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+    };
+  });
 
   let invalid = $state(false);
   let suggesting = $state(false);
@@ -133,12 +250,26 @@
     </div>
     {#key trains}
     <div id="shortcuts" role="tabpanel" aria-labelledby={trains ? 'rail-tab' : 'bus-tab'} class={['row',{trains}]}>
-      <div role="group" aria-label={trains ? 'Rail routes' : 'Bus routes'} class={["scroll",{paused:paused || touching}]} ontouchstart={() => { clearTimeout(timer); touching = true; }} ontouchend={resume} ontouchcancel={resume}>
+      <div bind:this={scroller} role="group" aria-label={trains ? 'Rail routes' : 'Bus routes'}
+        class={["scroll",{paused:paused || touching,dragging}]}
+        onmouseenter={() => hovering = true}
+        onmouseleave={() => hovering = false}
+        onfocusin={() => focused = true}
+        onfocusout={e => { if (!scroller?.contains(e.relatedTarget as Node | null)) focused = false; }}
+        ontouchstart={() => { clearTimeout(timer); touching = true; }}
+        ontouchend={resume}
+        ontouchcancel={resume}
+        onpointerdown={startDrag}
+        onpointermove={moveDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onclickcapture={e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }}
+        onscroll={() => { if (scroller && !dragging) syncWrap(scroller); }}>
         <div class="track">
-          {#each [false,true] as copy}
-            <div class="group" aria-hidden={copy}>
+          {#each [0,1,2] as copy}
+            <div class="group" aria-hidden={copy !== 1}>
               {#each trains ? rail : bus as r}
-                <button style:--badge={trains ? r.color : undefined} class={{dark:['C','E','K'].includes(r.line)}} tabindex={copy ? -1 : 0} aria-label={label(r.line)} aria-pressed={query === label(r.line)} onclick={() => choose(r.line)}>{#if trains}<span>{r.line}</span>Line{:else}{r.line}{/if}</button>
+                <button type="button" style:--badge={trains ? r.color : undefined} class={{dark:['C','E','K'].includes(r.line)}} tabindex={copy === 1 ? 0 : -1} aria-label={label(r.line)} aria-pressed={query === label(r.line)} onclick={() => choose(r.line)}>{#if trains}<span>{r.line}</span>Line{:else}{r.line}{/if}</button>
               {/each}
             </div>
           {/each}

@@ -22,16 +22,16 @@ form > button { display:grid; place-items:center; border-radius:8px; width:46px;
 .row button { min-width:32px; height:32px; border-radius:50%; color:white; font-size:15px }
 .row .dark,.row .pause { color:var(--ink) }
 .row button:hover,.row [aria-pressed=true] { box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink) }
-.scroll { mask-image:linear-gradient(to left,transparent,#000 28px); flex:1; overflow:hidden; padding:6px 0 }
-.track { width:max-content; animation:travel 115s linear infinite }
-.group { gap:8px; padding-right:8px }
+.scroll { mask-image:linear-gradient(to right,transparent,#000 18px,#000 calc(100% - 28px),transparent); flex:1; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding:12px 0; cursor:grab; touch-action:pan-x }
+.scroll::-webkit-scrollbar { display:none }
+.scroll.dragging { cursor:grabbing; user-select:none }
+.scroll.dragging button { cursor:grabbing }
+.track { width:max-content }
+.group { position:relative; flex-shrink:0; gap:8px; padding:0 28px 0 16px }
+.group::after { content:""; position:absolute; right:6px; top:50%; width:1px; height:16px; transform:translateY(-50%); background:#cfd4da }
 .group button { padding:0 10px; border-radius:7px; border:1px solid #cfd4da; background:white; color:var(--ink); font-size:14px }
 .row:not(.trains) .group button:first-child { background:#fc4c02; color:var(--ink) }
 .row:not(.trains) .group button:nth-child(2) { background:#adb8bf }
-@keyframes travel { to { transform:translateX(-50%) } }
-.scroll:hover .track,.paused .track { animation-play-state:paused }
-.scroll:focus-within,.scroll.paused { overflow:auto }
-.scroll:focus-within .track { animation:none }
 .preview { aspect-ratio:1.1; width:100%; position:relative; border-radius:16px; overflow:hidden }
 .expand { position:absolute; bottom:6%; left:50%; transform:translateX(-50%); white-space:nowrap }
 footer { border-top:1px solid var(--rule); padding:24px 0; font-size:14px; line-height:1.6 }
@@ -57,13 +57,11 @@ select { min-width:0; max-width:520px; padding:10px; border-radius:8px }
   form > button { width:40px; height:40px }
   .row { gap:2vw; margin-top:12px }
   .row button { min-width:min(8vw,30px); height:min(8vw,30px) }
-  .track { animation-duration:105s }
   .preview { width:100vw; margin:0 -6vw; border-radius:0; flex:1; min-height:99vw; max-height:125vw }
 }
 @media(prefers-reduced-motion:reduce) {
-  .track { animation:none }
-  .scroll { overflow:auto }
-  .group[aria-hidden=true],.pause { display:none }
+  .scroll { overflow-x:auto }
+  .group[aria-hidden=true],.group::after,.pause { display:none }
 }
 
 form:hover { border-color:var(--ink) }
@@ -83,8 +81,7 @@ input::placeholder { color:#626970 }
 .tabs button { padding:8px 2px; font-size:15px; color:#626970; border-bottom:2px solid transparent }
 .tabs [aria-selected=true] { color:var(--ink); border-color:currentColor }
 .scroll { container-type:inline-size }
-.trains .track { animation-duration:24s }
-.trains .group { min-width:100cqw; justify-content:space-around }
+.trains .group { min-width:100cqw; justify-content:space-between }
 .trains .group button { height:38px; padding:0 10px 0 5px; border-radius:24px; font-weight:500 }
 .trains span { background:var(--badge); border-radius:50%; width:27px; height:27px; display:grid; place-items:center; font-weight:bold; color:white }
 .trains .dark span { color:var(--ink) }

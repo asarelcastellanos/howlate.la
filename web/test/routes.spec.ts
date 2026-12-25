@@ -58,6 +58,80 @@ test('Search by street with the keyboard', async ({page}) => {
   await expect(input).toBeFocused();
 });
 
+test('Carousel loops infinitely in both directions and supports click-and-drag', async ({page}) => {
+  await page.route('**/downtown.json', r => r.fulfill({json:[]}));
+  await page.route('**/positions.json', r => r.fulfill({json:[]}));
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/');
+
+  const scroll = page.locator('.scroll');
+  const readMetrics = () => scroll.evaluate(el => {
+    const group = el.querySelector<HTMLElement>('.group')!;
+    const buttons = Array.from(el.querySelectorAll<HTMLElement>('.group:nth-child(2) button'));
+    const rect = el.getBoundingClientRect();
+    const first = buttons[0].getBoundingClientRect();
+    return {
+      left: el.scrollLeft,
+      groupWidth: group.offsetWidth,
+      scrollWidth: el.scrollWidth,
+      firstInset: first.left - rect.left,
+    };
+  });
+
+  const initial = await readMetrics();
+  expect(initial.scrollWidth).toBeGreaterThan(initial.groupWidth * 2);
+  expect(initial.firstInset).toBeGreaterThanOrEqual(8);
+
+  // Auto-advances on its own and pauses without resetting position.
+  await page.waitForTimeout(350);
+  const moved = await readMetrics();
+  expect(moved.left).toBeGreaterThan(initial.left);
+  await page.getByLabel('Pause carousel').click();
+  const atPause = (await readMetrics()).left;
+  await page.waitForTimeout(200);
+  expect((await readMetrics()).left).toBeCloseTo(atPause, 0);
+
+  // Dragging right from the start reveals the end of the cycle without selecting a button.
+  const box = (await scroll.boundingBox())!;
+  const midY = box.y + box.height / 2;
+  await page.mouse.move(box.x + 80, midY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 320, midY, {steps:8});
+  await page.mouse.up();
+  await expect(page.getByLabel('Search routes')).toHaveValue('');
+  const afterBack = await readMetrics();
+  expect(afterBack.left).toBeGreaterThanOrEqual(afterBack.groupWidth * 0.5 - 1);
+  expect(afterBack.left).toBeLessThan(afterBack.groupWidth * 1.5 + 1);
+
+  // Dragging left across multiple loops keeps wrapping seamlessly on the Bus tab too.
+  await page.getByRole('tab',{name:'Bus'}).click();
+  await page.getByLabel('Pause carousel').click();
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.move(box.x + box.width - 40, midY);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, midY, {steps:6});
+    await page.mouse.up();
+  }
+  const busAfter = await readMetrics();
+  expect(busAfter.left).toBeGreaterThanOrEqual(busAfter.groupWidth * 0.5 - 1);
+  expect(busAfter.left).toBeLessThan(busAfter.groupWidth * 1.5 + 1);
+  await expect(page.getByLabel('Search routes')).toHaveValue('');
+
+  // A normal click still selects the route.
+  await page.getByRole('tab',{name:'Rail'}).click();
+  await page.getByLabel('Pause carousel').click();
+  await page.getByRole('button',{name:'A Line', exact:true}).click();
+  await expect(page.getByLabel('Search routes')).toHaveValue('A Line');
+
+  // Reduced motion stops auto-advance and hides the pause toggle.
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.reload();
+  await expect(page.getByLabel('Pause carousel')).toBeHidden();
+  const rmStart = (await readMetrics()).left;
+  await page.waitForTimeout(300);
+  expect((await readMetrics()).left).toBe(rmStart);
+});
+
 test('Tap a combined line at narrow phone width', async ({browser}) => {
   const page = await browser.newPage({hasTouch:true,viewport:{width:320,height:720}});
   await page.goto('/');
