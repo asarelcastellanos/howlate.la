@@ -1,0 +1,37 @@
+import { test, expect } from '@playwright/test';
+
+for (const width of [390, 1440]) {
+  test('Explore Metro at ' + width, async ({page}, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', msg => { if(msg.type()==='error') console.log(msg.text()); });
+    page.on('requestfailed', r => console.log(r.url(),r.failure()));
+    page.on('response', r => { if(r.status() >= 400) console.log(r.url(),r.status()); });
+    await page.setViewportSize({width,height:900});
+    await page.goto('/');
+    await expect(page.locator('.group').first().locator('button')).toHaveCount(108);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.endsWith('.geojson')))).toBe(false);
+    await page.screenshot({path:info.outputPath('hero.png')});
+    const search = page.getByLabel('Search routes');
+    await search.fill('99999');
+    await search.press('Enter');
+    await expect(page.getByText(/No matching/)).toBeVisible();
+    await page.getByRole('button',{name:'A Line', exact:true}).click();
+    await expect(search).toHaveValue('A Line');
+    await search.press('Enter');
+    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.locator('dialog [role=status]')).toBeEmpty({timeout:15000});
+    const route = page.getByLabel('Map route');
+    await expect(route).toHaveValue('A');
+    await route.selectOption('720');
+    await page.getByRole('button',{name:'Zoom in'}).click();
+    await page.screenshot({path:info.outputPath('map.png')});
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByText('Open full map',{exact:false}).click();
+    await expect(route).toHaveValue('');
+    await page.getByText('Close map').click();
+    expect(errors).toEqual([]);
+  });
+}

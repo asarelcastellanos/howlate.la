@@ -1,0 +1,67 @@
+:root { --ink:#1c2025; --paper:#fafaf9; --rule:#e2e4e6; color:var(--ink); background:var(--paper); font:16px "Helvetica Neue",Arial,sans-serif }
+* { box-sizing:border-box }
+body { max-width:1440px; margin:auto; padding:0 min(5.56vw,80px) }
+button,input,select,a { font:inherit; color:inherit }
+button,a { cursor:pointer; font-weight:700; background:none; border:none; padding:0; text-decoration:none }
+:focus-visible,form:focus-within { outline:3px solid #0072bc; outline-offset:3px }
+header,nav,form,.row,.track,.group,.tools { display:flex; align-items:center }
+header { position:relative; justify-content:space-between; padding:32px 0; border-bottom:1px solid var(--rule) }
+nav { gap:42px; font-size:18px }
+nav :hover { text-decoration:underline }
+button.menu { display:none }
+main { display:grid; grid-template-columns:44% 52%; justify-content:space-between; align-items:center; padding:36px 0 }
+section { min-width:0 }
+h1 { margin:0; font-size:min(6.8vw,98px); line-height:1.01; letter-spacing:-.045em }
+p { font-size:clamp(18px,1.75vw,25px); line-height:1.38; max-width:465px; color:#52575d; margin:24px 0 36px }
+form { gap:12px; background:white; border:2px solid; border-radius:16px; padding:6px 6px 6px 20px }
+input { flex:1; min-width:0; font-size:clamp(16px,1.35vw,19px); border:none; outline:none!important }
+form button,.preview span,.tools button { background:var(--ink); color:white; padding:14px 22px; border-radius:30px }
+form button { border-radius:11px; font-size:28px; width:58px; height:58px; padding:0 }
+[role=status]:not(:empty) { padding:10px }
+.row { gap:10px; margin-top:18px; font-size:14px; font-weight:700; color:#52575d }
+.row button { min-width:36px; height:36px; border-radius:50%; color:white; font-size:17px }
+.row .dark,.row .pause { color:var(--ink) }
+.row button:hover,.row [aria-pressed=true] { box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink) }
+.scroll { flex:1; overflow:hidden; padding:6px 0 }
+.track { width:max-content; animation:travel 115s linear infinite }
+.group { gap:8px; padding-right:8px }
+.group button { padding:0 12px; border-radius:8px; border:1px solid #cfd4da; background:white; color:var(--ink); font-size:14px }
+.group button:first-child { background:#fc4c02; color:white }
+.group button:nth-child(2) { background:#adb8bf }
+@keyframes travel { to { transform:translateX(-50%) } }
+.scroll:hover .track,.paused .track { animation-play-state:paused }
+.scroll:focus-within,.scroll.paused { overflow:auto }
+.scroll:focus-within .track { animation:none }
+.preview { position:relative; border-radius:16px; overflow:hidden }
+.preview img { display:block; width:100% }
+.preview span { position:absolute; bottom:6%; left:50%; transform:translateX(-50%); white-space:nowrap }
+footer { border-top:1px solid var(--rule); padding:24px 0; font-size:14px; line-height:1.6 }
+dialog { width:100%; height:100%; max-width:none; max-height:none; border:none; padding:0 }
+dialog[open] { display:flex; flex-direction:column }
+body:has(dialog[open]) { overflow:hidden }
+.tools { justify-content:space-between; gap:10px; padding:14px }
+.tools button { flex-shrink:0 }
+select { min-width:0; max-width:520px; padding:10px; border-radius:8px }
+.map { flex:1; background:#fafaf9 }
+@media(max-width:800px) {
+  body { padding:0 24px; max-width:560px }
+  header { padding:15px 0 }
+  header img { width:158px; height:auto }
+  button.menu { display:block; font-size:21px }
+  nav { display:none }
+  nav.menu { display:grid; gap:22px; position:absolute; top:100%; width:100%; background:white; z-index:1; padding:20px; border:1px solid var(--rule); border-radius:12px; justify-items:start }
+  main { display:block; padding:20px 0 0 }
+  h1 { font-size:min(12.5vw,68px) }
+  p { margin:14px 0 22px; font-size:16px }
+  form { padding-left:10px; gap:6px }
+  form button { width:44px; height:44px }
+  .row { gap:2vw; margin-top:12px }
+  .row button { min-width:min(8.6vw,36px); height:min(8.6vw,36px) }
+  .track { animation-duration:105s }
+  .preview { width:calc(100% + 48px); margin:16px -24px 0; border-radius:0 }
+}
+@media(prefers-reduced-motion:reduce) {
+  .track { animation:none }
+  .scroll { overflow:auto }
+  .group[aria-hidden=true],.pause { display:none }
+}

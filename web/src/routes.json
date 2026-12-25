@@ -1,0 +1,686 @@
+[
+  {
+    "line": "A",
+    "rail": true,
+    "color": "#0072BC",
+    "description": "Metro A Line"
+  },
+  {
+    "line": "B",
+    "rail": true,
+    "color": "#EB131B",
+    "description": "Metro B Line"
+  },
+  {
+    "line": "C",
+    "rail": true,
+    "color": "#58A738",
+    "description": "Metro C Line"
+  },
+  {
+    "line": "E",
+    "rail": true,
+    "color": "#FDB913",
+    "description": "Metro E Line"
+  },
+  {
+    "line": "K",
+    "rail": true,
+    "color": "#E56DB1",
+    "description": "Metro K Line"
+  },
+  {
+    "line": "D",
+    "rail": true,
+    "color": "#A05DA5",
+    "description": "Metro D Line"
+  },
+  {
+    "line": "2",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WESTWOOD - EXPOSITION PARK VIA SUNSET-ALVARADO"
+  },
+  {
+    "line": "4",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - SANTA MONICA VIA SANTA MONICA BL"
+  },
+  {
+    "line": "10/48",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "W HOLLYWOOD-DTWN LA -AVALON STA VIA MELROSE-AVALON"
+  },
+  {
+    "line": "14/37",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CEDARS SINAI-DTLA-WASH/FAIRFAX VIA BEVERLY-ADAMS"
+  },
+  {
+    "line": "16",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - WEST HOLLYWOOD VIA WEST 3RD ST"
+  },
+  {
+    "line": "18",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WILSHIRE WESTERN STA-MONTEBELLO VIA 6TH - WHITTIER"
+  },
+  {
+    "line": "20",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - SANTA MONICA VIA WILSHIRE BL"
+  },
+  {
+    "line": "28",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CENTURY CITY-DTW LA-VIA OLYMPIC"
+  },
+  {
+    "line": "30",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "PICO RIMPAU - DTWN LA - LITTLE TOKYO STA VIA PICO"
+  },
+  {
+    "line": "33",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - SANTA MONICA VIA VENICE BL"
+  },
+  {
+    "line": "35/38",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA- WLA VIA WASHINGTON BL & JEFFERSON BL"
+  },
+  {
+    "line": "40",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA-SBAY GALLERIA VIA KING BL-HAWTHORNE BL"
+  },
+  {
+    "line": "45",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LINCOLN HEIGHTS-DTWN LA-HARBR FWY STA VIA BROADWAY"
+  },
+  {
+    "line": "51",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WESTLAKE/MCARTHUR PK STA-DTWN LA-CSU DH VIA AVALON"
+  },
+  {
+    "line": "53",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - CSU DOMIGUEZ HILLS VIA CENTRAL AV"
+  },
+  {
+    "line": "55",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA \u2013 WILLOWBROOK STA VIA COMPTON AV"
+  },
+  {
+    "line": "60",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - ARTESIA STATION - VIA LONG BEACH BL"
+  },
+  {
+    "line": "62",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - HAWAIIAN GARDENS VIA TELEGRAPH RD"
+  },
+  {
+    "line": "66",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WILSHIRE CTR-DTWN LA-MONTEBELLO VIA 8TH-OLYMPIC"
+  },
+  {
+    "line": "70",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - EL MONTE VIA CESAR CHAVEZ-GARVEY AVS"
+  },
+  {
+    "line": "74",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "MONTEBELLO - MONTEREY PARK VIA 1ST-GARVEY"
+  },
+  {
+    "line": "76",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - EL MONTE VIA VALLEY BL"
+  },
+  {
+    "line": "78",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA-ARCADIA VIA HUNTINGTON-MAIN-LAS TUNAS"
+  },
+  {
+    "line": "81",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "EAGLE ROCK- DWNTWN LA- HARBOR FWY STA VIA FIGUEROA"
+  },
+  {
+    "line": "90",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DTLA - NOHO STA VIA VINELAND-FOOTHILL-GLENDALE BL"
+  },
+  {
+    "line": "92",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DWNTWN LA- SYLMAR STA VIA GLENDALE - GLENOAKS BLS"
+  },
+  {
+    "line": "93",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "GLENDALE-GRAND STA VIA SAN FERNANDO-RAMPART-HOOVER"
+  },
+  {
+    "line": "94",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DTWN LA - NOHO STA VIA SAN FERNANDO RD-MAGNOLIA BL"
+  },
+  {
+    "line": "102",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAX/METRO TC - S GATE VIA LA TIJERA-EXPOSITION"
+  },
+  {
+    "line": "105",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "W HOLLYWOOD - VERNON VIA LA CIENEGA BL"
+  },
+  {
+    "line": "108",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "MARINA DEL REY - PICO RIVERA VIA SLAUSON AV"
+  },
+  {
+    "line": "110",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "PLAYA VISTA- BELL GARDENS VIA JEFFERSON BL-GAGE AV"
+  },
+  {
+    "line": "111",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAX/METRO TC  - NORWALK STA VIA FLORENCE AV"
+  },
+  {
+    "line": "115",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "PLAYA DEL REY - NORWALK VIA MANCHESTER - FIRESTONE"
+  },
+  {
+    "line": "117",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAX/METRO TC -DOWNEY VIA CENTURY BL-IMPERIAL HWY"
+  },
+  {
+    "line": "120",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAX/METRO TC- WHITTWOOD CTR  VIA IMPERIAL HWY"
+  },
+  {
+    "line": "125",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "EL SEGUNDO - NORWALK STATION VIA ROSECRANS AV"
+  },
+  {
+    "line": "127",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HARBOR FWY STA - DOWNEY VIA COMPTON - SOMERSET BLS"
+  },
+  {
+    "line": "128",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "COMPTON STA - CERRITOS TOWNE CENTER VIA ALONDRA BL"
+  },
+  {
+    "line": "134",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "MALIBU - SANTA MONICA"
+  },
+  {
+    "line": "150",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CHATSWORTH STA - ENCINO VIA TOPANGA CYN-VENTURA BL"
+  },
+  {
+    "line": "152",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CANOGA PARK - N HOLLYWOOD STA VIA ROSCOE BL"
+  },
+  {
+    "line": "154",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "VAN NUYS - BURBANK STA VIA OXNARD ST"
+  },
+  {
+    "line": "155",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "N. HOLLYWOOD STA- BURBANK STA VIA RIVERSIDE-OLIVE"
+  },
+  {
+    "line": "158",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CHATSWORTH STA-SHERMAN OAKS VIA DEVONSHIRE-WOODMAN"
+  },
+  {
+    "line": "161",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "THOUSAND OAKS -AGOURA HILLS -CALABASAS -WARNER CTR"
+  },
+  {
+    "line": "162",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WOODLAND HILLS - N HOLLYWOOD STA VIA SHERMAN WAY"
+  },
+  {
+    "line": "164",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WEST HILLS - BURBANK VIA VICTORY BL"
+  },
+  {
+    "line": "165",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WEST HILLS - BURBANK VIA VANOWEN ST"
+  },
+  {
+    "line": "166",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CHATSWORTH STA -SUN VALLEY VIA NORDHOFF-OSBORNE ST"
+  },
+  {
+    "line": "167",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CHATSWORTH STA-STUDIO CTY-CSUN VIA PLUMMR-CLDWT CN"
+  },
+  {
+    "line": "169",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WARNER CTR-BURBANK AIRPT VIA VALLEY CIR-SATICOY ST"
+  },
+  {
+    "line": "179",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "ROSE HILL TC - ARCADIA L LINE STA  VIA HUNTINGTON"
+  },
+  {
+    "line": "180",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HOLLYWOOD-GLENDALE-PASADENA VIA LOS FELIZ-COLORADO"
+  },
+  {
+    "line": "182",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "ROSE HILL TC - E HOLLYWOOD VIA FIGUEROA ST-YORK BL"
+  },
+  {
+    "line": "202",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WILLOWBROOK STA - DEL AMO STA VIA WILLOWBROOK AV"
+  },
+  {
+    "line": "204",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HOLLYWOOD -ATHENS VIA VERMONT AV"
+  },
+  {
+    "line": "205",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WILLOWBROOK STA-SAN PEDRO VIA WILMGTN-VERMONT"
+  },
+  {
+    "line": "206",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HOLLYWOOD - ATHENS VIA NORMANDIE AV"
+  },
+  {
+    "line": "207",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HOLLYWOOD - CRENSHAW STA VIA WESTERN AV"
+  },
+  {
+    "line": "209",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "EXPO/CRENSHAW STA- GARDENA  VIA ARLNGTN - VAN NESS"
+  },
+  {
+    "line": "210",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HLLYWD VINE STA - SO BAY GALERIA VIA CRENSHAW BL"
+  },
+  {
+    "line": "211/215",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "INGLEWOOD-SOUTH BAY GALLERIA VIA PRAIRIE-INGLEWOOD"
+  },
+  {
+    "line": "212",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HLLYWD/HGHLND STA - HWTHRNE/LENNOX STA VIA LA BREA"
+  },
+  {
+    "line": "217",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "E HOLLYWOOD - LA CIENEGA STA VIA HOLLYWOOD-FAIRFAX"
+  },
+  {
+    "line": "218",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "STUDIO CTY-CEDARS SINAI MED VIA LAUREL CYN-FAIRFAX"
+  },
+  {
+    "line": "222",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "BURBANK AIRPORT- HOLLYWOOD VIA RIVERSIDE/HLWD WY"
+  },
+  {
+    "line": "224",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SYLMAR-UNIVERSAL CTY VIA SAN FERNANDO - LANKERSHIM"
+  },
+  {
+    "line": "230",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SYLMAR- SAN FERNANDO- STUDIO CITY- VIA LAUREL CYN"
+  },
+  {
+    "line": "232",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAX/METRO TC - LONG BEACH-VIA SEPULVEDA BL - PCH"
+  },
+  {
+    "line": "233",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAKE VIEW TERR - SHERMAN OAKS VIA VAN NUYS BL"
+  },
+  {
+    "line": "234",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SYLMAR - SHERMAN OAKS  VIA SEPULVEDA BL"
+  },
+  {
+    "line": "235/236",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SYLMAR STA-ENCINO VIA BALBOA BL RINALDI ST"
+  },
+  {
+    "line": "237",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "ENCINO-N. HOLYWD VIA WOODLEY-WHITE OAK BURBANK BL"
+  },
+  {
+    "line": "240",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "NORTHRIDGE-UNIVERSAL CITY VIA VENTURA-RESEDA BLS"
+  },
+  {
+    "line": "242/243",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "NORTHRIDGE - TARZANA VIA TAMPA - WINNETKA AVS"
+  },
+  {
+    "line": "244",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "CHATSWORTH STA-WOODLAND HILLS VIA DE SOTO AV"
+  },
+  {
+    "line": "246",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HARBOR GATEWAY TRANS CTR - SAN PEDRO VIA AVALON BL"
+  },
+  {
+    "line": "251",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "EAGLE ROCK- LYNWOOD STA VIA EAGLE ROCK-SOTO ST"
+  },
+  {
+    "line": "258",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HIGHLAND PARK - PARAMOUNT VIA FREMONT - EASTERN"
+  },
+  {
+    "line": "260/261",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "ARTESIA STATION-PASADENA VIA ATLANTIC - FAIR OAKS"
+  },
+  {
+    "line": "265",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "PICO RIVERA - LAKEWOOD CTR MALL VIA PARAMOUNT BL"
+  },
+  {
+    "line": "266",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "S MADRE VILLA STA-LAKEWOOD CTR MALL VIA ROSEMEAD"
+  },
+  {
+    "line": "267",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "EL MONTE STA-PASADENA VIA TC BL-DL MAR-COLRDO-ALLN"
+  },
+  {
+    "line": "268",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SIERRA MADRE VILLA STA - EL MONTE STA VIA BALDWIN"
+  },
+  {
+    "line": "287",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "MONTEBELLO- EL MONTE- ARCADIA VIA RUSH SANTA ANITA"
+  },
+  {
+    "line": "294",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SYLMAR STA - BURBANK STA - VIA SAN FERNANDO RD"
+  },
+  {
+    "line": "296",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LINCOLN/CYPRESS STA-BURBANK STA VIA GRIFFITH PARK"
+  },
+  {
+    "line": "344",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HARBOR GATEWAY TC - PALOS VERDES VIA HAWTHORNE BL"
+  },
+  {
+    "line": "460",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - DISNEYLAND VIA HARBOR TWAY-105 FWY"
+  },
+  {
+    "line": "487/489",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DOWNTOWN LA - SIERRA MADRE VILLA STA"
+  },
+  {
+    "line": "501",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "PASADENA - N. HOLLYWOOD STA VIA 134 FWY"
+  },
+  {
+    "line": "550",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "JEFFERSON PRK - HARBOR GATWY TC VIA HARBR TRANS WY"
+  },
+  {
+    "line": "577",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "EL MONTE STA- LONG BEACH VA MED CTR VIA I-605 FWY"
+  },
+  {
+    "line": "601",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WARNER CENTER CIRCULATOR"
+  },
+  {
+    "line": "602",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "WESTWOOD - PACIFIC PALISADES VIA SUNSET BL"
+  },
+  {
+    "line": "605",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "LAC+USC MED CTR OUT PATIENT SHUTTLE"
+  },
+  {
+    "line": "611",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "HUNTINGTON PARK  SHUTTLE"
+  },
+  {
+    "line": "617",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "BEVERLY HILLS-CULVER CITY VIA BURTON -  ROBERTSON"
+  },
+  {
+    "line": "660",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "DEL MAR STATION - ALTADENA - VIA FAIR OAKS SHUTTLE"
+  },
+  {
+    "line": "662",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "ALTADENA-PASADENA VIA LAKE - LOS ROBLES - LINCOLN"
+  },
+  {
+    "line": "665",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "ROSE HILL TC - CITY TERRACE - EAST LA"
+  },
+  {
+    "line": "690",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "SYLMAR OLIVE VIEW HOSP. - SUNLAND VIA FOOTHILL BL"
+  },
+  {
+    "line": "720",
+    "rail": false,
+    "color": "#000000",
+    "description": "SANTA MONICA-DOWNTOWN LA VIA WILSHIRE BLVD"
+  },
+  {
+    "line": "754",
+    "rail": false,
+    "color": "#000000",
+    "description": "HOLLYWOOD - ATHENS VIA VERMONT AV"
+  },
+  {
+    "line": "761",
+    "rail": false,
+    "color": "#000000",
+    "description": "SYLMAR STA- WEST LA VIA VAN NUYS BL - SEPULVEDA BL"
+  },
+  {
+    "line": "G",
+    "rail": false,
+    "color": "#FC4C02",
+    "description": "METRO G LINE"
+  },
+  {
+    "line": "J",
+    "rail": false,
+    "color": "#ADB8BF",
+    "description": "METRO J LINE"
+  }
+]
