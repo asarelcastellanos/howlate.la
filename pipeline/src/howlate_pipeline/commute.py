@@ -2,7 +2,7 @@
 
 The commute page answers "which bus, how long, how late" for two stops on one bus
 route. Ride time must come from the same trip, so each file keeps each day's time
-at each stop and not a spread. ADR-0004 gives the layout and the size limit.
+at each stop and not a spread.
 
 A departure pattern is a bus line, direction, day type and scheduled start. The
 start is the trip's first scheduled_time, in seconds after the service day's base
@@ -60,8 +60,8 @@ earlier offset is kept. A stop is listed only if some day measured it, so the
 change can span stops the pattern also serves but nobody measured.
 
 A file may not pass LIMIT bytes gzipped at level 6. `build` returns the files
-that do, and the daily job fails the day on any. ADR-0004 measured the largest
-file at 411,809 bytes over 56 days.
+that do, and the daily job fails the day on any. The largest file measured was
+411,809 bytes over 56 days.
 """
 
 import csv

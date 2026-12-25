@@ -59,7 +59,6 @@ gs://howlate-derived -> Cloudflare R2 (data.howlate.la) + live HTTP probe
 ```
 collector/    Always-on VM recorder, uploader, timetable fetcher, systemd units
 pipeline/     DuckDB grading, aggregation, commute builder, R2 publisher, schemas
-docs/adr/     Short Architecture Decision Records (ADRs)
 ```
 
 See [collector/deploy/README.md](collector/deploy/README.md) and

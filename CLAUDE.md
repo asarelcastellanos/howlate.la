@@ -10,7 +10,6 @@ and Cloudflare R2 (`data.howlate.la`).
   add pipeline dependencies to `collector/pyproject.toml`.
 - `pipeline/`: Runs on Cloud Run and Spot backfill VMs; reads `gs://howlate-raw`,
   writes Parquet and JSON to `gs://howlate-derived` and R2.
-- `docs/adr/`: Architecture Decision Records.
 
 ## Commands
 
@@ -33,7 +32,7 @@ python3.14 -m venv .venv
   reproducible; rerunning one service day must replace only that day.
 - **Timezones:** Every scheduled time uses `America/Los_Angeles` and the
   service day, never UTC day or host clock.
-- **No off-GCP raw downloads (ADR-0001):** Never download `gs://howlate-raw`
+- **No off-GCP raw downloads:** Never download `gs://howlate-raw`
   outside Google Cloud (`$0.12/GiB` egress) and never pass `--allow-egress`.
   Use `pipeline/deploy/backfill-vm.sh` for archive runs, or fixtures with
   `--raw-dir --no-upload` locally.

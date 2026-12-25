@@ -48,7 +48,7 @@ gs://howlate-derived/
 
 Outside Google Cloud, `arrivals`, `backfill`, and `daily` refuse to download
 uncached raw vehicle positions from `gs://howlate-raw` to prevent $0.12/GiB
-egress charges (see [ADR-0001](../docs/adr/0001-refuse-raw-downloads-outside-google-cloud.md)).
+egress charges.
 
 Run archive backfills or one-off analysis scripts in-region on a temporary Spot
 VM (free GCS reads, Python 3.14, hashed `requirements.lock`):
@@ -77,7 +77,7 @@ gcloud compute instances delete howlate-backfill --zone us-west1-b
   `coverage`, `explained_pct`, `explained_lines`, `rail_misfit_pct`, `feeds`,
   `silent_lines`, `absurd_pct`). Binding check failures exit `2` while still
   saving the day; `health.json` publishes the newest 14 days.
-- Position-based rail matching (`railmatch.py`, [ADR-0002](../docs/adr/0002-match-rail-runs-by-position-when-the-id-fails.md))
+- Position-based rail matching (`railmatch.py`)
   ships switched off (`railmatch.ENABLED = False`), so `rail_misfit_pct` is
   currently advisory.
 
@@ -90,8 +90,7 @@ and `commute/{index,stops,slice}`), enforced by
 
 Before `aggregate.upload()` runs in production, `validate.py` performs a
 zero-dependency structural check (required keys, types, finite floats, coverage
-bounds), and commute slices ([ADR-0004](../docs/adr/0004-split-commute-files-by-direction-and-day-type.md),
-[ADR-0005](../docs/adr/0005-key-commute-columns-by-stop-visit-and-trip.md)) are
+bounds), and commute slices are
 gated on the 450 KB gzipped size limit, safe filenames, and non-empty day types.
 Any failure aborts upload and skips the R2 copy, leaving the previous valid run
 live.
