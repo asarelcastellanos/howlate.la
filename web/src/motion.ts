@@ -1,0 +1,75 @@
+// Local meters per degree near Los Angeles.
+const east = 92300, north = 110930;
+type Track = {points:number[][], distances:number[]};
+type Match = {track:Track, distance:number};
+export type Motion = Match & {from:number, start:number, time:number, duration:number};
+const index = new WeakMap<number[][], Track>();
+
+function trackFor(points:number[][]) {
+  const cached = index.get(points);
+  if (cached) return cached;
+  const distances = [0];
+  for (let i=1;i<points.length;i++) {
+    const [x,y] = points[i], [a,b] = points[i-1];
+    distances.push(distances[i-1]+Math.hypot((x-a)*east,(y-b)*north));
+  }
+  const track = {points,distances};
+  index.set(points,track);
+  return track;
+}
+
+export function matchTrack(paths:number[][][], [x,y]:number[]) {
+  let best:Match|undefined;
+  let error = 50 ** 2;
+  for (const points of paths) {
+    const track = trackFor(points);
+    for (let i=1;i<points.length;i++) {
+      const [a,b] = points[i-1];
+      const dx = (points[i][0]-a)*east, dy = (points[i][1]-b)*north;
+      const u = (x-a)*east, v = (y-b)*north;
+      const t = Math.min(1,Math.max(0,(dx*u+dy*v)/(dx*dx+dy*dy || 1)));
+      const squared = (u-dx*t)**2+(v-dy*t)**2;
+      if (squared > error) continue;
+      error = squared;
+      best = {track,distance:track.distances[i-1]+t*Math.hypot(dx,dy)};
+    }
+  }
+  return best;
+}
+
+function offset(m:Motion,now:number) {
+  const progress = m.duration ? Math.min(1,Math.max(0,(now-m.start)/m.duration)) : 1;
+  return m.from+(m.distance-m.from)*progress;
+}
+
+export function position(m:Motion,now:number) {
+  const d = offset(m,now);
+  const {points,distances} = m.track;
+  let lo=0, hi=points.length-1;
+  while (hi-lo>1) {
+    const mid = (lo+hi)>>1;
+    if (distances[mid]<d) lo=mid;
+    else hi=mid;
+  }
+  const t = (d-distances[lo])/(distances[hi]-distances[lo] || 1);
+  return points[lo].map((n,i)=>n+t*(points[hi][i]-n));
+}
+
+export function advance(match:Match,time:number,now:number,old?:Motion):Motion|undefined {
+  const prior = old && now-old.time < 60000 ? old : undefined;
+  const duration = prior ? time-prior.time : 0;
+  let from = match.distance;
+  if (prior) {
+    const previous = prior.track === match.track ? prior :
+      matchTrack([match.track.points],position(prior,Infinity));
+    // Allow 30 m/s plus 50 m of location noise across reports.
+    if (!previous || duration<=0 || Math.abs(previous.distance-match.distance)>50+duration*0.03) return;
+    from = prior.track===match.track ? offset(prior,now) :
+      matchTrack([match.track.points],position(prior,now))?.distance ?? previous.distance;
+  }
+  return {...match,from,time,start:now,duration};
+}
+
+export function opacity(age:number) {
+  return Math.max(0,Math.min(1,(60000-age)/15000));
+}

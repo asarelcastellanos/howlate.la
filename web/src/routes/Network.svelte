@@ -5,6 +5,7 @@
   import 'maplibre-gl/dist/maplibre-gl.css';
   import routes from '../routes.json';
 
+  import { opacity, position } from '../motion';
   import { inDowntown } from '../projection';
   import { drawTracks, markerStyle, stops } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
@@ -61,6 +62,26 @@
     let map: Map | undefined;
 
     let fleet:Vehicle[] = [];
+    const network = new globalThis.Map<string,number[][][]>();
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let trains:Vehicle[] = [];
+    function drawTrains() {
+      if (!ready || !full || document.hidden) return;
+      const now = Date.now();
+      map?.getSource<import('maplibre-gl').GeoJSONSource>('trains')?.setData({
+        type:'FeatureCollection', features:trains.map(v=>{
+          const alpha = opacity(now-v.time);
+          return {type:'Feature',geometry:{type:'Point',coordinates:
+            v.motion ? position(v.motion,reduced.matches ? Infinity : now) : v.point},
+            properties:{color:v.color,alpha}};
+        })
+      });
+    }
+    const timer = window.setInterval(()=>{
+      const now = Date.now();
+      if (full && trains.some(v=>now-v.time>=45000 ||
+        (!reduced.matches && v.motion && now<=v.motion.start+v.motion.duration+250))) drawTrains();
+    },200);
     refresh = () => {
       if (!full) {
         markers = fleet.filter(v => inDowntown(v.point)).flatMap(v => {
@@ -68,8 +89,10 @@
           return style ? [{...v,style}] : [];
         });
       } else if (ready) {
+        trains = fleet.filter(v=>v.rail && (!selected || v.line===selected));
+        drawTrains();
         map?.getSource<import('maplibre-gl').GeoJSONSource>('vehicles')?.setData({
-          type:'FeatureCollection', features:fleet.filter(v=>!selected || v.line===selected).map(v=>({
+          type:'FeatureCollection', features:fleet.filter(v=>!v.rail && (!selected || v.line===selected)).map(v=>({
             type:'Feature',geometry:{type:'Point',coordinates:v.point},
             properties:{line:v.line,rail:v.rail,color:v.color}
           }))
@@ -80,7 +103,7 @@
       fleet = values;
       gps = label;
       refresh();
-    });
+    },network);
     shell.open = true;
     async function start() {
       const [lib, response] = await Promise.all([
@@ -89,6 +112,9 @@
       if (!response.ok) throw new Error('Routes unavailable');
       const data = await response.json();
       if (signal.aborted) return;
+      for (const feature of data.features) {
+        if (feature.properties.rail) network.set(feature.properties.line,feature.geometry.coordinates);
+      }
       lib.setWorkerUrl(workerUrl);
       const view = map = new lib.Map({
         container: canvas, center: [-118.25,34.05], zoom: 14, maxZoom: 18, pixelRatio: Math.min(devicePixelRatio,1.5),
@@ -99,6 +125,7 @@
             streets: {type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
               tileSize:256, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'},
             metro: {type:'geojson',data},
+            trains: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
             vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}}
           },
           layers: [
@@ -109,6 +136,10 @@
                 'line-opacity':['case',['get','rail'],1,0.55]}},
             {id:'vehicles',source:'vehicles',type:'circle',paint:{
               'circle-color':['get','color'],'circle-stroke-color':'white','circle-stroke-width':2,
+              'circle-radius':['interpolate',['linear'],['zoom'],8,3,14,7]}},
+            {id:'trains',source:'trains',type:'circle',paint:{
+              'circle-color':['get','color'],'circle-stroke-color':'white','circle-stroke-width':2,
+              'circle-opacity':['get','alpha'],'circle-stroke-opacity':['get','alpha'],
               'circle-radius':['interpolate',['linear'],['zoom'],8,3,14,7]}}
           ]
         }
@@ -163,7 +194,7 @@
       }
     });
     resize.observe(slot);
-    return () => { resize.disconnect(); observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
+    return () => { clearInterval(timer); resize.disconnect(); observer.disconnect(); unsubscribe(); controller.abort(); map?.remove(); };
   });
 </script>
 
@@ -192,7 +223,8 @@
           {#if stop.transfer}<circle cx={stop.x} cy={stop.y} r="10" fill="none" stroke="#1c2025" stroke-width="2.5"/>{/if}
         {/each}
         {#each markers as v (v.id + ":" + drawingScale)}
-          <g style={v.style} data-line={v.line}>
+          <g style={v.style} style:--travel={v.motion ? v.motion.duration+'ms' : '8s'}
+            style:opacity={v.rail ? opacity(Date.now()-v.time) : 1} data-line={v.line}>
             <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
             <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
               fill={v.color} stroke="white" stroke-width="2"/>

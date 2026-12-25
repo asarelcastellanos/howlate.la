@@ -1,12 +1,14 @@
+import {advance, matchTrack, type Motion} from './motion';
+import {tracks} from './tracks.json';
 import routes from './routes.json';
 
 
 const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
 const lines = new Map(routes.map(r => [codes[r.line] ?? r.line.split('/')[0], r]));
-type Fix = { direction?:number; line:string; color:string; rail:boolean; time:number; point:number[] };
-export type Vehicle = Fix & { id:string };
+type Fix = { direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
+export type Vehicle = Fix & { id:string; motion?:Motion };
 
-function readFix(row:unknown, now:number) {
+function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
   if (!Array.isArray(row)) return;
   const [id, code, stamp, x, y, direction] = row;
   const route = lines.get(code);
@@ -16,7 +18,7 @@ function readFix(row:unknown, now:number) {
   return {id:String(id), fix:{direction:direction === 0 || direction === 1 ? direction : undefined,line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
 }
 
-export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet:Vehicle[],status:string)=>void) {
+export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet:Vehicle[],status:string)=>void, network:Map<string,number[][][]>) {
   const fleet = new Map<string, Vehicle>();
   const base = import.meta.env.DEV ? '/' : import.meta.env.VITE_POSITIONS_URL;
   if (!base) {
@@ -32,7 +34,7 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
   let wasFull = false;
   async function poll() {
     const full = isFull();
-    if (waiting || document.hidden || !visible() || (full === wasFull && Date.now()-last < interval)) return;
+    if ((full && !network.size) || waiting || document.hidden || !visible() || (full === wasFull && Date.now()-last < interval)) return;
     waiting = true;
     wasFull = full;
     last = Date.now();
@@ -48,7 +50,21 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
         if (!parsed) continue;
         const {id,fix} = parsed;
         const old = fleet.get(id);
-        if (!old || old.time < fix.time) fleet.set(id,{id,...fix});
+        if (old && old.time >= fix.time) continue;
+        if (!fix.rail) {
+          fleet.set(id,{id,...fix});
+          continue;
+        }
+        const local = tracks[fix.line as keyof typeof tracks];
+        const paths = full ? network.get(fix.line) : local &&
+          (fix.direction === undefined ? [local[0],local[1]] : [local[fix.direction]]);
+        if (!paths) continue;
+        const prior = old?.line === fix.line && old.direction === fix.direction ? old.motion : undefined;
+        const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
+        const match = (preferred && matchTrack([preferred],fix.point)) ?? matchTrack(paths,fix.point);
+        if (!match) continue;
+        const motion = advance(match,fix.time,now,prior);
+        if (motion) fleet.set(id,{id,...fix,motion});
       }
     } catch {
       // The age check below also applies after a failed request.
@@ -63,7 +79,7 @@ export function subscribe(isFull:()=>boolean, visible:()=>boolean, render:(fleet
   }
   retry = window.setInterval(() => {
     if (document.hidden || !visible()) return;
-    if ([...fleet.values()].some(v=>Date.now()-v.time > 60000)) update();
+    if ([...fleet.values()].some(v=>Date.now()-v.time >= (v.rail && !isFull() ? 45000 : 60000))) update();
     void poll();
   },1000);
   void poll();
