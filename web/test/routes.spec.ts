@@ -141,43 +141,30 @@ test('Tap a combined line at narrow phone width', async ({browser}) => {
   await page.close();
 });
 
-test('Skip expired positions and avoid the full feed in the hero', async ({page}) => {
+test('Hero preview loops without live requests and full map loads live positions', async ({page}) => {
   const now = Math.floor(Date.now()/1000);
-  await page.route('**/downtown.json', r => r.fulfill({json:[
-    [1,'801',now,-118.258822,34.04861], [2,'20',now-120,-118.25,34.05]
-  ]}));
+  const feeds: string[] = [];
+  await page.route('**/downtown.json*', r => { feeds.push(r.request().url()); return r.fulfill({json:[]}); });
+  await page.route('**/positions.json*', r => {
+    feeds.push(r.request().url());
+    return r.fulfill({json:[
+      [1,'801',now,-118.258822,34.04861,0], [2,'20',now-120,-118.25,34.05,1]
+    ]});
+  });
   await page.goto('/');
-  test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
-  await expect(page.locator('.city g')).toHaveCount(1);
-  await expect(page.locator('.city title')).toHaveText('Train A');
-  expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.endsWith('/positions.json')))).toBe(false);
-});
+  await expect(page.locator('.city g.loop-vehicle')).toHaveCount(9);
+  await expect(page.locator('.gps')).toHaveText('Downtown LA Train Bus Station',{useInnerText:true});
+  await expect(page.locator('.gps')).not.toContainText(/Live|delay/);
+  expect(feeds).toEqual([]);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(page.locator('.city g.loop-vehicle').first()).toHaveCSS('animation-name','none');
 
-test('Downtown trains stay on their own track at shared stations', async ({page}) => {
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
-  const now = Math.floor(Date.now()/1000);
-  await page.route('**/downtown.json', r => r.fulfill({json:[
-    [1,'801',now,-118.258822,34.04861,0], [2,'804',now,-118.258822,34.04861,0],
-    [3,'802',now,-118.251259,34.049316,1], [4,'805',now,-118.251259,34.049316,1],
-    [5,'801',now,-118.251259,34.049316], [6,'805',now,-118.26377,34.05158,1]
-  ]}));
-  await page.goto('/');
-  await expect(page.locator('.city g')).toHaveCount(4);
-  for (const width of [390,1440]) {
-    await page.setViewportSize({width,height:900});
-    // Wait for the responsive SVG and its ResizeObserver to settle.
-    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    const points = await page.locator('.city g').evaluateAll(nodes => nodes.map(node=>{
-      const g = node as SVGGElement;
-      const matrix = g.ownerSVGElement!.getCTM()!.inverse().multiply(g.getCTM()!);
-      return {x:matrix.e,y:matrix.f,scale:g.ownerSVGElement!.getCTM()!.a};
-    }));
-    for (const [index,x,y] of [[0,240,337],[2,421,317]]) {
-      const a = points[index], b = points[index+1];
-      expect(Math.hypot(a.x-x,a.y-y)).toBeLessThan(14);
-      expect(Math.hypot(b.x-x,b.y-y)).toBeLessThan(14);
-      expect(a.x).toBeGreaterThan(b.x);
-      expect(Math.hypot(a.x-b.x,a.y-b.y)*a.scale).toBeCloseTo(9,0);
-    }
-  }
+  await page.getByText('Open full map').click();
+  await expect(page.locator('dialog [role=status]')).toBeEmpty({timeout:15000});
+  await expect.poll(() => feeds.some(u => u.includes('/positions.json'))).toBe(true);
+  expect(feeds.some(u => u.includes('/downtown.json'))).toBe(false);
+  await expect(page.locator('.gps')).not.toContainText(/delay/);
+  await page.getByRole('button',{name:'Close map'}).click();
+  await expect(page.locator('.city g.loop-vehicle')).toHaveCount(9);
 });

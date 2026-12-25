@@ -16,77 +16,30 @@ test('hold doubtful reports, travel around bends and expire',()=>{
   expect(opacity(60000)).toBe(0);
 });
 
-test('downtown holds a bad fix, resumes on report timing and fades',async ({page})=>{
+test('full map loads live positions and closing restores the downtown loop',async ({page})=>{
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   const now = Math.floor(Date.now()/1000);
-  await page.clock.install({time:new Date(now*1000)});
-  let row = [1,'801',now,-118.267621,34.038679,0];
-  await page.route('**/downtown.json', r=>r.fulfill({json:[row]}));
-  await page.goto('/');
-  const train = page.locator('.city g[data-line=A]');
-  await expect(train).toHaveCount(1);
-  const start = await train.evaluate(el=>el.style.offsetDistance);
-  async function report(seconds:number,x:number,y:number) {
-    row = [1,'801',now+seconds,x,y,0];
-    const response = page.waitForResponse('**/downtown.json');
-    await page.clock.fastForward(10500);
-    await response;
-    await page.clock.runFor(100);
-  }
-  await report(10,-118.25,34.04);
-  await expect(train).toHaveCount(1);
-  await report(19,-118.253834,34.053916);
-  expect(await train.evaluate(el=>el.style.offsetDistance)).toBe(start);
-  await report(30,-118.266437,34.040336);
-  await expect(train).toHaveCSS('transition-duration','0.4s, 1s');
-  expect(await train.evaluate(el=>el.style.offsetDistance)).not.toBe(start);
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await expect(train).toHaveCSS('transition-duration','0s');
-  await page.clock.fastForward(49000);
-  await expect.poll(()=>train.evaluate(el=>Number(el.style.opacity))).toBeLessThan(1);
-  await page.clock.fastForward(12000);
-  await expect(train).toHaveCount(0);
-});
-
-test('buses follow routes and return to live downtown after closing the map',async ({page})=>{
-  test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
-  const now = Math.floor(Date.now()/1000);
-  await page.clock.install({time:new Date(now*1000)});
-  let row = [22,'20',now,-118.2482,34.04289,1];
-  await page.route('**/downtown.json',r=>r.fulfill({json:[row]}));
-  await page.route('**/positions.json',r=>r.fulfill({json:[row]}));
+  let polls = 0;
+  await page.route('**/positions.json*',r=>{
+    polls++;
+    return r.fulfill({json:[[22,'20',now,-118.2482,34.04289,1]]});
+  });
   await page.goto('/');
   await expect(page.getByRole("group",{name:"Map legend"})).toHaveText("Train Bus Station",{useInnerText:true});
-  const bus = page.locator('.city g[data-line="20"]');
-  await expect(bus).toHaveCount(1);
-  await expect(bus).toHaveCSS('offset-path',/^path/);
-  const start = await bus.evaluate(el=>el.style.offsetDistance);
-  async function report(seconds:number,x:number,y:number) {
-    row = [22,'20',now+seconds,x,y,1];
-    const response = page.waitForResponse('**/downtown.json');
-    await page.clock.fastForward(10500);
-    await response;
-    await page.clock.runFor(100);
-  }
-  await report(10,-118.25732,34.05238);
-  expect(await bus.evaluate(el=>el.style.offsetDistance)).toBe(start);
-  await report(20,-118.24853,34.04193);
-  await expect(bus).toHaveCSS('transition-duration','0.4s, 1s');
-  expect(await bus.evaluate(el=>el.style.offsetDistance)).toBe(start);
-  await page.clock.fastForward(11000);
-  await page.clock.runFor(500);
-  expect(await bus.evaluate(el=>el.style.offsetDistance)).not.toBe(start);
+  await expect(page.locator('.gps')).toHaveText('Downtown LA Train Bus Station',{useInnerText:true});
+  expect(polls).toBe(0);
+
   await page.getByText('Open full map').click();
   await expect(page.locator('dialog [role=status]')).toBeEmpty({timeout:15000});
+  await expect.poll(()=>polls).toBeGreaterThan(0);
+  await expect(page.locator('.gps')).toContainText('Live');
+  await expect(page.locator('.gps')).not.toContainText(/delay/);
+
   await page.getByLabel('Map route').selectOption('720');
   await page.getByRole('button',{name:'Close map'}).click();
   await expect(page.locator('.map')).toBeHidden();
-  await expect(page.locator('.gps')).toHaveText('Downtown LA · Live · 30s delay Train Bus Station',{useInnerText:true});
-  await expect(bus).toBeVisible();
-  await page.clock.fastForward(39000);
-  await expect.poll(()=>bus.evaluate(el=>Number(el.style.opacity))).toBeLessThan(1);
-  await page.clock.fastForward(12000);
-  await expect(bus).toHaveCount(0);
+  await expect(page.locator('.gps')).toHaveText('Downtown LA Train Bus Station',{useInnerText:true});
+  await expect(page.locator('.city g.loop-vehicle')).toHaveCount(9);
 });
 
 test('bridge short reports without predicting beyond the latest point',()=>{

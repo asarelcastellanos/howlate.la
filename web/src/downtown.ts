@@ -1,32 +1,11 @@
-import { offset, position } from './motion';
 import { project } from './projection';
 import { tracks } from './tracks.json';
-import type { Vehicle } from './live';
+import buses from './buses.json';
 import routes from './routes.json';
 
 type Point = ReturnType<typeof project>;
 type Line = keyof typeof tracks;
 const lines = Object.keys(tracks) as Line[];
-
-function nearest(points: Point[], fix: Point) {
-  let error = Infinity;
-  let position = fix, distance = 0, length = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const t = ((fix.x-a.x)*dx + (fix.y-a.y)*dy) / (dx*dx + dy*dy || 1);
-    const x = a.x + dx * Math.max(0, Math.min(1,t));
-    const y = a.y + dy * Math.max(0, Math.min(1,t));
-    const squared = (fix.x-x)**2 + (fix.y-y)**2;
-    if (squared < error) {
-      error = squared;
-      position = {x,y};
-      distance = length + Math.hypot(x-a.x,y-a.y);
-    }
-    length += Math.hypot(dx,dy);
-  }
-  return {error,position,distance};
-}
 
 // One viewBox unit is about 3.86 m. Each quadratic cuts at most 0.45
 // units off a vertex, including tight bends. Offset only the drawing.
@@ -37,7 +16,6 @@ function path(points: Point[], offset: number) {
     const factor = offset / (Math.hypot(dx,dy) || 1);
     return {x:p.x-dy*factor, y:p.y+dx*factor};
   });
-  const samples: Point[] = [];
   const d = shifted.map((p,i) => {
     function toward(q: Point) {
       const dx = q.x-p.x, dy = q.y-p.y;
@@ -45,54 +23,85 @@ function path(points: Point[], offset: number) {
       return {x:p.x+dx*t,y:p.y+dy*t};
     }
     if (i === 0 || i === shifted.length-1) {
-      samples.push(p);
       return (i === 0 ? 'M' : 'L')+p.x+','+p.y;
     }
     const a = toward(shifted[i-1]), b = toward(shifted[i+1]);
-    // Flatten only the short quadratic for matching, avoiding SVG layout reads.
-    for (const t of [0,0.25,0.5,0.75,1]) {
-      const u = 1-t;
-      samples.push({x:u*u*a.x+2*u*t*p.x+t*t*b.x, y:u*u*a.y+2*u*t*p.y+t*t*b.y});
-    }
     return 'L'+a.x+','+a.y+'Q'+p.x+','+p.y+' '+b.x+','+b.y;
   }).join('');
-  return {d,samples};
+  return d;
 }
 
 export function drawTracks(scale:number) {
   return lines.map(line => {
-    const directions = [tracks[line][0].map(project), tracks[line][1].map(project)];
-    // Both directions use a single stripe per service. The opposite track
-    // remains available for matching and the geographic network view.
-    const {d,samples} = path(directions[0], ('AB'.includes(line) ? 1 : -1) * 4.5 / scale);
+    const points = tracks[line][0].map(project);
+    const d = path(points, ('AB'.includes(line) ? 1 : -1) * 4.5 / scale);
     const color = routes.find(route => route.line === line)!.color;
-    return {line, d, color, directions, samples};
+    return {line, d, color};
   });
 }
 
-const busPaths = new WeakMap<number[][],string>();
+export type PreviewVehicle = {
+  id: string;
+  line: string;
+  rail: boolean;
+  color: string;
+  reverse: boolean;
+  d: string;
+  duration: number;
+  delay: number;
+  rest: number;
+};
 
-export function markerStyle(vehicle: Vehicle, drawing:ReturnType<typeof drawTracks>,now:number) {
-  if (!vehicle.rail) {
-    const {track} = vehicle.motion;
-    const distance = offset(vehicle.motion,now);
-    let d = busPaths.get(track.points);
-    if (!d) {
-      d = track.points.map((point,i)=>{
-        const {x,y} = project(point);
-        return (i ? 'L' : 'M') + x.toFixed(2) + ',' + y.toFixed(2);
-      }).join('');
-      busPaths.set(track.points,d);
-    }
-    const percent = 100*distance/(track.distances[track.distances.length-1] || 1);
-    return `offset-path:path("${d}");offset-anchor:0 0;offset-distance:${percent}%`;
-  }
-  const fix = project(position(vehicle.motion,now));
-  const track = drawing.find(t => t.line === vehicle.line);
-  if (!track) return null;
-  const matches = track.directions.map(points => nearest(points,fix));
-  const match = matches[vehicle.direction ?? -1] ?? (matches[0].error < matches[1].error ? matches[0] : matches[1]);
-  if (match.error > (50/3.86)**2) return null;
-  const {distance} = nearest(track.samples, match.position);
-  return `offset-path:path("${track.d}");offset-anchor:0 0;offset-distance:${distance}px`;
+const railLoop: { line: Line; reverse: boolean; duration: number; delay: number; rest: number }[] = [
+  { line: 'A', reverse: false, duration: 28, delay: -6, rest: 26 },
+  { line: 'E', reverse: true, duration: 31, delay: -17, rest: 74 },
+  { line: 'B', reverse: false, duration: 26, delay: -4, rest: 22 },
+  { line: 'D', reverse: true, duration: 29, delay: -15, rest: 78 },
+];
+
+const busLoop: { line: keyof typeof buses; index: number; duration: number; delay: number; rest: number }[] = [
+  { line: '720', index: 1, duration: 34, delay: -11, rest: 34 },
+  { line: '81', index: 3, duration: 38, delay: -22, rest: 58 },
+  { line: '4', index: 2, duration: 36, delay: -8, rest: 42 },
+  { line: '28', index: 3, duration: 35, delay: -18, rest: 64 },
+  { line: '55', index: 2, duration: 37, delay: -27, rest: 48 },
+];
+
+const projectedBusPaths = busLoop.map(entry => {
+  const pts = buses[entry.line][entry.index] ?? buses[entry.line][0];
+  const d = pts.map((point, i) => {
+    const { x, y } = project(point);
+    return (i ? 'L' : 'M') + x.toFixed(2) + ',' + y.toFixed(2);
+  }).join('');
+  return { ...entry, d };
+});
+
+export function previewVehicles(drawing: ReturnType<typeof drawTracks>): PreviewVehicle[] {
+  const trains: PreviewVehicle[] = railLoop.flatMap(spec => {
+    const track = drawing.find(t => t.line === spec.line);
+    if (!track) return [];
+    return [{
+      id: 'sim-rail-' + spec.line,
+      line: spec.line,
+      rail: true,
+      color: track.color,
+      reverse: spec.reverse,
+      d: track.d,
+      duration: spec.duration,
+      delay: spec.delay,
+      rest: spec.rest,
+    }];
+  });
+  const busVehicles: PreviewVehicle[] = projectedBusPaths.map(spec => ({
+    id: 'sim-bus-' + spec.line,
+    line: spec.line,
+    rail: false,
+    color: '#FC4C02',
+    reverse: false,
+    d: spec.d,
+    duration: spec.duration,
+    delay: spec.delay,
+    rest: spec.rest,
+  }));
+  return [...trains, ...busVehicles];
 }
