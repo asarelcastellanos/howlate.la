@@ -12,7 +12,7 @@ the timetable that was in force that day.
 ## How it works
 
 ```
-LA Metro feeds (2 WebSockets + GTFS zips)
+LA Metro feeds (Swiftly API + 2 stand-in WebSockets + GTFS zips)
   |
   v
 collector/ (e2-micro VM, 3 systemd units, filesystem queue)
@@ -29,8 +29,9 @@ gs://howlate-derived -> Cloudflare R2 (data.howlate.la) + live HTTP probe
 ```
 
 1. **Collect (`collector/`):** Three isolated systemd units run on a 1 GB
-   `e2-micro` VM. `record.py` holds the bus and rail WebSockets open, rotates
-   and gzips every 5 minutes, and watches for silent sockets. `upload.py`
+   `e2-micro` VM. `record.py` polls Swiftly for bus and rail under one request
+   budget, holds Metro's two WebSockets open as the stand-in, rotates and gzips
+   every 5 minutes, and watches for a source that goes quiet. `upload.py`
    streams finished `.jsonl.gz` files to `gs://howlate-raw` with circuit
    breaking and backoff. `timetable.py` snapshots GTFS zips every 6 hours and
    alerts when Metro adds or drops a route.

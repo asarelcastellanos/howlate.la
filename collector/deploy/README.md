@@ -83,8 +83,9 @@ minutes:
   in the archive and lines from the websocket carry no `source`. The recorder
   remembers the last 8 reports it wrote from Swiftly for each vehicle and does
   not write those again. Websocket messages are written as they arrive, and a
-  restart or a change of source can write a report a second time. Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is
-  recorded, and an outage of it goes unrecorded.
+  restart or a change of source can write a report a second time. Without
+  `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an outage of it
+  goes unrecorded.
 - **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted
   more requests than it allows, and the recorder heartbeat reports `/fail`.
   Both feeds stop polling for the time named and the websocket is written at
