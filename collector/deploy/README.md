@@ -49,7 +49,7 @@ gcloud compute ssh howlate-collector --zone=us-west1-b --command="
 ```bash
 sudo journalctl -u howlate-record -n 20 --no-pager
 sudo journalctl -u howlate-upload -n 10 --no-pager
-ls /var/lib/howlate/data | wc -l    # near 1 (only the active .partial file)
+ls /var/lib/howlate/data | wc -l    # near 1 (the active .partial file, and swiftly-refused after a 429)
 df -h /                             # flat
 ```
 
@@ -71,14 +71,30 @@ minutes:
 - **`howlate-timetable` failed, exit 1:** Transient download error; retries on
   the next 6-hour timer tick.
 - **Recorder heartbeat `/fail`:** Either both feeds were silent for 10 minutes,
-  one feed missed 3 consecutive 5-minute files, or a local disk write failed
-  (`SpoolWriteError`). Check `journalctl -u howlate-record`.
+  one feed missed 3 consecutive 5-minute files, Swiftly refused a request, or a
+  local disk write failed (`SpoolWriteError`). Check
+  `journalctl -u howlate-record`.
 - **Recorder heartbeat went silent:** The VM or `howlate-record` is down.
-- **`nothing from the websocket in 60s, recording from Swiftly`:** Metro's
-  websocket stopped delivering that feed, and the recorder is polling Swiftly
-  for it every 12 seconds until the websocket delivers again. Those lines carry
-  `"source":"swiftly"` in the archive. Needs `HOWLATE_SWIFTLY_API_KEY`;
-  without it the outage goes unrecorded.
+- **`Swiftly is not delivering, recording from the websocket`:** Swiftly has
+  delivered nothing new for that feed in 60 seconds, or has just refused a
+  request, and the recorder is writing Metro's websocket for it until Swiftly
+  delivers again. Swiftly answering every poll with reports already written
+  counts as delivering nothing. Lines from Swiftly carry `"source":"swiftly"`
+  in the archive and lines from the websocket carry no `source`. The recorder
+  remembers the last 8 reports it wrote from Swiftly for each vehicle and does
+  not write those again. Websocket messages are written as they arrive, and a
+  restart or a change of source can write a report a second time. Without
+  `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an outage of it
+  goes unrecorded.
+- **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted
+  more requests than it allows, and the recorder heartbeat reports `/fail`.
+  Both feeds stop polling for the time named and the websocket is written at
+  once if it is delivering. Polling then runs at half speed for 15 minutes.
+  Each further refusal in that time doubles the stay, up to 15 minutes. The
+  refusal is kept in `data/swiftly-refused` and survives a restart. Check that
+  nothing else is using the key.
+- **`Swiftly poll failed`:** One request failed for a reason other than a 429.
+  The next poll runs at its ordinary time.
 - **`connected but silent for 5 min, reconnecting`:** Expected watchdog behavior
   when Metro serves a silent socket.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
