@@ -27,7 +27,7 @@ Street tiles come from OpenStreetMap's public service for local evaluation. Revi
 
 With authorized SSH access to the collector, run `sh scripts/preview.sh` alongside the local dev server. This uses a compressed SSH connection to read the current spool. It sends compact positions to the local machine every 10 seconds while the site is in use. It stops streaming after about a minute without requests. Stop the script with Ctrl+C. VM outbound bandwidth may incur charges.
 
-The browser requests only the downtown subset until expansion. It drops fixes after 60 seconds, pauses polling when hidden, and polls every 30 seconds when the browser reports Data Saver or a 2G connection. Hero motion interpolates between fixes and can cut across corners. Reduced motion shows discrete updates. The full map shows discrete GPS fixes.
+The browser requests only the downtown subset until expansion. It drops fixes after 60 seconds, pauses polling when hidden, and polls every 30 seconds when the browser reports Data Saver or a 2G connection. The hero projects fixes into the cropped downtown map. Rail markers follow the matching Sketch path within 20 map units and disappear outside that tolerance. Bus markers interpolate directly between fixes. Reduced motion shows discrete updates. The full map shows discrete GPS fixes.
 
 Static builds show scheduled routes unless `VITE_POSITIONS_URL` points to a public snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `downtown.json` and `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude and latitude. A production publisher is not deployed by this PR.
 

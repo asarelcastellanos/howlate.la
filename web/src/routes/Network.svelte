@@ -5,6 +5,8 @@
   import 'maplibre-gl/dist/maplibre-gl.css';
   import routes from '../routes.json';
 
+  import { inDowntown } from '../projection';
+  import { markerStyle } from '../downtown';
   import { subscribe, type Vehicle } from '../live';
   import { Maximize2 } from '@lucide/svelte';
   let selected = $state('');
@@ -14,7 +16,7 @@
   let ready = $state(false);
   let requested = $state(false);
   let gps = $state('Waiting for GPS');
-  let markers = $state.raw<Vehicle[]>([]);
+  let markers = $state.raw<(Vehicle & {style:string})[]>([]);
   let visible = false;
   let refresh = () => {};
   let launch = () => {};
@@ -59,8 +61,10 @@
     let fleet:Vehicle[] = [];
     refresh = () => {
       if (!full) {
-        markers = fleet.filter(v => v.point[0] >= -118.2705 && v.point[0] <= -118.228 &&
-          v.point[1] >= 34.0341 && v.point[1] <= 34.066);
+        markers = fleet.filter(v => inDowntown(v.point)).flatMap(v => {
+          const style = markerStyle(v);
+          return style ? [{...v,style}] : [];
+        });
       } else if (ready) {
         map?.getSource<import('maplibre-gl').GeoJSONSource>('vehicles')?.setData({
           type:'FeatureCollection', features:fleet.filter(v=>!selected || v.line===selected).map(v=>({
@@ -115,12 +119,12 @@
         ready = true;
 
         focusLine = line => {
+          selected = line;
           refresh();
           view.resize();
           for (const handler of [view.scrollZoom,view.dragPan,view.touchZoomRotate,view.doubleClickZoom,view.keyboard]) {
             if (full) handler.enable(); else handler.disable();
           }
-          selected = line;
           view.setFilter('routes',line ? ['==',['get','line'],line] : null);
           view.setPaintProperty('routes','line-width',line ? 5 : ['case',['get','rail'],4,1.5]);
           view.setPaintProperty('routes','line-opacity',line ? 1 : ['case',['get','rail'],1,0.55]);
@@ -167,7 +171,7 @@
       <svg class="city" viewBox="0 0 740 670" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Downtown LA transit map">
         <image href="/downtown.webp" width="740" height="670"/>
         {#each markers as v (v.id)}
-          <g style:transform={'translate('+((v.point[0]+118.2705)*17410)+'px,'+((34.066-v.point[1])*21000)+'px)'}>
+          <g style={v.style} data-line={v.line}>
             <title>{(v.rail ? 'Train ' : 'Bus ') + v.line}</title>
             <rect x={v.rail ? -12 : -7} y="-6" width={v.rail ? 24 : 14} height="12" rx={v.rail ? 6 : 3}
               fill={v.color} stroke="white" stroke-width="2"/>

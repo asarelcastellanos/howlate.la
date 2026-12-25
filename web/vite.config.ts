@@ -1,3 +1,4 @@
+import { inDowntown } from './src/projection.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -14,7 +15,7 @@ export default defineConfig({
         const data = await readFile('.preview/positions.json', 'utf8').catch(() => '[]');
         if (name === 'positions') return response.end(data);
         const rows = JSON.parse(data).filter(([, , , x,y]:number[]) =>
-          x >= -118.2705 && x <= -118.228 && y >= 34.034 && y <= 34.066);
+          inDowntown([x,y]));
         response.end(JSON.stringify(rows));
       });
     }
