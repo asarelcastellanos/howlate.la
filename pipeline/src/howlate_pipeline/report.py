@@ -16,7 +16,7 @@ from pathlib import Path
 
 import duckdb
 
-from howlate_pipeline import RAIL_AGENCY, __version__, railmatch
+from howlate_pipeline import RAIL_AGENCY, railmatch
 from howlate_pipeline.gtfs import line_code
 from howlate_pipeline.railmatch import FIT_MARGIN, FIT_SECONDS, MIN_RUN_STOPS
 
@@ -651,7 +651,6 @@ def document(con: duckdb.DuckDBPyConnection, service_date: str) -> dict:
     found = checks(con, s)
     return {
         "service_date": f"{service_date[:4]}-{service_date[4:6]}-{service_date[6:]}",
-        "pipeline_version": __version__,
         "stats": s,
         "agencies": [
             {

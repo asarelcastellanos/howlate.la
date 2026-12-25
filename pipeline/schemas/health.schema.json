@@ -5,9 +5,8 @@
   "description": "health.json. How the daily grading did on the most recent days, for the behind-the-scenes page. It is built from the reports the pipeline saves for each service day. recent is empty when the run had no reports, as in a local run, and then checks is empty too. A day with no report is left out of recent, not marked as failed.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["pipeline_version", "last_day", "days", "recent", "checks"],
+  "required": ["last_day", "days", "recent", "checks"],
   "properties": {
-    "pipeline_version": {"type": "string", "description": "The version of the pipeline that built this site, such as 0.4.1."},
     "last_day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "The newest graded service day, as YYYY-MM-DD. It is the same value as last_day in status.json. Compare it with today's date in Los Angeles to show whether the data is fresh."},
     "days": {"type": "integer", "minimum": 1, "description": "How many service days are graded, which is days in status.json. Every graded day has a saved report. recent lists only the newest 14."},
     "recent": {"type": "array", "maxItems": 14, "items": {"$ref": "#/$defs/day"}, "description": "The newest service days that have a report, up to 14, newest first. A day with no report is not in the list, so consecutive entries can be more than one day apart."},

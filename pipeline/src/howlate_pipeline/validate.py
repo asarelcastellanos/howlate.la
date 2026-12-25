@@ -72,7 +72,7 @@ def site_output(out: Path, names: list[str]) -> None:
     _require_keys(_load(out, "network.json"), ("network", "bus", "rail"), "network.json")
     _require_keys(
         _load(out, "health.json"),
-        ("pipeline_version", "last_day", "days", "recent", "checks"),
+        ("last_day", "days", "recent", "checks"),
         "health.json",
     )
 

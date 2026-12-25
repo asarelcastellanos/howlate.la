@@ -32,13 +32,16 @@ def report(day, *, old=False, fail=(), extra=None):
     stats = {"coverage": 81.13352126715155, "observations": 526528, "scheduled_stops": 642070}
     if not old:
         stats |= {"explained_trips": 337, "explained_pct": 1.0624316275677648}
-    return {
+    saved = {
         "service_date": day,
-        "pipeline_version": "0.3.0" if old else "0.4.1",
         "stats": stats,
         "checks": found,
         "ok": all(entry["ok"] for entry in found),
-    } | (extra or {})
+    }
+    if old:
+        # Reports saved before the field was dropped still hold it.
+        saved["pipeline_version"] = "0.3.0"
+    return saved | (extra or {})
 
 
 def write(root, *documents):
@@ -191,7 +194,6 @@ def test_no_reports_gives_empty_lists_and_what_the_run_knows(tmp_path):
         out = health.document(where, "2026-08-18", 3)
         assert (out["recent"], out["checks"]) == ([], [])
         assert (out["last_day"], out["days"]) == ("2026-08-18", 3)
-        assert out["pipeline_version"] == health.__version__
 
 
 def test_a_report_that_cannot_be_read_is_skipped_not_fatal(tmp_path, capsys):

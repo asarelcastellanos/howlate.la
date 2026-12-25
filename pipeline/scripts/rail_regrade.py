@@ -204,7 +204,7 @@ def regrade(args: argparse.Namespace) -> None:
         published = json.loads(blob.download_as_text())
         result["published"] = {
             "service_date": day,
-            "pipeline_version": published["pipeline_version"],
+            "pipeline_version": published.get("pipeline_version"),
             "stats": {key: published["stats"].get(key) for key in KEYS},
             "rail_misfits": published.get("rail_misfits"),
         }

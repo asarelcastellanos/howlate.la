@@ -20,7 +20,7 @@ import json
 import re
 from pathlib import Path
 
-from howlate_pipeline import __version__, report
+from howlate_pipeline import report
 
 # The page lists two weeks. The fetch downloads this many reports and no more.
 RECENT_DAYS = 14
@@ -102,7 +102,6 @@ def document(reports: Path | None, last: str, days: int) -> dict:
     found.sort(key=lambda pair: pair[0]["service_date"], reverse=True)
     found = found[:RECENT_DAYS]
     return {
-        "pipeline_version": __version__,
         "last_day": last,
         "days": days,
         "recent": [row for row, _ in found],
