@@ -35,3 +35,28 @@ for (const width of [390, 1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('Search by street with the keyboard', async ({page}) => {
+  await page.goto('/');
+  const input = page.getByRole('combobox');
+  await input.fill('Wilshire');
+  await expect(page.getByRole('option')).toHaveCount(4);
+  await input.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await input.press('ArrowDown');
+  await input.press('ArrowDown');
+  await expect(page.getByRole('option',{selected:true})).toContainText('Line 20');
+  await input.press('Enter');
+  await expect(page.getByLabel('Map route')).toHaveValue('20');
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+});
+
+test('Tap a combined line at narrow phone width', async ({browser}) => {
+  const page = await browser.newPage({hasTouch:true,viewport:{width:320,height:720}});
+  await page.goto('/');
+  await page.getByRole('combobox').fill('48');
+  await page.getByRole('option').first().tap();
+  await expect(page.getByLabel('Map route')).toHaveValue('10/48');
+  await page.close();
+});

@@ -1,6 +1,6 @@
 :root { --ink:#1c2025; --paper:#fafaf9; --rule:#e2e4e6; color:var(--ink); background:var(--paper); font:16px "Helvetica Neue",Arial,sans-serif }
 * { box-sizing:border-box }
-body { max-width:1440px; margin:auto; padding:0 min(5.56vw,80px) }
+body { margin:0; padding:0 5vw }
 button,input,select,a { font:inherit; color:inherit }
 button,a { cursor:pointer; font-weight:700; background:none; border:none; padding:0; text-decoration:none }
 :focus-visible,form:focus-within { outline:3px solid #0072bc; outline-offset:3px }
@@ -9,24 +9,24 @@ header { position:relative; justify-content:space-between; padding:32px 0; borde
 nav { gap:42px; font-size:18px }
 nav :hover { text-decoration:underline }
 button.menu { display:none }
-main { display:grid; grid-template-columns:44% 52%; justify-content:space-between; align-items:center; padding:36px 0 }
-section { min-width:0 }
-h1 { margin:0; font-size:min(6.8vw,98px); line-height:1.01; letter-spacing:-.045em }
-p { font-size:clamp(18px,1.75vw,25px); line-height:1.38; max-width:465px; color:#52575d; margin:24px 0 36px }
-form { gap:12px; background:white; border:2px solid; border-radius:16px; padding:6px 6px 6px 20px }
-input { flex:1; min-width:0; font-size:clamp(16px,1.35vw,19px); border:none; outline:none!important }
-form button,.preview span,.tools button { background:var(--ink); color:white; padding:14px 22px; border-radius:30px }
-form button { border-radius:11px; font-size:28px; width:58px; height:58px; padding:0 }
+main { display:grid; grid-template-columns:44% 52%; justify-content:space-between; align-items:center; min-height:calc(100svh - 111px); padding:clamp(24px,4vh,60px) 0 }
+section { min-width:0; width:94% }
+h1 { margin:0; font-size:clamp(54px,5.8vw,104px); line-height:1; letter-spacing:-.035em }
+p { font-size:clamp(18px,1.32vw,23px); line-height:1.38; max-width:21em; color:#52575d; margin:20px 0 28px }
+form { position:relative; height:60px; gap:10px; background:white; border:1.5px solid #82888f; border-radius:12px; padding:0 6px 0 16px }
+input { flex:1; min-width:0; font-size:16px; border:none; outline:none!important }
+form > button,.preview span,.tools button { background:var(--ink); color:white; padding:14px 22px; border-radius:30px }
+form > button { display:grid; place-items:center; border-radius:8px; width:46px; height:46px; padding:0 }
 [role=status]:not(:empty) { padding:10px }
-.row { gap:10px; margin-top:18px; font-size:14px; font-weight:700; color:#52575d }
-.row button { min-width:36px; height:36px; border-radius:50%; color:white; font-size:17px }
+.row { gap:10px; margin-top:14px; font-size:13px; font-weight:500; color:#52575d }
+.row button { min-width:32px; height:32px; border-radius:50%; color:white; font-size:15px }
 .row .dark,.row .pause { color:var(--ink) }
 .row button:hover,.row [aria-pressed=true] { box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink) }
-.scroll { flex:1; overflow:hidden; padding:6px 0 }
+.scroll { mask-image:linear-gradient(to left,transparent,#000 28px); flex:1; overflow:hidden; padding:6px 0 }
 .track { width:max-content; animation:travel 115s linear infinite }
 .group { gap:8px; padding-right:8px }
-.group button { padding:0 12px; border-radius:8px; border:1px solid #cfd4da; background:white; color:var(--ink); font-size:14px }
-.group button:first-child { background:#fc4c02; color:white }
+.group button { padding:0 10px; border-radius:7px; border:1px solid #cfd4da; background:white; color:var(--ink); font-size:14px }
+.group button:first-child { background:#fc4c02; color:var(--ink) }
 .group button:nth-child(2) { background:#adb8bf }
 @keyframes travel { to { transform:translateX(-50%) } }
 .scroll:hover .track,.paused .track { animation-play-state:paused }
@@ -44,24 +44,39 @@ body:has(dialog[open]) { overflow:hidden }
 select { min-width:0; max-width:520px; padding:10px; border-radius:8px }
 .map { flex:1; background:#fafaf9 }
 @media(max-width:800px) {
-  body { padding:0 24px; max-width:560px }
+  body { padding:0 6vw }
   header { padding:15px 0 }
   header img { width:158px; height:auto }
   button.menu { display:block; font-size:21px }
   nav { display:none }
   nav.menu { display:grid; gap:22px; position:absolute; top:100%; width:100%; background:white; z-index:1; padding:20px; border:1px solid var(--rule); border-radius:12px; justify-items:start }
-  main { display:block; padding:20px 0 0 }
-  h1 { font-size:min(12.5vw,68px) }
-  p { margin:14px 0 22px; font-size:16px }
-  form { padding-left:10px; gap:6px }
-  form button { width:44px; height:44px }
+  main { display:flex; flex-direction:column; min-height:calc(100svh - 65px); padding:clamp(22px,4svh,44px) 0 0; gap:20px }
+  section { width:100% }
+  h1 { font-size:clamp(40px,11.3vw,68px) }
+  p { margin:16px 0 24px; font-size:clamp(16px,3vw,20px) }
+  form { height:52px; padding-left:10px; gap:6px }
+  form > button { width:40px; height:40px }
   .row { gap:2vw; margin-top:12px }
-  .row button { min-width:min(8.6vw,36px); height:min(8.6vw,36px) }
+  .row button { min-width:min(8vw,30px); height:min(8vw,30px) }
   .track { animation-duration:105s }
-  .preview { width:calc(100% + 48px); margin:16px -24px 0; border-radius:0 }
+  .preview img { position:absolute; inset:0; height:100%; object-fit:cover; object-position:left top }
+  .preview { width:100vw; margin:0 -6vw; border-radius:0; flex:1; min-height:99vw; max-height:125vw }
 }
 @media(prefers-reduced-motion:reduce) {
   .track { animation:none }
   .scroll { overflow:auto }
   .group[aria-hidden=true],.pause { display:none }
+}
+
+form:hover { border-color:var(--ink) }
+form > button:hover { background:#354655 }
+input::placeholder { color:#626970 }
+#routes { position:absolute; z-index:2; top:calc(100% + 8px); left:0; right:0; border:1px solid var(--rule); border-radius:12px; padding:5px; background:white; box-shadow:0 10px 30px #1c20251a }
+#routes button { display:flex; gap:10px; align-items:center; text-align:left; width:100%; padding:10px; min-height:48px; border-radius:7px }
+#routes button:hover,#routes [aria-selected=true] { background:#edf3f8 }
+#routes strong { min-width:82px; font-size:14px }
+#routes span { font-size:12px; font-weight:500; line-height:1.35; color:#52575d; overflow-wrap:anywhere }
+.scroll:focus-within { mask-image:none }
+@media(max-width:480px), (min-width:801px) and (max-width:960px) {
+  input::placeholder { font-size:13px }
 }
