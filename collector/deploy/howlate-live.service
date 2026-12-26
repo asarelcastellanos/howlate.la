@@ -1,0 +1,34 @@
+[Unit]
+Description=HowLate live sender: newest vehicle positions for the live map
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=howlate
+WorkingDirectory=/var/lib/howlate
+# HOWLATE_LIVE_URL and HOWLATE_LIVE_TOKEN. Without them the process exits
+# cleanly and is not restarted.
+EnvironmentFile=-/etc/howlate/env
+ExecStart=/opt/howlate/venv/bin/python -u -m howlate_collector.live
+
+Restart=on-failure
+RestartSec=15
+
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# The first process to give up memory or processor time on this machine, and
+# the spool is read-only to it. Losing it costs a moment of the map, where the
+# recorder's losses are permanent.
+OOMScoreAdjust=500
+MemoryMax=128M
+CPUWeight=20
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -84,7 +84,7 @@ systemctl daemon-reload
 # Installed by glob above, but enabled by name: a new unit file dropped into
 # deploy/ arrives on the machine and then sits there doing nothing until it is
 # added to this line.
-systemctl enable howlate-record.service howlate-upload.service
+systemctl enable howlate-record.service howlate-upload.service howlate-live.service
 systemctl enable howlate-timetable.timer
 
 # restart, not "enable --now": that only starts a service that is stopped, so on
@@ -93,6 +93,9 @@ systemctl enable howlate-timetable.timer
 # file cleanly before the new version picks up.
 systemctl restart howlate-record.service howlate-upload.service
 systemctl restart howlate-timetable.timer
+# Exits at once when it has no address to send to, so it is left out of the
+# check below, which would take that for a failure.
+systemctl restart howlate-live.service
 # Brief pause so a fast startup crash is caught by is-active below.
 sleep 2
 

@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from howlate_collector import record, routes, spool, timetable, upload
+from howlate_collector import live, record, routes, spool, timetable, upload
 
 
 def _make_zip(members: dict[str, str]) -> bytes:
@@ -285,6 +285,114 @@ class RoutesAndTimetableTests(unittest.TestCase):
         self.assertEqual(bucket.blobs, {})
 
 
+def _report(vehicle: str, stamp: float, longitude: float, route: str = "720") -> str:
+    return json.dumps(
+        {
+            "route_code": route,
+            "vehicle": {
+                "timestamp": str(int(stamp)),
+                "vehicle": {"id": vehicle},
+                "position": {"longitude": longitude, "latitude": 34.05},
+                "trip": {"tripId": "t1", "directionId": 1},
+            },
+        }
+    )
+
+
+class LiveTests(unittest.TestCase):
+    NOW = 1_798_280_000.0
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.spool = spool.RotatingFile(self.dir, rotate_seconds=60)
+        self.fleet = live.Fleet(self.dir)
+
+    def seen(self, now: float = NOW) -> dict[int, float]:
+        return {row[0]: row[3] for row in self.fleet.snapshot(now)}
+
+    def test_an_empty_spool_gives_no_vehicles(self) -> None:
+        self.assertEqual(self.fleet.snapshot(self.NOW), [])
+
+    def test_row_layout_and_newest_report_wins(self) -> None:
+        self.spool.write("LACMTA", _report("b1", self.NOW - 5, -118.25))
+        self.spool.write("LACMTA", _report("b1", self.NOW - 20, -118.99))
+        rows = self.fleet.snapshot(self.NOW)
+        self.assertEqual(rows, [[1, "720", int(self.NOW - 5), -118.25, 34.05, 1, "t1"]])
+
+    def test_a_vehicle_keeps_its_number_and_leaves_after_a_minute(self) -> None:
+        self.spool.write("LACMTA", _report("b1", self.NOW, -118.1))
+        self.spool.write("LACMTA", _report("b2", self.NOW - 50, -118.2))
+        self.assertEqual(self.seen(), {1: -118.1, 2: -118.2})
+        self.assertEqual(self.seen(self.NOW + 30), {1: -118.1})
+        self.spool.write("LACMTA", _report("b2", self.NOW + 40, -118.3))
+        self.assertEqual(self.seen(self.NOW + 40), {1: -118.1, 2: -118.3})
+
+    def test_unusable_and_far_future_lines_are_passed_over(self) -> None:
+        self.spool.write("LACMTA", '{"vehicle":{"timestamp":"soon"}}')
+        self.spool.write("LACMTA", '{"vehicle":null}')
+        self.spool.write("LACMTA", _report("b1", self.NOW + 600, -118.1))
+        self.spool.write("LACMTA", _report("b2", self.NOW, -118.2))
+        self.assertEqual(self.seen(), {1: -118.2})
+
+    def test_a_half_written_line_is_read_once_it_is_whole(self) -> None:
+        path = self.dir / f"{spool.PREFIX}-20261226T000000Z.jsonl.partial"
+        line = f'{{"payload":{_report("b1", self.NOW, -118.1)}}}\n'
+        path.write_text(line[:40])
+        self.assertEqual(self.seen(), {})
+        path.write_text(line)
+        self.assertEqual(self.seen(), {1: -118.1})
+
+    def test_reports_written_just_before_rotation_are_not_lost(self) -> None:
+        for compressed in (False, True):
+            with self.subTest(compressed=compressed):
+                self.setUp()
+                self.spool.write("LACMTA", _report("b1", self.NOW - 9, -118.1))
+                self.assertEqual(self.seen(), {1: -118.1})
+                self.spool.write("LACMTA", _report("b2", self.NOW - 1, -118.2))
+                finished, _ = self.spool.close()
+                assert finished is not None
+                if compressed:
+                    spool.compress(finished)
+                self.spool.write("LACMTA", _report("b3", self.NOW, -118.3))
+                self.assertEqual(self.seen(), {1: -118.1, 2: -118.2, 3: -118.3})
+
+    def test_reading_leaves_the_spool_as_it_was(self) -> None:
+        self.spool.write("LACMTA", _report("b1", self.NOW, -118.1))
+        before = {path.name: path.read_bytes() for path in self.dir.iterdir()}
+        self.fleet.snapshot(self.NOW)
+        self.assertEqual({path.name: path.read_bytes() for path in self.dir.iterdir()}, before)
+
+    def test_send_is_authorized_and_a_refusal_raises(self) -> None:
+        session = MagicMock()
+        session.put.return_value.status_code = 204
+        rows = [[1, "720", 1, -118.1, 34.05, 1, "t1"]]
+        with (
+            patch.object(live, "LIVE_URL", "https://map.test"),
+            patch.object(live, "LIVE_TOKEN", "secret"),
+        ):
+            live.send(session, rows)
+            sent = session.put.call_args
+            self.assertEqual(sent.args, ("https://map.test",))
+            self.assertEqual(json.loads(gzip.decompress(sent.kwargs["data"])), rows)
+            self.assertEqual(sent.kwargs["headers"]["Authorization"], "Bearer secret")
+            self.assertFalse(sent.kwargs["allow_redirects"])
+            for status in (200, 302, 401, 500):
+                session.put.return_value.status_code = status
+                with self.assertRaises(live.requests.HTTPError):
+                    live.send(session, rows)
+
+    def test_without_an_address_it_exits_quietly(self) -> None:
+        with (
+            patch.object(live, "LIVE_URL", ""),
+            patch.object(live.log, "configure"),
+            patch.object(live, "Fleet") as fleet,
+        ):
+            live.main()
+            fleet.assert_not_called()
+
+
 class RecordErrorHandlingTests(unittest.TestCase):
     def test_spool_oserror_is_not_swallowed_as_network_error(self) -> None:
         class BrokenSpool:
@@ -316,7 +424,7 @@ class RecordErrorHandlingTests(unittest.TestCase):
     def test_all_collector_loggers_sit_under_howlate_collector_namespace(self) -> None:
         # When run via `python -m howlate_collector.record`, __name__ is "__main__",
         # so module loggers must name howlate_collector.* explicitly to reach log.configure().
-        for mod in (record, upload, timetable, spool):
+        for mod in (record, upload, timetable, spool, live):
             self.assertTrue(
                 mod.logger.name.startswith("howlate_collector."),
                 f"{mod} logger {mod.logger.name!r} would miss log.configure()",

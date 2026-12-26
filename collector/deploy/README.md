@@ -28,6 +28,8 @@ Always Free compute allowance.
    HOWLATE_UPLOAD_HEARTBEAT_URL=https://hc-ping.com/<upload-uuid>
    HOWLATE_TIMETABLE_HEARTBEAT_URL=https://hc-ping.com/<timetable-uuid>
    HOWLATE_SWIFTLY_API_KEY=<key>
+   HOWLATE_LIVE_URL=https://<site>/positions.json
+   HOWLATE_LIVE_TOKEN=<the site's INGEST_TOKEN>
    ```
 
 ## Deploying
@@ -102,6 +104,10 @@ minutes:
   fifth, and returns to 1 second only once a message arrives, so a websocket
   that is down is asked about once a minute per feed. The text in brackets is
   the reason given.
+- **`send failed (...)` from `howlate-live`:** The live map did not take the
+  positions. The wait doubles up to 5 minutes and the next send carries current
+  positions. Collection is unaffected. To turn it off, remove `HOWLATE_LIVE_URL`
+  from `/etc/howlate/env` and run `sudo systemctl restart howlate-live`.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
   crossed 80%. Collection continues with ~3 weeks of local buffer while
   `upload.py` circuit-breaks and backs off up to 5 minutes. Check
@@ -125,7 +131,8 @@ Validate before applying:
   `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and
   `ReadWritePaths=/var/lib/howlate`.
 - Memory caps: `MemoryMax=512M` + `OOMScoreAdjust=-500` on `howlate-record`,
-  `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`, and
+  `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`,
+  `MemoryMax=128M` + `OOMScoreAdjust=500` on `howlate-live`, and
   `SystemMaxUse=500M` on `journald`.
 - `/etc/howlate/env` is `root:root` mode `0600`, read by systemd before dropping
   privileges.
