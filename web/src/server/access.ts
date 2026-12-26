@@ -1,14 +1,12 @@
 export type Context = {
   request:Request;
   env:{
-    SITE_PASSWORD?:string;
     INGEST_TOKEN?:string;
     LIVE:{
       get(key:string):Promise<{body:ReadableStream}|null>;
       put(key:string, value:string):Promise<unknown>;
     };
   };
-  next():Promise<Response>;
 };
 
 const digest = async(text:string)=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));

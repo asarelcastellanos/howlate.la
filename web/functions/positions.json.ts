@@ -7,7 +7,7 @@ const limit = 1_000_000;
 export async function onRequestGet({env}:Context) {
   const snapshot = await env.LIVE.get(key);
   return new Response(snapshot ? snapshot.body : '[]',{
-    headers:{'Content-Type':'application/json','Cache-Control':'private, no-store'},
+    headers:{'Content-Type':'application/json','Cache-Control':'no-store'},
   });
 }
 

@@ -55,17 +55,17 @@ To exercise stale-data rejection using a browser fixture, run:
 VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 ```
 
-## Private preview
+## Deployment
 
-The site is deployed to the Cloudflare Pages project `howlate-la`. `functions/_middleware.ts` puts every address behind one password, because Swiftly has not yet confirmed that live positions may be shown publicly. With no password set, it refuses every visitor.
+The site is deployed by hand to the Cloudflare Pages project `howlate-la`. Anyone can open it.
 
-`functions/positions.json.ts` holds the newest snapshot in the private R2 bucket `howlate-live`. The collector replaces it with a `PUT` that carries its own token, and signed-in readers get it back from the same address.
+`functions/positions.json.ts` holds the newest snapshot in the R2 bucket `howlate-live`. Anyone can read it. Only the collector can replace it, with a `PUT` that carries its token.
 
-To deploy, from `web`:
+To deploy a preview, from `web`:
 
 ```sh
 VITE_POSITIONS_URL=/ npm run build
 wrangler pages deploy build --project-name howlate-la --branch preview
 ```
 
-The project needs two secrets in both its preview and production environments, set with `wrangler pages secret put <name> --project-name howlate-la --env <environment>`: `SITE_PASSWORD`, for the user `howlate`, and `INGEST_TOKEN`, which the collector sends.
+Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la --env <environment>`.
