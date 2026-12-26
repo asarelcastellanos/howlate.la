@@ -1,0 +1,8 @@
+name = "howlate-la"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "build"
+
+# Private: no public domain. Positions leave it only through functions/positions.json.ts.
+[[r2_buckets]]
+binding = "LIVE"
+bucket_name = "howlate-live"

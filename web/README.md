@@ -47,10 +47,25 @@ Level labels describe infrastructure. Metro documents the [B and D subways and R
 
 ## Snapshot configuration
 
-The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID. Nothing publishes this file yet.
+The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. The site ignores the trip ID for now.
 
 To exercise stale-data rejection using a browser fixture, run:
 
 ```sh
 VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 ```
+
+## Private preview
+
+The site is deployed to the Cloudflare Pages project `howlate-la`. `functions/_middleware.ts` puts every address behind one password, because Swiftly has not yet confirmed that live positions may be shown publicly. With no password set, the site answers nobody.
+
+`functions/positions.json.ts` holds the newest snapshot in the private R2 bucket `howlate-live`. The collector replaces it with a `PUT` that carries its own token, and signed-in readers get it back from the same address.
+
+To deploy, from `web`:
+
+```sh
+VITE_POSITIONS_URL=/ npm run build
+wrangler pages deploy build --project-name howlate-la --branch preview
+```
+
+The project needs two secrets in both its preview and production environments, set with `wrangler pages secret put <name> --project-name howlate-la --env <environment>`: `SITE_PASSWORD`, for the user `howlate`, and `INGEST_TOKEN`, which the collector sends.
