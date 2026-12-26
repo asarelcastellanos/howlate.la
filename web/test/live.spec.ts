@@ -1,0 +1,263 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
+
+const bus = (age = 0) => [[22,'20',Math.floor(Date.now()/1000)-age,-118.2482,34.04289,1]];
+const live = (page:Page) => page.locator('.live-status i.live');
+const vehicles = (page:Page) => page.locator('.map');
+const mapStatus = (page:Page) => page.locator('dialog .map-status');
+// Holds a request open for longer than any test waits.
+async function stall(route:Route) {
+  await new Promise(done=>setTimeout(done,20000));
+  await route.abort().catch(()=>{});
+}
+
+async function open(page:Page) {
+  await page.goto('/');
+  await page.getByText('Open full map').click();
+  return Date.now();
+}
+
+test('live vehicles appear within 5 seconds after empty and stale snapshots',async({page})=>{
+  let polls = 0;
+  await page.route('**/positions.json*',r=>r.fulfill({json:[[],bus(120)][polls++] ?? bus()}));
+  const opened = await open(page);
+  await expect(page.locator('.live-status')).toHaveText('Loading live vehicles…');
+  await expect(live(page)).toBeVisible();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  expect(Date.now()-opened).toBeLessThan(5000);
+  expect(polls).toBe(3);
+});
+
+test('a stalled first request is abandoned in time to show vehicles within 5 seconds',async({page})=>{
+  let polls = 0;
+  await page.route('**/positions.json*',r=>polls++ ? r.fulfill({json:bus()}) : stall(r));
+  const opened = await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  expect(Date.now()-opened).toBeLessThan(5000);
+});
+
+test('a second stalled request is abandoned after 4 seconds, not 8',async({page})=>{
+  let polls = 0;
+  await page.route('**/positions.json*',r=>polls++>1 ? r.fulfill({json:bus()}) : stall(r));
+  const opened = await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:12000});
+  expect(Date.now()-opened).toBeLessThan(9500);
+});
+
+test('a cached empty snapshot does not hold back live vehicles',async({page,baseURL})=>{
+  // Routing a request in Playwright turns the browser cache off, so the
+  // cacheable snapshot comes from a real server in front of the preview.
+  let polls = 0;
+  const server = createServer(async(request,response)=>{
+    if (request.url?.startsWith('/positions.json')) {
+      response.writeHead(200,{'Content-Type':'application/json','Cache-Control':'max-age=60'});
+      return response.end(JSON.stringify(polls++ ? bus() : []));
+    }
+    const upstream = await fetch(baseURL+request.url!);
+    response.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type') ?? ''});
+    response.end(Buffer.from(await upstream.arrayBuffer()));
+  });
+  await new Promise<void>(done=>server.listen(0,done));
+  try {
+    await page.goto(`http://localhost:${(server.address() as AddressInfo).port}/`);
+    await page.getByText('Open full map').click();
+    await expect(live(page)).toBeVisible();
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  } finally {
+    server.close();
+  }
+});
+
+test('the map filters and responds while the basemap is still loading',async({page})=>{
+  await page.route(/tiles\.openfreemap\.org/,stall);
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  const opened = await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await expect(mapStatus(page)).toHaveCount(0);
+  expect(Date.now()-opened).toBeLessThan(5000);
+
+  // The map opens on [-118.25,34.05] at zoom 14. The bus sits southeast of that center.
+  const canvas = page.locator('canvas.maplibregl-canvas');
+  const box = (await canvas.boundingBox())!;
+  const mercator = (lat:number)=>Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI);
+  const scale = 512*2**14;
+  const position = {x:box.width/2+(-118.2482+118.25)*scale/360, y:box.height/2+(mercator(34.05)-mercator(34.04289))*scale};
+  await expect(async()=>{
+    await canvas.click({position});
+    await expect(page.locator('.map-detail')).toContainText('Bus 20',{timeout:600});
+  }).toPass({timeout:5000});
+  await page.keyboard.press('Escape');
+
+  const filter = page.getByRole('button',{name:'Route filters'});
+  await filter.click();
+  await page.getByLabel('Filter route list').fill('720');
+  await page.getByRole('button',{name:'Only Line 720'}).click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0',{timeout:2000});
+  await page.getByLabel('Filter route list').fill('20');
+  await page.getByRole('button',{name:'Only Line 20',exact:true}).click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:2000});
+  await page.keyboard.press('Escape');
+
+  const zoomOut = page.getByRole('button',{name:'Zoom out'});
+  await expect(async()=>{
+    await zoomOut.click({timeout:500});
+    await expect(zoomOut).toBeDisabled({timeout:500});
+  }).toPass({timeout:10000});
+});
+
+for (const failure of ['fail','stall']) {
+  test(`reopening the map recovers after route shapes ${failure}`,async({page})=>{
+    let requests = 0;
+    await page.route('**/network.json',r=>requests++ ? r.continue() : failure==='fail' ? r.abort() : stall(r));
+    await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+    await open(page);
+    await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
+    await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
+    await page.getByRole('button',{name:'Close map'}).click();
+    await expect(page.locator('dialog.full')).toHaveCount(0);
+    await page.getByText('Open full map').click();
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+    await expect(mapStatus(page)).toHaveCount(0);
+    await expect(live(page)).toBeVisible();
+  });
+}
+
+test('positions are requested without waiting for route shapes',async({page})=>{
+  let shapes = false, early = false;
+  await page.route('**/network.json',async r=>{
+    await new Promise(done=>setTimeout(done,1500));
+    shapes = true;
+    await r.continue();
+  });
+  await page.route('**/positions.json*',r=>{
+    early ||= !shapes;
+    return r.fulfill({json:bus()});
+  });
+  await open(page);
+  await expect(live(page)).toBeVisible();
+  expect(early).toBe(true);
+});
+
+test('positions are requested as the map opens, without waiting for the map code',async({page})=>{
+  let code = false, early = false, polls = 0;
+  await page.route('**/positions.json*',r=>{
+    polls++;
+    early ||= !code;
+    return r.fulfill({json:bus()});
+  });
+  await page.goto('/',{waitUntil:'networkidle'});
+  // Only the map's own scripts are still to come.
+  await page.route('**/_app/immutable/chunks/*.js',async r=>{
+    await new Promise(done=>setTimeout(done,1500));
+    code = true;
+    await r.continue();
+  });
+  await page.getByText('Open full map').click();
+  await expect.poll(()=>polls).toBe(1);
+  expect(code).toBe(false);
+  await expect(live(page)).toBeVisible();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  expect(early).toBe(true);
+  // The snapshot that arrived ahead of the map code is the one on the map. It was not asked for twice.
+  expect(polls).toBe(1);
+});
+
+test('a feed with no vehicles reports unavailable after 15 seconds and slows down',async({page})=>{
+  let polls = 0;
+  await page.route('**/positions.json*',r=>{ polls++; return r.fulfill({json:[]}); });
+  await page.clock.install();
+  // Step the page clock a second at a time so each answer lands before the next tick.
+  const pass = async(seconds:number)=>{
+    for (let i=0;i<seconds;i++) {
+      await page.clock.runFor(1000);
+      await page.waitForTimeout(30);
+    }
+  };
+  await open(page);
+  await expect(page.locator('.live-status')).toHaveText('Loading live vehicles…');
+  await pass(16);
+  await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
+  const quick = polls;
+  expect(quick).toBeGreaterThan(7);
+  await pass(9);
+  expect(polls-quick).toBeLessThanOrEqual(1);
+});
+
+test('Retry on the failure card brings back routes and live vehicles without closing the map',async({page})=>{
+  let requests = 0;
+  await page.route('**/network.json',r=>requests++ ? r.continue() : r.abort());
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await open(page);
+  await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
+  await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
+  await expect(page.locator('.live-status i.down')).toBeVisible();
+  await mapStatus(page).getByRole('button',{name:'Retry'}).click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await expect(mapStatus(page)).toHaveCount(0);
+  await expect(live(page)).toBeVisible();
+  await expect(page.locator('.gps').getByRole('button',{name:'Retry'})).toHaveCount(0);
+  await expect(page.locator('dialog.full')).toBeVisible();
+});
+
+test('Retry beside the live status asks again at once and shows vehicles',async({page})=>{
+  let ready = false, polls = 0;
+  await page.route('**/positions.json*',r=>{ polls++; return r.fulfill({json:ready ? bus() : []}); });
+  await page.clock.install();
+  const pass = async(seconds:number)=>{
+    for (let i=0;i<seconds;i++) {
+      await page.clock.runFor(1000);
+      await page.waitForTimeout(30);
+    }
+  };
+  await open(page);
+  const status = page.locator('.live-status');
+  const retry = page.locator('.gps').getByRole('button',{name:'Retry'});
+  await expect(status).toHaveText('Loading live vehicles…');
+  await expect(status.locator('i.loading')).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await pass(16);
+  await expect(status).toHaveText('Live vehicle data unavailable');
+  await expect(status.locator('i.down')).toBeVisible();
+  // Left alone, the next request is up to 10 seconds away.
+  ready = true;
+  const before = polls;
+  await retry.click();
+  await expect(status).toHaveText('Loading live vehicles…');
+  await expect.poll(()=>polls).toBe(before+1);
+  await pass(1);
+  await expect(live(page)).toBeVisible();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await expect(retry).toHaveCount(0);
+});
+
+test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  const scripts:string[] = [];
+  page.on('request',request=>{ if (request.resourceType()==='script') scripts.push(request.url()); });
+  await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  const canvas = page.locator('canvas.maplibregl-canvas');
+  const box = (await canvas.boundingBox())!;
+  const mercator = (lat:number)=>Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI);
+  const scale = 512*2**14;
+  const position = {x:box.width/2+(-118.2482+118.25)*scale/360, y:box.height/2+(mercator(34.05)-mercator(34.04289))*scale};
+  await expect(async()=>{
+    await canvas.click({position});
+    await expect(page.locator('.follow-pill')).toHaveText('Following',{timeout:600});
+  }).toPass({timeout:5000});
+  await page.waitForTimeout(600);
+  const before = scripts.length;
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(page.locator('.follow-pill')).toHaveText('3D follow');
+  // The flat marker gives way once the model is on the map.
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+  expect(scripts.length).toBe(before+1);
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+  expect(scripts.length).toBe(before+1);
+});
