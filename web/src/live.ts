@@ -5,7 +5,8 @@ import routes from './routes.json';
 
 
 const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
-const lines = new Map(routes.map(r => [codes[r.line] ?? r.line.split('/')[0], r]));
+// A combined line such as 235/236 reports under one of its numbers, and not always the first.
+const lines = new Map(routes.flatMap(r => (codes[r.line] ?? r.line).split('/').map(code => [code, r] as const)));
 type Fix = { direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
 export type Vehicle = Fix & { id:string; motion:Motion };
 

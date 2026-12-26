@@ -50,6 +50,8 @@ test('only the collector token can send positions, and only a list is kept',asyn
   expect((await site({SITE_PASSWORD:'right'})('/positions.json',send('undefined','[[1]]'))).status).toBe(401);
   expect((await open('/positions.json',send('token','{"a":1}'))).status).toBe(400);
   expect((await open('/positions.json',send('token','not json'))).status).toBe(400);
+  const large = new Uint8Array(gzipSync(JSON.stringify(['x'.repeat(1_000_000)])));
+  expect((await open('/positions.json',send('token',large,{'Content-Encoding':'gzip'}))).status).toBe(413);
   expect((await open('/',send('token','[[1]]'))).status).toBe(401);
   expect(await (await open('/positions.json',login('right'))).json()).toEqual([]);
 });

@@ -23,6 +23,8 @@ export async function onRequestPut({request,env}:Context) {
   } catch {
     return new Response('Expected a JSON list of positions',{status:400});
   }
+  // The length above is the compressed one, and may be missing.
+  if (text.length>limit) return new Response('Too large',{status:413});
   await env.LIVE.put(key,text);
   return new Response(null,{status:204});
 }

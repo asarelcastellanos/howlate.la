@@ -41,7 +41,7 @@ The browser polls every 10 seconds, drops fixes after 60 seconds, pauses polling
 
 The downtown preview shows rail stations and vehicles. Bus stops are exclusive to the full map. On the full map, stations appear at zoom 12 and bus stops at 14. Stations ship with the map code. Bus stops download the first time the map reaches zoom 14. On Data Saver or 2G they wait for a tap on "Load bus stops" at any zoom, including a 3D follow. A failed download offers Retry. Tap a vehicle or stop for details. On the full map, tap a vehicle again to inspect a stop beneath it. Escape dismisses details before closing the map.
 
-The route generator groups platforms by parent station. It uses Metro’s stop times to list services and shows a destination only when the line and direction have one distinct scheduled destination. Chevrons follow the tangent of the matched directional shape. The compass label follows the displayed position. A missing direction leaves the marker without a chevron.
+The route generator groups platforms by parent station. It uses Metro’s stop times to list services and shows a destination only when the line and direction have one distinct scheduled destination. Bus and train icons point along the matched route shape. The compass label follows the displayed position. When the feed gives no direction, the icon still follows the matched shape and its details say "Direction unavailable".
 
 Level labels describe infrastructure. Metro documents the [B and D subways and Regional Connector](https://www.metro.net/about/project-delivery/tunneling/) and [D Line extension](https://www.metro.net/projects/westside/). On A and E, the downtown bounds in `src/details.ts` approximate the underground segment from 7th Street to Little Tokyo. The [City of Los Angeles](https://planning.lacity.gov/staffrpt/mnd/Pub_061418/ENV-2017-5.pdf#page=217) identifies the Pico platform and adjacent Flower Street tracks as at grade. The map limits this label to 120 meters around Pico. Other unverified rail segments remain unlabeled by elevation. Road service identifies the mode of travel. The feed supplies no live altitude.
 
@@ -57,7 +57,7 @@ VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 
 ## Private preview
 
-The site is deployed to the Cloudflare Pages project `howlate-la`. `functions/_middleware.ts` puts every address behind one password, because Swiftly has not yet confirmed that live positions may be shown publicly. With no password set, the site answers nobody.
+The site is deployed to the Cloudflare Pages project `howlate-la`. `functions/_middleware.ts` puts every address behind one password, because Swiftly has not yet confirmed that live positions may be shown publicly. With no password set, it refuses every visitor.
 
 `functions/positions.json.ts` holds the newest snapshot in the private R2 bucket `howlate-live`. The collector replaces it with a `PUT` that carries its own token, and signed-in readers get it back from the same address.
 

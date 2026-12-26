@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { unpackNetwork } from '../src/network';
 
 test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
 
@@ -284,4 +285,33 @@ test('leaving 3D while the camera is still tilting stays flat',async({page})=>{
     await expect(toggle).toHaveAttribute('aria-pressed','false');
     await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
   }
+});
+
+test('a combined line shows buses that report under its second number',async({page,request})=>{
+  const network = unpackNetwork(await (await request.get('/network.json')).json());
+  const [x,y] = network.features.find(f=>f.properties.line==='235/236')!.geometry.coordinates[0][0];
+  await page.route('**/positions.json*',r=>r.fulfill({json:[[7,'236',Math.floor(Date.now()/1000),x,y]]}));
+  await page.goto('/#map='+encodeURIComponent('235/236'));
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
+});
+
+test('a map that cannot start stops asking for positions',async({page})=>{
+  await page.addInitScript(()=>{ HTMLCanvasElement.prototype.getContext = () => null; });
+  let polls = 0;
+  await page.route('**/positions.json*',r=>{ polls++; return r.fulfill({json:[]}); });
+  await open(page);
+  await expect(mapStatus(page)).toContainText('The map could not start',{timeout:15000});
+  await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
+  const stopped = polls;
+  await page.waitForTimeout(3000);
+  expect(polls).toBe(stopped);
+});
+
+test('a damaged address opens the whole map',async({page})=>{
+  const errors:Error[] = [];
+  page.on('pageerror',error=>errors.push(error));
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await page.goto('/#map=%');
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
+  expect(errors).toEqual([]);
 });

@@ -185,6 +185,14 @@
     });
   }
 
+  function hashLines(raw: string) {
+    try {
+      return raw.split(',').map(decodeURIComponent);
+    } catch {
+      return []; // A damaged address opens the whole map.
+    }
+  }
+
   function readMapHash(): { open: boolean; lines: Set<string> } {
     if (typeof location === 'undefined') return { open: false, lines: new Set(allRouteIds) };
     if (location.hash === '#map') return { open: true, lines: new Set(allRouteIds) };
@@ -192,10 +200,10 @@
       const raw = location.hash.slice(5);
       if (raw === 'none') return { open: true, lines: new Set() };
       if (raw.startsWith('!')) {
-        const off = new Set(raw.slice(1).split(',').map(decodeURIComponent));
+        const off = new Set(hashLines(raw.slice(1)));
         return { open: true, lines: new Set(allRouteIds.filter(id => !off.has(id))) };
       }
-      const picked = raw.split(',').map(decodeURIComponent).filter(id => validLines.has(id));
+      const picked = hashLines(raw).filter(id => validLines.has(id));
       return { open: true, lines: picked.length ? new Set(picked) : new Set(allRouteIds) };
     }
     return { open: false, lines: new Set(allRouteIds) };
@@ -1036,6 +1044,9 @@
           mesh = false;
           meshLoad = undefined;
           if (signal.aborted) return;
+          // There is no map to put vehicles on until Retry.
+          stopLive();
+          gps = hasLive ? 'Live vehicle data unavailable' : 'Scheduled routes';
           failed = true;
           status = loaded ? 'The map could not start. This browser may have WebGL turned off.'
             : 'Routes could not load. Check your connection.';
@@ -1175,7 +1186,8 @@
           {/if}
         </div>
         <span>{detail.description}</span>
-        <small>{detail.level}{signalNote ? ' · ' + signalNote : ''}</small>
+        <!-- The wait counts up every second, which a screen reader would read out each time. -->
+        <small aria-live={waitingForFix ? 'off' : undefined}>{detail.level}{signalNote ? ' · ' + signalNote : ''}</small>
       </div>
     {/if}
     <div class="gps">
