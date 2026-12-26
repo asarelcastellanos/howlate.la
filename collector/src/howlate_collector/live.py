@@ -96,7 +96,7 @@ class Fleet:
                     trip.get("directionId"),
                     trip.get("tripId"),
                 ]
-            except KeyError, TypeError, ValueError:
+            except AttributeError, KeyError, TypeError, ValueError:
                 continue
         return read
 
@@ -169,22 +169,23 @@ def main() -> None:
     fleet = Fleet(DATA_DIR)
     session = requests.Session()
     failures = 0
+    wait = SEND_SECONDS
     logger.info("sending positions every %ds", SEND_SECONDS)
 
     while not stopping:
         started = time.monotonic()
         # Read even while sends are failing, so the first one through is current.
         rows = fleet.snapshot(time.time())
-        wait = float(SEND_SECONDS)
         try:
             send(session, rows)
             if failures:
                 logger.info("sending again after %d failures, %d vehicles", failures, len(rows))
             failures = 0
+            wait = SEND_SECONDS
         except requests.RequestException as error:
             failures += 1
-            wait = min(SEND_SECONDS * 2**failures, MAX_BACKOFF_SECONDS)
-            logger.warning("send failed (%s), retrying in %.0fs", type(error).__name__, wait)
+            wait = min(wait * 2, MAX_BACKOFF_SECONDS)
+            logger.warning("send failed (%s), retrying in %ds", type(error).__name__, wait)
 
         while not stopping and time.monotonic() - started < wait:
             time.sleep(0.5)

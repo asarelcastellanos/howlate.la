@@ -334,6 +334,9 @@ class LiveTests(unittest.TestCase):
         self.spool.write("LACMTA", '{"vehicle":null}')
         self.spool.write("LACMTA", _report("b1", self.NOW + 600, -118.1))
         self.spool.write("LACMTA", _report("b2", self.NOW, -118.2))
+        odd = json.loads(_report("b3", self.NOW, -118.3))
+        odd["vehicle"]["trip"] = "t1"
+        self.spool.write("LACMTA", json.dumps(odd))
         self.assertEqual(self.seen(), {1: -118.2})
 
     def test_a_half_written_line_is_read_once_it_is_whole(self) -> None:

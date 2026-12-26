@@ -129,7 +129,8 @@ Validate before applying:
 - No static GCP keys; authenticates via the attached VM service account.
 - Runs as system user `howlate` (no login shell) with `NoNewPrivileges=true`,
   `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and
-  `ReadWritePaths=/var/lib/howlate`.
+  `ReadWritePaths=/var/lib/howlate`. `howlate-live` leaves out that last one, so
+  the spool is read-only to it.
 - Memory caps: `MemoryMax=512M` + `OOMScoreAdjust=-500` on `howlate-record`,
   `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`,
   `MemoryMax=128M` + `OOMScoreAdjust=500` on `howlate-live`, and
