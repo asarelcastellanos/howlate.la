@@ -233,12 +233,8 @@ test('Retry beside the live status asks again at once and shows vehicles',async(
   await expect(retry).toHaveCount(0);
 });
 
-test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
-  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
-  const scripts:string[] = [];
-  page.on('request',request=>{ if (request.resourceType()==='script') scripts.push(request.url()); });
-  await open(page);
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+// Taps the one bus in the feed until the map follows it.
+async function followBus(page:Page) {
   const canvas = page.locator('canvas.maplibregl-canvas');
   const box = (await canvas.boundingBox())!;
   const mercator = (lat:number)=>Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI);
@@ -248,6 +244,15 @@ test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not be
     await canvas.click({position});
     await expect(page.locator('.follow-pill')).toHaveText('Following',{timeout:600});
   }).toPass({timeout:5000});
+}
+
+test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  const scripts:string[] = [];
+  page.on('request',request=>{ if (request.resourceType()==='script') scripts.push(request.url()); });
+  await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await followBus(page);
   await page.waitForTimeout(600);
   const before = scripts.length;
   await page.getByLabel('Toggle 3D view').click();
@@ -260,4 +265,23 @@ test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not be
   await page.getByLabel('Toggle 3D view').click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
   expect(scripts.length).toBe(before+1);
+});
+
+test('leaving 3D while the camera is still tilting stays flat',async({page})=>{
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await followBus(page);
+  const toggle = page.getByLabel('Toggle 3D view');
+  await toggle.click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+  await page.waitForTimeout(1500);
+  await toggle.click();
+  await page.waitForTimeout(1500);
+  for (const wait of [150,400]) {
+    await toggle.evaluate((button:HTMLElement,wait)=>{ button.click(); setTimeout(()=>button.click(),wait); },wait);
+    await page.waitForTimeout(1500);
+    await expect(toggle).toHaveAttribute('aria-pressed','false');
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  }
 });

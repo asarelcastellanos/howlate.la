@@ -912,7 +912,9 @@
           }
         });
         view.on('moveend',selectVehicles);
-        view.on('pitchend', () => {
+        view.on('pitchend', event => {
+          // Only a rider's own tilt switches the view. Stopping one of ours midway ends here too.
+          if (!event.originalEvent) return;
           const tilted = view.getPitch() > 8;
           if (tilted !== view3d) {
             view3d = tilted;
