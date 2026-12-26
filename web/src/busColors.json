@@ -1,0 +1,6 @@
+{
+  "local": "#E87722",
+  "rapid": "#BF0D3E",
+  "rapidLines": ["720", "754", "761"],
+  "busways": { "G": "#FC4C02", "J": "#ADB8BF" }
+}
