@@ -35,12 +35,16 @@ test('positions are read only from the pages of the site itself',async()=>{
   // A pasted address, another site, and a sibling address under the same domain.
   for (const relation of ['none','cross-site','same-site']) expect(await from({'Sec-Fetch-Site':relation})).toBe(403);
   expect(await from({})).toBe(403);
+  // A refusal must not be kept and shown to the site's own pages later.
+  expect((await open({})).headers.get('Cache-Control')).toBe('no-store');
   // What the browser states wins over the page a request names.
   expect(await from({'Sec-Fetch-Site':'cross-site',Referer:'https://preview.test/'})).toBe(403);
+  expect(await from({'Sec-Fetch-Site':'',Referer:'https://preview.test/'})).toBe(403);
   // Browsers too old to state it still name the page.
   expect(await from({Referer:'https://preview.test/#map'})).toBe(200);
   expect(await from({Referer:'https://elsewhere.test/'})).toBe(403);
   expect(await from({Referer:'https://preview.test.elsewhere.test/'})).toBe(403);
+  expect(await from({Referer:'http://preview.test/'})).toBe(403);
   expect(await from({Referer:'not an address'})).toBe(403);
 });
 

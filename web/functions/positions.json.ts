@@ -9,9 +9,9 @@ const limit = 1_000_000;
 // out other sites and casual copying, not someone set on copying.
 function fromThisSite(request:Request) {
   const relation = request.headers.get('Sec-Fetch-Site');
-  if (relation) return relation==='same-origin';
+  if (relation!==null) return relation==='same-origin';
   const page = request.headers.get('Referer');
-  return page!==null && URL.canParse(page) && new URL(page).host===new URL(request.url).host;
+  return page!==null && URL.canParse(page) && new URL(page).origin===new URL(request.url).origin;
 }
 
 export async function onRequestGet({request,env}:Context) {
