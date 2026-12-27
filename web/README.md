@@ -11,6 +11,8 @@ Run `npm run check`, then `npm run build && npm test`. The tests launch installe
 
 ## Map data
 
+The full map draws OpenFreeMap's tiles with `static/map-style.json`, a copy of OpenFreeMap's Positron style. The style's license asks for its notice to be kept, so it is in `static/credits.txt`, which the footer links to. Every build also writes the licenses of the bundled libraries to `licenses.txt`.
+
 The hero and preview share a vector drawing of Downtown LA. `node scripts/build-dtla-map.mjs` generates it from OpenFreeMap street data (© OpenStreetMap contributors) and LA Metro GTFS rail shapes. It writes the street geometry to `src/dtla-basemap.svg` and the frame, tracks, bus corridors and stations to `src/downtownMap.ts`. Commit both together: the bus corridors follow the streets of the same run. The build gives the street file a hashed name. `City.svelte` draws its shapes by reference, so the streets download once, stay cached, and are in neither the page's HTML nor its scripts. Its trains and buses are animated, not live. They pause while scrolled out of view or covered by the full map, and so does the route carousel. Opening the map loads MapLibre and a December 2026 snapshot of LA Metro scheduled route shapes. The homepage downloads neither: the map code, MapLibre's stylesheet and worker, and the 3D vehicle model each load on first use. The map includes both directions and service variants, so a selected line may branch.
 
 To refresh, download the [rail](https://gitlab.com/LACMTA/gtfs_rail/-/raw/master/gtfs_rail.zip) and [bus](https://gitlab.com/LACMTA/gtfs_bus/-/raw/master/gtfs_bus.zip) schedules. With Python 3 and Shapely 2 installed, run:
