@@ -4,7 +4,19 @@ const key = 'positions.json';
 // About ten times the busiest weekday fleet.
 const limit = 1_000_000;
 
-export async function onRequestGet({env}:Context) {
+// Current browsers state in Sec-Fetch-Site where a request came from, and a page cannot set it.
+// Older ones only name the page. A program that is not a browser can send either, so this keeps
+// out other sites and casual copying, not someone set on copying.
+function fromThisSite(request:Request) {
+  const relation = request.headers.get('Sec-Fetch-Site');
+  if (relation!==null) return relation==='same-origin';
+  const page = request.headers.get('Referer');
+  return page!==null && URL.canParse(page) && new URL(page).origin===new URL(request.url).origin;
+}
+
+export async function onRequestGet({request,env}:Context) {
+  if (!fromThisSite(request))
+    return new Response('Positions are served to this site only.',{status:403,headers:{'Cache-Control':'no-store'}});
   const snapshot = await env.LIVE.get(key);
   return new Response(snapshot ? snapshot.body : '[]',{
     headers:{'Content-Type':'application/json','Cache-Control':'no-store'},
