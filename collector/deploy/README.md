@@ -30,6 +30,7 @@ Always Free compute allowance.
    HOWLATE_SWIFTLY_API_KEY=<key>
    HOWLATE_LIVE_URL=https://<site>/positions.json
    HOWLATE_LIVE_TOKEN=<the site's INGEST_TOKEN>
+   HOWLATE_LIVE_HEARTBEAT_URL=https://hc-ping.com/<live-uuid>
    ```
 
 ## Deploying
@@ -108,6 +109,11 @@ minutes:
   positions. The wait doubles up to 5 minutes and the next send carries current
   positions. Collection is unaffected. To turn it off, remove `HOWLATE_LIVE_URL`
   from `/etc/howlate/env` and run `sudo systemctl restart howlate-live`.
+- **Live heartbeat went silent:** No vehicles reached the live map. The sender
+  pings every 5 minutes, and only after a send that carried at least one
+  vehicle, so silence means `howlate-live` is down, its sends are failing, or
+  the spool holds nothing from the last minute. It never reports `/fail`.
+  Check `journalctl -u howlate-live` and the recorder heartbeat.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
   crossed 80%. Collection continues with ~3 weeks of local buffer while
   `upload.py` circuit-breaks and backs off up to 5 minutes. Check

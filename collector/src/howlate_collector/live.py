@@ -13,7 +13,8 @@ request budget. It opens spool files for reading only, and never renames or
 removes one.
 
 Unset, HOWLATE_LIVE_URL or HOWLATE_LIVE_TOKEN turns this off and the collector
-runs as it did before.
+runs as it did before. HOWLATE_LIVE_HEARTBEAT_URL is optional: with it, an alarm
+goes off when vehicles stop reaching the map.
 """
 
 import gzip
@@ -51,6 +52,13 @@ MAX_BACKOFF_SECONDS = 300
 LIVE_URL = os.environ.get("HOWLATE_LIVE_URL", "")
 # Effectively a password: whoever holds it can put vehicles on the map.
 LIVE_TOKEN = os.environ.get("HOWLATE_LIVE_TOKEN", "")
+
+# Optional dead-man's-switch URL for the sender. Unset, monitoring is a no-op.
+HEARTBEAT_URL = os.environ.get("HOWLATE_LIVE_HEARTBEAT_URL", "")
+
+# A ping says vehicles reached the map, and silence is the alarm. There is no
+# /fail, so one refused send does not raise it. As often as the recorder pings.
+HEARTBEAT_SECONDS = 300
 
 
 class Fleet:
@@ -151,6 +159,18 @@ def send(session: requests.Session, rows: list[list[Any]]) -> None:
         raise requests.HTTPError(f"{response.status_code} from the live map")
 
 
+def heartbeat(body: str) -> None:
+    """Ping the sender's dead-man's-switch if configured. Failures are logged only."""
+    if not HEARTBEAT_URL:
+        return
+    try:
+        # A slow ping holds up the next send, so it gets the same short limits.
+        response = requests.post(HEARTBEAT_URL, data=body.encode("utf-8"), timeout=SEND_TIMEOUT)
+        response.raise_for_status()
+    except requests.RequestException as error:
+        logger.warning("live heartbeat failed (%s), continuing anyway", type(error).__name__)
+
+
 def main() -> None:
     log.configure("live")
     if not LIVE_URL or not LIVE_TOKEN:
@@ -170,6 +190,7 @@ def main() -> None:
     session = requests.Session()
     failures = 0
     wait = SEND_SECONDS
+    pinged = float("-inf")
     logger.info("sending positions every %ds", SEND_SECONDS)
 
     while not stopping:
@@ -182,6 +203,10 @@ def main() -> None:
                 logger.info("sending again after %d failures, %d vehicles", failures, len(rows))
             failures = 0
             wait = SEND_SECONDS
+            # An empty list arrives just as well, and leaves the map with nothing on it.
+            if rows and started - pinged >= HEARTBEAT_SECONDS:
+                heartbeat(f"vehicles={len(rows)}")
+                pinged = started
         except requests.RequestException as error:
             failures += 1
             wait = min(wait * 2, MAX_BACKOFF_SECONDS)

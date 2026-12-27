@@ -9,6 +9,7 @@ User=howlate
 WorkingDirectory=/var/lib/howlate
 # HOWLATE_LIVE_URL and HOWLATE_LIVE_TOKEN. Without them the process exits
 # cleanly and is not restarted.
+# Optional HOWLATE_LIVE_HEARTBEAT_URL for an alert when vehicles stop reaching the map.
 EnvironmentFile=-/etc/howlate/env
 ExecStart=/opt/howlate/venv/bin/python -u -m howlate_collector.live
 

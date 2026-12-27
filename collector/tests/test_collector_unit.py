@@ -18,6 +18,7 @@ import unittest
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -394,6 +395,57 @@ class LiveTests(unittest.TestCase):
         ):
             live.main()
             fleet.assert_not_called()
+
+    def pings(self, sends: int, rows: list[list[object]], status: int = 204) -> MagicMock:
+        """Run the sender for this many sends on a clock that sleeping moves forward."""
+        clock = [0.0]
+        handlers: dict[int, Any] = {}
+        sent = 0
+
+        def send(*_: object) -> None:
+            nonlocal sent
+            sent += 1
+            if sent == sends:
+                handlers[live.signal.SIGTERM]()
+            if status != 204:
+                raise live.requests.HTTPError(str(status))
+
+        with (
+            patch.object(live, "LIVE_URL", "https://map.test"),
+            patch.object(live, "LIVE_TOKEN", "secret"),
+            patch.object(live, "HEARTBEAT_URL", "https://hc.test/live"),
+            patch.object(live.log, "configure"),
+            patch.object(live.signal, "signal", side_effect=handlers.__setitem__),
+            patch.object(live, "Fleet") as fleet,
+            patch.object(live, "send", side_effect=send),
+            patch.object(live, "time") as time,
+            patch.object(live.requests, "post") as post,
+        ):
+            fleet.return_value.snapshot.return_value = rows
+            time.monotonic.side_effect = lambda: clock[0]
+            time.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+            post.return_value.raise_for_status.side_effect = self.ping_error
+            live.main()
+        return post
+
+    ping_error: Exception | None = None
+    ROWS: list[list[object]] = [[1, "720", 1, -118.1, 34.05, 1, "t1"]]
+
+    def test_heartbeat_once_every_five_minutes_while_vehicles_reach_the_map(self) -> None:
+        # Sends are 10 seconds apart, so the 31st is the first one 300 seconds after the first.
+        self.assertEqual(self.pings(30, self.ROWS).call_count, 1)
+        post = self.pings(31, self.ROWS)
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args.args, ("https://hc.test/live",))
+        self.assertEqual(post.call_args.kwargs["data"], b"vehicles=1")
+
+    def test_no_heartbeat_when_no_vehicles_reach_the_map(self) -> None:
+        self.pings(31, []).assert_not_called()
+        self.pings(5, self.ROWS, status=500).assert_not_called()
+
+    def test_a_heartbeat_that_fails_does_not_stop_the_sender(self) -> None:
+        self.ping_error = live.requests.HTTPError("503")
+        self.assertEqual(self.pings(3, self.ROWS).call_count, 1)
 
 
 class RecordErrorHandlingTests(unittest.TestCase):
