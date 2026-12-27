@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <style>
+    :root { color: #1c2025 }
+    @media (prefers-color-scheme: dark) { :root { color: #fafaf9 } }
+  </style>
+  <mask id="pivot" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120">
+    <rect width="120" height="120" fill="#fff"/>
+    <circle cx="60" cy="52.5" r="5.7"/>
+  </mask>
+  <g fill="none" stroke="currentColor">
+    <path stroke-width="7.05" d="M18 18 30 6h60l12 12v78l-6 6H24l-6-6zM18 72.6h84"/>
+    <path stroke-width="6" stroke-linecap="round" mask="url(#pivot)" d="M46.2 42 60 52.5 77.4 36"/>
+    <circle cx="60" cy="52.5" r="5.7" stroke-width="4.35"/>
+  </g>
+  <path fill="currentColor" fill-rule="evenodd" d="M18 24.6V18L30 6h60l12 12v6.6zM40.2 9v9h39.6V9zM0 30h18v5.25H6.6V54H0zM120 30h-18v5.25h11.4V54H120zM25.5 102H42v16.2H25.5zM78 102h16.5v16.2H78zM28.95 81.45h11.1v11.1h-11.1zM79.95 81.45h11.1v11.1h-11.1z"/>
+</svg>

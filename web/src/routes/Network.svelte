@@ -1,0 +1,1216 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
+  import type { Map, GeoJSONSource } from 'maplibre-gl';
+  import routes from '../routes.json';
+
+  import type { Stop } from '../details';
+  import type { StopHint } from '../mapStops';
+  import type { VehiclePose } from '../vehicleModel';
+  import City from './City.svelte';
+  import type { Vehicle } from '../live';
+  import { firstPositions, hasLive } from '../positions';
+  import { ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
+
+  // The map code and MapLibre download when the map first opens, never with the homepage.
+  type Runtime = typeof import('../mapRuntime');
+  let rt: Runtime;
+  let runtime: Promise<Runtime> | undefined;
+  let engine: Promise<typeof import('../mapEngine')> | undefined;
+  // A failed download is forgotten, so a retry asks for the file again.
+  const loadRuntime = () => runtime ??= import('../mapRuntime').then(
+    loaded => rt = loaded,
+    error => { runtime = undefined; throw error; },
+  );
+  const loadEngine = () => engine ??= import('../mapEngine').catch(error => { engine = undefined; throw error; });
+
+  let { mobile = false, full = $bindable(false) }: { mobile?: boolean; full?: boolean } = $props();
+  const downtown = {center:[-118.25,34.05] as [number,number],zoom:14,bearing:0,pitch:0};
+  let stopHint = $state<StopHint>({text:''});
+  let basemapNote = $state('');
+  let detail = $state<ReturnType<Runtime['stopInfo']>>();
+  let inspected = $state('');
+  let following = $state('');
+  let locating = $state(false);
+  let locationWait = $state('');
+  let locationError = $state('');
+  let hasLocation = $state(false);
+  let view3d = $state(false);
+  let atNetworkLimit = $state(false);
+  let waitingForFix = $state(false);
+  let signalNote = $state('');
+  let followedRail = false;
+  let chasing = $state(false);
+  type Angle = 'Side' | 'Behind';
+  let angle = $state<Angle>('Side');
+  let switchAngle = (_angle:Angle) => {};
+  let endChase = () => {};
+  let bearing = $state(0);
+  let locateUser = () => {};
+  let toggle3d = () => {};
+  let resetNorth = () => {};
+  let zoomBy = (_delta: number) => {};
+  let updateFollowHalo = () => {};
+  let requestLocation = (_automatic: boolean) => {};
+  let locationRequest = 0;
+  let openingMap = false;
+
+  function dismiss() {
+    endChase();
+    inspected = '';
+    following = '';
+    signalNote = '';
+    detail = undefined;
+    updateFollowHalo();
+  }
+  function inspectStop(stop:Stop) {
+    endChase();
+    inspected = '';
+    following = '';
+    signalNote = '';
+    detail = rt.stopInfo(stop);
+    updateFollowHalo();
+  }
+  let discrete = $state(false);
+  const clock = () => discrete ? Infinity : Date.now();
+  const allRouteIds = routes.map(r => r.line);
+  const railRouteIds = routes.filter(r => r.rail).map(r => r.line);
+  const busRouteIds = routes.filter(r => !r.rail).map(r => r.line);
+  const validLines = new Set(allRouteIds);
+  const routeLookup = new globalThis.Map(routes.map(r => [r.line, r]));
+
+  let activeLines = $state<Set<string>>(new Set(allRouteIds));
+  let filtersOpen = $state(false);
+  let filterQuery = $state('');
+  let closing = $state(false);
+  let shell: HTMLDialogElement;
+  let slot: HTMLDivElement;
+  export function showPreview(reduced:boolean) {
+    slot.scrollIntoView({behavior:reduced ? 'instant' : 'smooth', block:'center'});
+    slot.querySelector<HTMLButtonElement>('.expand')?.focus({preventScroll:true});
+  }
+  let ready = $state(false);
+  let requested = $state(false);
+  let gps = $state('');
+  let liveDown = $derived(gps === 'Live vehicle data unavailable');
+  let failed = $state(false);
+  let refresh = () => {};
+  let launch = () => {};
+  let startLive = () => {};
+  let stopLive = () => {};
+  let applyFilter = (_fit?: boolean) => {};
+  let previous: HTMLElement | null;
+  const duration = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420;
+
+  let allEnabled = $derived(activeLines.size === allRouteIds.length);
+  let railEnabledCount = $derived(railRouteIds.filter(id => activeLines.has(id)).length);
+  let busEnabledCount = $derived(busRouteIds.filter(id => activeLines.has(id)).length);
+  let filteredRoutes = $derived.by(() => {
+    const q = filterQuery.trim().toLowerCase();
+    if (!q) return routes;
+    return routes.filter(r =>
+      r.line.toLowerCase().includes(q) ||
+      r.description.toLowerCase().includes(q) ||
+      (r.rail ? `${r.line} line`.toLowerCase().includes(q) : `bus ${r.line}`.toLowerCase().includes(q))
+    );
+  });
+  let filterSummary = $derived.by(() => {
+    if (allEnabled) return 'All routes';
+    if (activeLines.size === 0) return 'No routes';
+    if (activeLines.size === 1) {
+      const only = [...activeLines][0];
+      const r = routeLookup.get(only);
+      return r?.rail ? `${only} Line` : `Line ${only}`;
+    }
+    if (railEnabledCount === railRouteIds.length && busEnabledCount === 0) return 'Rail only';
+    if (busEnabledCount === busRouteIds.length && railEnabledCount === 0) return 'Bus only';
+    return `${activeLines.size} of ${allRouteIds.length} routes`;
+  });
+
+  function setLines(next: Set<string>, fit = false) {
+    activeLines = next;
+    syncMapHash();
+    applyFilter(fit);
+  }
+
+  function toggleLine(line: string) {
+    const next = new Set(activeLines);
+    if (next.has(line)) next.delete(line);
+    else next.add(line);
+    setLines(next);
+  }
+
+  function soloLine(line: string) {
+    setLines(new Set([line]), true);
+  }
+
+  function toggleGroup(group: string[]) {
+    const allOn = group.every(id => activeLines.has(id));
+    const next = new Set(activeLines);
+    for (const id of group) {
+      if (allOn) next.delete(id);
+      else next.add(id);
+    }
+    setLines(next);
+  }
+
+  function resetFilters() {
+    filterQuery = '';
+    setLines(new Set(allRouteIds));
+  }
+
+  function clearFilters() {
+    setLines(new Set());
+  }
+
+  function mapHash() {
+    if (!full || closing) return '';
+    if (allEnabled) return '#map';
+    if (activeLines.size === 0) return '#map=none';
+    if (activeLines.size <= 12) return '#map=' + [...activeLines].map(encodeURIComponent).join(',');
+    const off = allRouteIds.filter(id => !activeLines.has(id));
+    return off.length <= 12 ? '#map=!' + off.map(encodeURIComponent).join(',') : '#map';
+  }
+
+  // SvelteKit owns the history entry, so the address changes through its router.
+  // Updates run in order, and each one reads the map as it is when its turn comes.
+  let hashWork = Promise.resolve();
+  function syncMapHash() {
+    hashWork = hashWork.then(async () => {
+      const hash = mapHash();
+      const current = location.hash === '#map' || location.hash.startsWith('#map=') ? location.hash : '';
+      if (hash !== current) await goto(location.pathname + location.search + hash, {shallow:true, replace:true});
+    }).catch(() => {
+      // A newer navigation replaced this one. The next change writes the address again.
+    });
+  }
+
+  function hashLines(raw: string) {
+    try {
+      return raw.split(',').map(decodeURIComponent);
+    } catch {
+      return []; // A damaged address opens the whole map.
+    }
+  }
+
+  function readMapHash(): { open: boolean; lines: Set<string> } {
+    if (typeof location === 'undefined') return { open: false, lines: new Set(allRouteIds) };
+    if (location.hash === '#map') return { open: true, lines: new Set(allRouteIds) };
+    if (location.hash.startsWith('#map=')) {
+      const raw = location.hash.slice(5);
+      if (raw === 'none') return { open: true, lines: new Set() };
+      if (raw.startsWith('!')) {
+        const off = new Set(hashLines(raw.slice(1)));
+        return { open: true, lines: new Set(allRouteIds.filter(id => !off.has(id))) };
+      }
+      const picked = hashLines(raw).filter(id => validLines.has(id));
+      return { open: true, lines: picked.length ? new Set(picked) : new Set(allRouteIds) };
+    }
+    return { open: false, lines: new Set(allRouteIds) };
+  }
+
+  export async function expand(line = '', animate = true, preset?: Set<string>) {
+    previous = animate ? (document.activeElement as HTMLElement) : null;
+    const rect = animate ? slot.getBoundingClientRect() : null;
+    activeLines = preset ? new Set(preset) : line ? new Set([line]) : new Set(allRouteIds);
+    filtersOpen = false;
+    filterQuery = '';
+    dismiss();
+    full = true;
+    // A map restored from the address already matches it. The router is not ready that early.
+    if (!preset) syncMapHash();
+    shell.close();
+    shell.showModal();
+    launch();
+    startLive();
+    openingMap = true;
+    await tick();
+    const ms = animate ? duration() : 0;
+    if (ms > 0 && rect && rect.width > 0 && rect.height > 0) {
+      shell.animate(
+        [
+          {
+            transformOrigin: 'top left',
+            transform: `translate(${rect.x}px,${rect.y}px) scale(${rect.width/innerWidth},${rect.height/innerHeight})`,
+            borderRadius: '16px',
+            opacity: 0.9,
+          },
+          {
+            transformOrigin: 'top left',
+            transform: 'none',
+            borderRadius: '0px',
+            opacity: 1,
+          },
+        ],
+        { duration: ms, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+    }
+    applyFilter(true);
+    shell.querySelector<HTMLButtonElement>('.map-filter-toggle')?.focus();
+  }
+
+  async function close() {
+    if (!full || closing) return;
+    closing = true;
+    openingMap = false;
+    locationRequest++;
+    locating = false;
+    locationError = '';
+    filtersOpen = false;
+    filterQuery = '';
+    dismiss();
+    syncMapHash();
+    const ms = duration();
+    const rect = slot.getBoundingClientRect();
+    if (ms > 0 && rect.width > 0 && rect.height > 0 && typeof shell.animate === 'function') {
+      try {
+        await shell.animate(
+          [
+            { transformOrigin: 'top left', transform: 'none', borderRadius: '0px', opacity: 1 },
+            {
+              transformOrigin: 'top left',
+              transform: `translate(${rect.x}px,${rect.y}px) scale(${rect.width/innerWidth},${rect.height/innerHeight})`,
+              borderRadius: '16px',
+              opacity: 0.75,
+            },
+          ],
+          { duration: Math.round(ms * 0.62), easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+        ).finished;
+      } catch {
+        // Ignore cancelled transition.
+      }
+    }
+    full = false;
+    activeLines = new Set(allRouteIds);
+    stopLive();
+    shell.close();
+    shell.open = true;
+    closing = false;
+    syncMapHash();
+    await tick();
+    applyFilter(false);
+    previous?.focus({preventScroll:true});
+  }
+
+  let canvas: HTMLDivElement;
+  const loadingMap = 'Loading map and routes…';
+  let status = $state(loadingMap);
+  let retryMap = () => {};
+
+  onMount(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let map: Map | undefined;
+
+    let fleet:Vehicle[] = [];
+    type Paths = globalThis.Map<string,number[][][]>;
+    let routePaths:Promise<Paths>;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    discrete = reduced.matches;
+    let visibleFleet:Vehicle[] = [];
+    let unsubscribeLive = () => {};
+    let userCoords: [number, number] | null = null;
+
+    let recentering = false;
+    let followTimer = 0;
+    let model:VehiclePose|undefined;
+    let originFor: (point:[number,number])=>VehiclePose['origin'];
+    let returnZoom = 15;
+    let cameraFrame = false;
+    function followZoom(rail:boolean) {
+      return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
+    }
+
+    function chasePose(vehicle:Vehicle, now:number) {
+      const [x,y] = rt.position(vehicle.motion,now);
+      const course = rt.heading(vehicle.motion,now);
+      model = {origin:originFor([x,y]),heading:course,line:vehicle.line,
+        rail:vehicle.rail ? vehicle.color : undefined,
+        reduced:reduced.matches,
+        distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
+        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now).map(c=>({origin:originFor(c.point),heading:c.heading})) : undefined,
+        alpha:rt.opacity(Date.now()-vehicle.time)};
+      const bearing = course - (angle==='Side' ? 90 : 0);
+      const rad = bearing*Math.PI/180;
+      const ahead = vehicle.rail ? (angle==="Side"?3:0) : angle==='Side' ? 2 : 5;
+      const center:[number,number] = [x+ahead*Math.sin(rad)/92300,y+ahead*Math.cos(rad)/110930];
+      return {center,bearing};
+    }
+
+    switchAngle = next => {
+      const vehicle = fleet.find(v=>v.id===following);
+      if (!map || !vehicle || !chasing || angle===next) return;
+      angle=next;
+      map.easeTo({...chasePose(vehicle,clock()),zoom:followZoom(vehicle.rail),duration:duration()});
+      kickAnimation();
+    };
+
+    // The 3D vehicle is its own download, asked for the first time a follow goes 3D.
+    // Until it arrives the flat marker stays on the map.
+    let mesh = false;
+    let meshLoad:Promise<void>|undefined;
+    function loadMesh() {
+      const view = map;
+      meshLoad ??= import('../vehicleModel').then(({vehicleLayer})=>{
+        if (signal.aborted || !view || view!==map) return;
+        view.addLayer(vehicleLayer(()=>model));
+        mesh = true;
+        if (chasing && selected) {
+          view.setFilter('vehicles',['!=',['get','id'],selected.id]);
+          drawVehicles(true);
+          view.triggerRepaint();
+          kickAnimation();
+        }
+      }).catch(()=>{ meshLoad = undefined; });
+    }
+
+    function beginChase(vehicle:Vehicle) {
+      if (!map || !ready) return;
+      if (!chasing) {
+        returnZoom = Math.min(18,map.getZoom());
+        angle = 'Side';
+      }
+      selected = vehicle;
+      chasing = true;
+      clearTimeout(followTimer);
+      recentering = false;
+      map.stop();
+      if (mesh) map.setFilter('vehicles',['!=',['get','id'],vehicle.id]);
+      else loadMesh();
+      map.setPaintProperty('routes','line-opacity',['case',['==',['get','line'],vehicle.line],0.8,0.08]);
+      map.setLayoutProperty('vehicles-halo','visibility','none');
+      syncBuildingsVisibility(false);
+      const target = chasePose(vehicle,clock());
+      map.easeTo({...target,pitch:59,zoom:followZoom(vehicle.rail),duration:duration()*1.65});
+      kickAnimation();
+    }
+
+    endChase = () => {
+      if (!map || !chasing) return;
+      selected=undefined;
+      chasing=false;
+      model=undefined;
+      map.stop();
+      map.setFilter('vehicles',null);
+      map.setPaintProperty('routes','line-opacity',activeLines.size===1 ? 1 : ['case',['get','rail'],1,0.55]);
+      map.setLayoutProperty('vehicles-halo','visibility','visible');
+      syncBuildingsVisibility(view3d);
+      if (full && !closing) map.easeTo({zoom:returnZoom,pitch:view3d?56:0,bearing:0,duration:duration()});
+    };
+    const connection = (navigator as Navigator & {connection?:{saveData:boolean;effectiveType:string}}).connection;
+    const lowPower = Boolean(connection?.saveData || connection?.effectiveType?.includes('2g'));
+    let rafId = 0;
+    let lastFrame = 0;
+    let lastMarkers = 0;
+    // The markers last sent to the map, with x, y, heading and opacity for each.
+    let sent:Vehicle[] = [];
+    let sentValues = new Float64Array(0);
+    let selected:Vehicle|undefined;
+    let lastDetailCheck = 0;
+    let liveTimer = 0;
+    let liveSession = 0;
+
+    function frameInterval() {
+      if (lowPower) return 50;
+      // The followed vehicle and its camera move every frame.
+      if (chasing) return 0;
+      // A marker never needs to move less than half a pixel. At 30 m/s that allows
+      // 66 ms between redraws at zoom 14 and every frame from zoom 16.
+      const metersPerPixel = 78271.5*Math.cos(map!.getCenter().lat*Math.PI/180)/2**map!.getZoom();
+      const halfPixel = Math.min(100,metersPerPixel*500/30);
+      const crowd = visibleFleet.length > 250 ? 80 : visibleFleet.length > 80 ? 33 : 0;
+      return Math.max(halfPixel < 17 ? 0 : halfPixel,crowd,view3d ? 32 : 0);
+    }
+
+    function kickAnimation() {
+      if (!rafId && full && ready && !document.hidden && !signal.aborted) {
+        rafId = requestAnimationFrame(tickFrame);
+      }
+    }
+
+    const animateBus = () => chasing && mesh && selected && model && model.alpha>0 && !model.rail && !model.reduced;
+
+    function tickFrame(ts: number) {
+      rafId = 0;
+      if (signal.aborted || document.hidden || !full || !ready) return;
+      const now = Date.now();
+      if (inspected && !discrete && ts - lastDetailCheck >= 500) {
+        lastDetailCheck = ts;
+        updateDetails();
+      }
+      const active = animateBus() || visibleFleet.some(v=>now-v.time>=45000 || (!reduced.matches && rt.playing(v.motion,now)));
+      if (active || following) {
+        const gap = frameInterval();
+        if (!gap || ts - lastFrame >= gap) {
+          lastFrame = ts;
+          drawVehicles();
+        }
+        if (active) rafId = requestAnimationFrame(tickFrame);
+      }
+    }
+
+    function updateUserDot() {
+      if (!ready || !map || !userCoords) return;
+      map.getSource<GeoJSONSource>('user-location')?.setData({
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: userCoords }, properties: {} }],
+      });
+    }
+
+    function flyToUser() {
+      if (!map || !ready || !userCoords || !full) return;
+      map.flyTo({ center: userCoords, zoom: 14.5, duration: duration() * 1.6 });
+    }
+
+    // How long an unanswered permission prompt keeps the search going.
+    const promptPatience = 15000;
+    let promptTimer = 0;
+    requestLocation = (automatic: boolean) => {
+      const request = ++locationRequest;
+      clearTimeout(promptTimer);
+      locationError = '';
+      if (!navigator.geolocation) {
+        locationError = 'Your location is unavailable in this browser.';
+        return;
+      }
+      locating = true;
+      locationWait = 'Finding your location…';
+      let settled = false;
+      const current = () => request === locationRequest && !signal.aborted && full;
+      const permission = () => navigator.permissions?.query({name:'geolocation'}).catch(()=>undefined);
+      // The browser's 8 second limit starts once permission is given. A prompt left open, or closed
+      // in a browser that reports nothing, would otherwise leave this search running for good.
+      promptTimer = window.setTimeout(()=>{
+        if (!current() || settled) return;
+        locating = false;
+        locationError = 'Still waiting for location access. Answer your browser’s prompt, or tap My location to ask again.';
+      },promptPatience);
+      permission()?.then(status=>{
+        if (!status || !current() || settled) return;
+        // Permission is already decided, so the browser's own limit applies.
+        if (status.state !== 'prompt') return clearTimeout(promptTimer);
+        // An unanswered permission prompt is the browser's wait, not a search.
+        locationWait = 'Allow location access to find you…';
+        status.addEventListener('change',()=>{
+          if (!current() || settled) return;
+          clearTimeout(promptTimer);
+          // The answer can come after the wait was given up. Allowing access resumes the search.
+          if (status.state !== 'granted') return;
+          locating = true;
+          locationError = '';
+          locationWait = 'Finding your location…';
+        },{once:true});
+      });
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          if (!current()) return;
+          settled = true;
+          clearTimeout(promptTimer);
+          locating = false;
+          locationError = '';
+          userCoords = [pos.coords.longitude, pos.coords.latitude];
+          hasLocation = true;
+          updateUserDot();
+          if (!following && (!automatic || allEnabled)) flyToUser();
+        },
+        async error => {
+          if (!current()) return;
+          settled = true;
+          clearTimeout(promptTimer);
+          locating = false;
+          if (error.code !== 1) {
+            locationError = error.code === 3 ? 'Finding your location took too long. Tap My location to try again.'
+              : 'Your location is unavailable right now.';
+            return;
+          }
+          // A prompt that was closed without an answer is not a block. The browser asks again next time.
+          const status = await permission();
+          if (!current()) return;
+          locationError = status?.state === 'prompt' ? 'Location access was not allowed. Tap My location to ask again.'
+            : 'Location access is blocked. Allow it in your browser settings.';
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+      );
+    };
+
+    locateUser = () => {
+      dismiss();
+      if (userCoords && ready) flyToUser();
+      requestLocation(false);
+    };
+
+    zoomBy = (delta: number) => {
+      if (!map || !ready) return;
+      if (delta > 0) map.zoomIn({ duration: duration() * 0.5 });
+      else map.zoomOut({ duration: duration() * 0.5 });
+    };
+
+    function syncBuildingsVisibility(show: boolean) {
+      if (!map || !ready || !map.getLayer('buildings-3d')) return;
+      map.setLayoutProperty('buildings-3d', 'visibility', show && !chasing ? 'visible' : 'none');
+    }
+
+    toggle3d = () => {
+      const next = !view3d;
+      view3d = next;
+      if (!map || !ready) return;
+      syncBuildingsVisibility(next);
+      const vehicle = fleet.find(v=>v.id===following);
+      if (next && vehicle) return beginChase(vehicle);
+      if (!next && chasing) return endChase();
+      const ms = duration();
+      if (next) {
+        map.easeTo({
+          pitch: 56,
+          bearing: Math.abs(map.getBearing()) < 2 ? -18 : map.getBearing(),
+          zoom: Math.max(map.getZoom(), 15),
+          duration: Math.round(ms * 1.25),
+        });
+      } else {
+        map.easeTo({
+          pitch: 0,
+          bearing: 0,
+          duration: ms,
+        });
+      }
+    };
+
+    resetNorth = () => {
+      if (!map || !ready) return;
+      if (chasing) return dismiss();
+      map.easeTo({ bearing: 0, duration: duration() });
+    };
+
+    updateFollowHalo = () => {
+      if (!map || !ready) return;
+      map.setFilter('vehicles-halo', ['==', ['get', 'id'], following]);
+    };
+
+    function recenterOn(target: [number, number], zoom?: number) {
+      if (!map || !ready) return;
+      clearTimeout(followTimer);
+      const ms = duration();
+      if (ms === 0) {
+        map.jumpTo(zoom === undefined ? { center: target } : { center: target, zoom });
+        recentering = false;
+        return;
+      }
+      recentering = true;
+      map.easeTo({
+        center: target,
+        ...(zoom === undefined ? {} : { zoom }),
+        duration: ms,
+      });
+      followTimer = window.setTimeout(() => { recentering = false; }, ms + 60);
+    }
+
+    function followVehicle(v: Vehicle) {
+      inspected = v.id;
+      following = v.id;
+      followedRail = v.rail;
+      signalNote = '';
+      waitingForFix = Date.now()-v.time>=rt.playbackDelay;
+      detail = rt.vehicleInfo(v, clock());
+      updateFollowHalo();
+      if (map && ready) {
+        if (view3d) return beginChase(v);
+        const [x, y] = rt.position(v.motion, clock());
+        recenterOn([x, y], Math.max(map.getZoom(), 14));
+      }
+      kickAnimation();
+    }
+
+    function selectVehicles() {
+      if (!map || !full || cameraFrame) return;
+      const bounds = map.getBounds();
+      const now = clock();
+      visibleFleet = fleet.filter(v=>{
+        if (!activeLines.has(v.line)) return false;
+        if (v.id === following) return true;
+        const [x,y] = rt.position(v.motion,now);
+        return bounds.contains([x,y]) || bounds.contains([v.point[0],v.point[1]]);
+      });
+      drawVehicles(true);
+      kickAnimation();
+    }
+
+    function drawVehicles(refreshMarkers=false) {
+      if (!ready || !full || document.hidden || !map) return;
+      const now = Date.now();
+      const sampleAt = reduced.matches ? Infinity : now;
+      // The selected mesh is drawn directly by WebGL. Rebuilding its GeoJSON
+      // every frame forces MapLibre to re-tile and place symbols unnecessarily.
+      if (refreshMarkers || !chasing || now-lastMarkers >= (lowPower ? 125 : 66)) {
+        const markers=chasing && mesh ? visibleFleet.filter(v=>v.id!==following) : visibleFleet;
+        lastMarkers=now;
+        const values=new Float64Array(markers.length*4);
+        markers.forEach((v,i)=>{
+          const [x,y]=rt.position(v.motion,sampleAt);
+          const age=now-v.time;
+          // Gently dim vehicles whose latest Metro GPS report is over 30s old so paused markers look delayed, not frozen.
+          const staleDim=age>=rt.playbackDelay && age<45000 ? 0.72 : 1;
+          values.set([x,y,rt.heading(v.motion,sampleAt),rt.opacity(age)*staleDim],i*4);
+        });
+        // Rebuilding the source makes MapLibre tile and place every marker again.
+        // Skip it when no marker moved, turned, faded, joined or left.
+        const changed=markers.length!==sent.length || markers.some((v,i)=>v!==sent[i]) || values.some((value,i)=>value!==sentValues[i]);
+        if (changed) {
+          sent=markers;
+          sentValues=values;
+          canvas.dataset.vehicles=String(markers.length);
+          map.getSource<GeoJSONSource>('vehicles')?.setData({
+            type:'FeatureCollection', features:markers.map((v,i)=>({
+              type:'Feature',geometry:{type:'Point',coordinates:[values[i*4],values[i*4+1]]},
+              properties:{
+                color:v.color,
+                alpha:values[i*4+3],
+                id:v.id,
+                rail:v.rail,
+                icon:rt.vehicleIconName(v.line,v.rail),
+                heading:values[i*4+2],
+              }}))
+          });
+        }
+      }
+      if (chasing) {
+        if (!selected) return;
+        const previous=model;
+        const target=chasePose(selected,sampleAt);
+        if (animateBus() || model?.reduced!==previous?.reduced || model?.alpha!==previous?.alpha || model?.distance!==previous?.distance) map.triggerRepaint();
+        if (!map.isMoving()) {
+          const offset=map.getCenter().distanceTo(originFor(target.center).toLngLat());
+          const turn=((target.bearing-map.getBearing()+540)%360)-180;
+          if (offset>0.015 || Math.abs(turn)>0.05) {
+            cameraFrame=true;
+            try {
+              map.jumpTo({center:target.center,bearing:map.getBearing()+turn},{chase:true});
+            } finally {
+              cameraFrame=false;
+            }
+          }
+        }
+        return;
+      }
+      if (following && !recentering && !map.isMoving()) {
+        const target = fleet.find(v => v.id === following);
+        if (target) {
+          const [x, y] = rt.position(target.motion, sampleAt);
+          const pt = map.project([x, y]);
+          const width = canvas.clientWidth;
+          const height = canvas.clientHeight;
+          const marginX = Math.max(width * 0.22, 56);
+          const marginTop = Math.max(height * 0.22, 84);
+          const marginBottom = Math.max(height * 0.28, 170);
+          if (pt.x < marginX || pt.x > width - marginX || pt.y < marginTop || pt.y > height - marginBottom) {
+            recenterOn([x, y]);
+          }
+        }
+      }
+    }
+
+    function updateDetails() {
+      if (!inspected) return;
+      const vehicle = fleet.find(v=>v.id===inspected);
+      if (!vehicle) {
+        if (following && detail) {
+          endChase();
+          following = '';
+          inspected = '';
+          waitingForFix = false;
+          signalNote = followedRail
+            ? 'Signal lost · Train may be underground or out of GPS range'
+            : 'Signal lost · No GPS update from Metro for over a minute';
+          updateFollowHalo();
+          return;
+        }
+        return dismiss();
+      }
+      const ageSec = Math.max(0, Math.round((Date.now() - vehicle.time) / 1000));
+      waitingForFix = Date.now()-vehicle.time>=rt.playbackDelay;
+      signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · Waiting for Metro` : '';
+      const next = rt.vehicleInfo(vehicle,clock());
+      if (next.description!==detail?.description || next.level!==detail.level) detail = next;
+    }
+    // Wakes the frame loop when a vehicle is due to move. It runs only while the map is open.
+    function wake() {
+      if (document.hidden || !full) return;
+      const now = Date.now();
+      if (inspected) updateDetails();
+      if (following || visibleFleet.some(v=>now-v.time>=45000 || (!reduced.matches && rt.playing(v.motion,now)))) {
+        kickAnimation();
+      }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) kickAnimation();
+    }, { signal });
+    refresh = () => {
+      if (full && ready) selectVehicles();
+    };
+    function clearMarkers() {
+      sent = [];
+      sentValues = new Float64Array(0);
+      delete canvas.dataset.vehicles;
+      map?.getSource<GeoJSONSource>('vehicles')?.setData({type:'FeatureCollection',features:[]});
+    }
+    startLive = () => {
+      stopLive();
+      gps = hasLive ? 'Loading live vehicles…' : 'Scheduled routes';
+      const session = liveSession;
+      liveTimer = window.setInterval(wake,1000);
+      // Positions are asked for at once, so they download beside the map code instead of after it.
+      const early = new AbortController();
+      const opening = hasLive && !document.hidden ? firstPositions(early.signal) : undefined;
+      // A failed request is reported by whoever awaits it. Nobody does if the map code fails to load.
+      opening?.catch(()=>{});
+      unsubscribeLive = () => early.abort();
+      loadRuntime().then(({subscribe})=>{
+        if (session !== liveSession || signal.aborted) return;
+        const end = subscribe(()=>full,(values,label)=>{
+          fleet = values;
+          if (chasing) selected=fleet.find(v=>v.id===following);
+          updateDetails();
+          gps = label;
+          refresh();
+        },routePaths,opening);
+        unsubscribeLive = () => { early.abort(); end(); };
+      },()=>{
+        if (session === liveSession && hasLive) gps = 'Live vehicle data unavailable';
+      });
+    };
+    stopLive = () => {
+      liveSession++;
+      clearInterval(liveTimer);
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      unsubscribeLive();
+      unsubscribeLive = () => {};
+      fleet = [];
+      visibleFleet = [];
+      gps = '';
+      clearMarkers();
+    };
+    shell.open = true;
+    async function fetchJson(path:string) {
+      // Long enough for a slow phone connection. A request that hangs past it fails, so Retry can ask again.
+      const response = await fetch(path,{signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+      if (!response.ok) throw new Error(path+' unavailable');
+      return response.json();
+    }
+    // A script download cannot be cancelled. Past this limit the map reports the failure instead of waiting.
+    function within<T>(work:Promise<T>, ms:number) {
+      return new Promise<T>((resolve,reject)=>{
+        const timer = setTimeout(()=>reject(new Error('Timed out')),ms);
+        work.then(resolve,reject).finally(()=>clearTimeout(timer));
+      });
+    }
+    async function start(routesLoaded:(paths:Paths)=>void) {
+      const [lib, runtime, packed, style] = await Promise.all([
+        within(loadEngine(),20000),
+        within(loadRuntime(),20000),
+        fetchJson('/network.json'),
+        fetchJson('/map-style.json'),
+      ]);
+      if (signal.aborted) return;
+      const data = runtime.unpackNetwork(packed);
+      const service = new lib.LngLatBounds();
+      const network:Paths = new globalThis.Map();
+      for (const feature of data.features) {
+        for (const path of feature.geometry.coordinates) for (const point of path) service.extend(point);
+        network.set(feature.properties.line,feature.geometry.coordinates);
+      }
+      routesLoaded(network);
+
+      style.sources = {
+        ...style.sources,
+        metro: {type:'geojson',data},
+        'user-location': {type:'geojson',data:{type:'FeatureCollection',features:[]}},
+        vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
+      };
+
+      const routesLayer = {
+        id:'routes',type:'line',source:'metro',
+        layout:{'line-join':'round','line-cap':'round','line-sort-key':['case',['get','rail'],1,0]},
+        paint:{'line-color':['get','color'],'line-width':['case',['get','rail'],4,1.5],
+          'line-opacity':['case',['get','rail'],1,0.55]},
+      };
+      const buildings3dLayer = {
+        id:'buildings-3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',
+        minzoom:14,
+        filter:['!=',['get','hide_3d'],true],
+        layout:{visibility:'none'},
+        paint:{
+          'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],0,'#e7e9ec',40,'#d8dee6',120,'#c6cfd9'],
+          'fill-extrusion-height':['interpolate',['linear'],['zoom'],14,0,14.6,['coalesce',['get','render_height'],12]],
+          'fill-extrusion-base':['interpolate',['linear'],['zoom'],14,0,14.6,['coalesce',['get','render_min_height'],0]],
+          'fill-extrusion-opacity':0.84,
+        },
+      };
+      const labelIndex = style.layers.findIndex((l: {type?:string}) => l.type === 'symbol');
+      const insertAt = labelIndex >= 0 ? labelIndex : style.layers.length;
+      style.layers.splice(insertAt, 0, routesLayer, buildings3dLayer);
+      style.layers.push(
+        {id:'user-halo',source:'user-location',type:'circle',paint:{
+          'circle-color':'#1a73e8','circle-opacity':0.18,'circle-radius':18}},
+        {id:'user-dot',source:'user-location',type:'circle',paint:{
+          'circle-color':'#1a73e8','circle-stroke-color':'#ffffff','circle-stroke-width':2.5,'circle-radius':6.5}},
+        {id:'vehicles-halo',source:'vehicles',type:'circle',filter:['==',['get','id'],''],paint:{
+          'circle-color':['get','color'],'circle-opacity':0.24,
+          'circle-stroke-color':['get','color'],'circle-stroke-width':2,
+          'circle-radius':['interpolate',['linear'],['zoom'],9,12,14,26,17,32]}},
+        {id:'vehicles',source:'vehicles',type:'symbol',layout:{
+          'icon-image':['get','icon'],
+          'icon-allow-overlap':true,
+          'icon-ignore-placement':true,
+          'icon-rotation-alignment':'map',
+          'icon-pitch-alignment':'map',
+          'icon-rotate':['coalesce',['get','heading'],0],
+          'icon-size':['interpolate',['linear'],['zoom'],9,0.38,12,0.65,14,0.92,16,1.18]},
+          paint:{'icon-opacity':['get','alpha']}},
+      );
+
+      const view = map = new lib.Map({
+        container: canvas, ...downtown, attributionControl:false, renderWorldCopies:false, maxZoom: 21, maxPitch: 65,
+        pixelRatio: Math.min(devicePixelRatio, lowPower ? 1.5 : 2),
+        canvasContextAttributes: { antialias: true },
+        scrollZoom:false, dragPan:false, dragRotate:false, touchZoomRotate:false, touchPitch:false, doubleClickZoom:false, keyboard:false,
+        style,
+      });
+      view.addControl(new lib.AttributionControl({compact:false}),'bottom-left');
+      originFor = point=>lib.MercatorCoordinate.fromLngLat(point);
+      function limitZoom() {
+        if (!full || !canvas.clientWidth || !canvas.clientHeight) return;
+        const fit=view.cameraForBounds(service,{padding:48,bearing:0});
+        if (fit?.zoom===undefined) return;
+        const nw=lib.MercatorCoordinate.fromLngLat(service.getNorthWest());
+        const se=lib.MercatorCoordinate.fromLngLat(service.getSouthEast());
+        const midX=(nw.x+se.x)/2, midY=(nw.y+se.y)/2;
+        const world=512*2**fit.zoom;
+        const dx=canvas.clientWidth/(2*world), dy=canvas.clientHeight/(2*world);
+        view.setMaxBounds([new lib.MercatorCoordinate(midX-dx,midY+dy).toLngLat(),
+          new lib.MercatorCoordinate(midX+dx,midY-dy).toLngLat()]);
+        view.setMinZoom(fit.zoom);
+        atNetworkLimit=view.getZoom()<=fit.zoom+0.01;
+      }
+      limitZoom();
+      view.on('resize',limitZoom);
+      view.on('zoom',()=>{ atNetworkLimit=view.getZoom()<=view.getMinZoom()+0.01; });
+      // Streets, labels and icons come from the basemap host. Routes, vehicles and
+      // stops do not, so a basemap failure is a note and the map keeps working.
+      view.on('error', event => {
+        const remote = 'sourceId' in event ? event.sourceId === 'openmaptiles' : 'url' in event.error;
+        if (remote) basemapNote = 'Street map is unavailable. Routes and vehicles still work.';
+        else console.error(event.error);
+      });
+      view.on('sourcedata', event => {
+        if (basemapNote && event.sourceId === 'openmaptiles' && event.tile) basemapNote = '';
+      });
+      // 'load' waits for every basemap tile in view. Routes, vehicles and controls need only the style.
+      view.once('style.load', () => {
+        if (signal.aborted) return;
+        runtime.registerVehicleIcons(view);
+        status = '';
+        ready = true;
+        const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,hint=>stopHint=hint);
+        updateUserDot();
+        updateFollowHalo();
+        view.on('movestart', event => {
+          if (event.originalEvent) {
+            locationRequest++;
+            locating = false;
+          }
+        });
+        view.on('moveend',selectVehicles);
+        view.on('pitchend', event => {
+          // Only a rider's own tilt switches the view. Stopping one of ours midway ends here too.
+          if (!event.originalEvent) return;
+          const tilted = view.getPitch() > 8;
+          if (tilted !== view3d) {
+            view3d = tilted;
+            syncBuildingsVisibility(tilted);
+            const vehicle=fleet.find(v=>v.id===following);
+            if (tilted && vehicle) beginChase(vehicle);
+            if (!tilted) endChase();
+          }
+        });
+        view.on('rotate', () => {
+          bearing = view.getBearing();
+        });
+        view.on('mouseenter', 'vehicles', () => { view.getCanvas().style.cursor = 'pointer'; });
+        view.on('mouseleave', 'vehicles', () => { view.getCanvas().style.cursor = ''; });
+        view.on('mouseenter', 'stops', () => { view.getCanvas().style.cursor = 'pointer'; });
+        view.on('mouseleave', 'stops', () => { view.getCanvas().style.cursor = ''; });
+
+        applyFilter = (fit = false) => {
+          if (inspected) {
+            const v = fleet.find(item => item.id === inspected);
+            if (v && !activeLines.has(v.line)) dismiss();
+          }
+          refresh();
+          view.resize();
+          for (const handler of [view.scrollZoom,view.dragPan,view.dragRotate,view.touchZoomRotate,view.touchPitch,view.doubleClickZoom,view.keyboard]) {
+            if (full) handler.enable(); else handler.disable();
+          }
+          const single = activeLines.size === 1;
+          view.setFilter('routes', allEnabled ? null : ['in', ['get', 'line'], ['literal', [...activeLines]]]);
+          view.setPaintProperty('routes','line-width', single ? 5 : ['case',['get','rail'],4,1.5]);
+          if (!chasing) view.setPaintProperty('routes','line-opacity', single ? 1 : ['case',['get','rail'],1,0.55]);
+          if (!full) {
+            view3d = false;
+            bearing = 0;
+            syncBuildingsVisibility(false);
+            view.stop().jumpTo(downtown);
+            return;
+          }
+          if (openingMap) {
+            openingMap = false;
+            if (allEnabled) {
+              view.stop().jumpTo(downtown);
+              // Let downtown render before a cached permission can move the camera.
+              const request = locationRequest;
+              window.setTimeout(() => {
+                if (request === locationRequest && full && allEnabled && !closing && !signal.aborted) {
+                  requestLocation(true);
+                }
+              },duration());
+            }
+          }
+          if (fit && !allEnabled && activeLines.size > 0) {
+            const bounds = new lib.LngLatBounds();
+            for (const feature of data.features) {
+              if (!activeLines.has(feature.properties.line)) continue;
+              for (const path of feature.geometry.coordinates) for (const point of path) bounds.extend(point);
+            }
+            if (!bounds.isEmpty()) view.fitBounds(bounds,{padding:48,duration:duration(),linear:true});
+          }
+          stopView.update();
+        };
+        applyFilter(true);
+        if (view3d) {
+          syncBuildingsVisibility(true);
+          view.easeTo({ pitch: 56, bearing: -18, zoom: Math.max(view.getZoom(), 15), duration: duration() });
+        }
+        view.on('click',event => {
+          if (!full) return;
+          if (filtersOpen) {
+            filtersOpen = false;
+            return;
+          }
+          const {x,y}=event.point;
+          if (model) {
+            const point=view.project(model.origin.toLngLat());
+            const unit=model.origin.meterInMercatorCoordinateUnits()*512*2**view.getZoom();
+            const halfWidth=angle==='Side'?(model.rail?18.4:6.4):1.7;
+            const halfHeight=angle==='Side'?3:(model.rail?12:5.8);
+            if (Math.abs(point.x-x)<unit*halfWidth && Math.abs(point.y-y-1.5*unit)<halfHeight*unit) return;
+          }
+          const hits=view.queryRenderedFeatures([[x-14,y-14],[x+14,y+14]],{layers:['vehicles','stops','routes']});
+          function closest(layer:string) {
+            let distance=Infinity;
+            return hits.filter(f=>f.layer.id===layer).reduce<typeof hits[number]|undefined>((best,f)=>{
+              const point=f.geometry;
+              if (point.type!=='Point') return best;
+              const screen=view.project([point.coordinates[0],point.coordinates[1]]);
+              const gap=Math.hypot(screen.x-x,screen.y-y);
+              if (gap>=distance) return best;
+              distance=gap;
+              return f;
+            },undefined);
+          }
+          const marker=closest('vehicles');
+          const vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          const stop=closest('stops');
+          if (vehicle && (!stop || inspected!==vehicle.id)) return followVehicle(vehicle);
+          if (stop) return inspectStop(stopView.at(stop.properties.index));
+          if (following || detail) return dismiss();
+          const line=hits.find(f=>f.layer.id==='routes')?.properties.line;
+          if (line) soloLine(line);
+        });
+      });
+    }
+    launch = () => {
+      if (requested) return;
+      requested = true;
+      failed = false;
+      status = loadingMap;
+      basemapNote = '';
+      let loaded = false;
+      routePaths = new Promise<Paths>((resolve,reject)=>{
+        start(paths=>{ loaded = true; resolve(paths); }).catch(()=>{
+          reject();
+          // Retry starts over with a new map.
+          requested = false;
+          map?.remove();
+          map = undefined;
+          mesh = false;
+          meshLoad = undefined;
+          if (signal.aborted) return;
+          // There is no map to put vehicles on until Retry.
+          stopLive();
+          gps = hasLive ? 'Live vehicle data unavailable' : 'Scheduled routes';
+          failed = true;
+          status = loaded ? 'The map could not start. This browser may have WebGL turned off.'
+            : 'Routes could not load. Check your connection.';
+        });
+      });
+      routePaths.catch(()=>{});
+    };
+    retryMap = () => {
+      launch();
+      startLive();
+    };
+    reduced.addEventListener('change',()=>{
+      discrete = reduced.matches;
+      updateDetails();
+      refresh();
+    },{signal});
+    const initial = readMapHash();
+    if (initial.open) void expand('', false, initial.lines);
+    return () => { clearTimeout(followTimer); stopLive(); controller.abort(); map?.remove(); };
+  });
+</script>
+
+<svelte:window onkeydown={e=>{
+  if (e.key==='Escape') {
+    if (filtersOpen) { e.preventDefault(); filtersOpen = false; }
+    else if (detail) { e.preventDefault(); dismiss(); }
+  }
+}}/>
+<div class="preview" bind:this={slot}>
+  <dialog open bind:this={shell} class={{full}} aria-label="Metro route explorer" oncancel={e => {e.preventDefault(); close();}}>
+    {#if full && !closing}
+      <div class="map-top">
+        <div class="map-bar">
+          <button class="map-back" aria-label="Close map" onclick={close}><ArrowLeft size={18}/></button>
+          <button
+            class="map-filter-toggle"
+            aria-label="Route filters"
+            aria-expanded={filtersOpen}
+            aria-controls="map-filters"
+            onclick={() => filtersOpen = !filtersOpen}>
+            <SlidersHorizontal size={15}/>
+            <span class="filter-label">{filterSummary}</span>
+            <ChevronDown size={16} class={filtersOpen ? 'open' : ''}/>
+          </button>
+          {#if !allEnabled}
+            <button class="map-clear" aria-label="Show all routes" onclick={resetFilters}><X size={16}/></button>
+          {/if}
+        </div>
+        {#if filtersOpen}
+          <div id="map-filters" class="filter-panel" role="region" aria-label="Filter routes">
+            <div class="filter-chips">
+              <button class={{active: allEnabled}} onclick={resetFilters}>All ({allRouteIds.length})</button>
+              <button class="clear-chip" disabled={activeLines.size === 0} onclick={clearFilters}>Clear all</button>
+              <button class={{active: railEnabledCount > 0, partial: railEnabledCount > 0 && railEnabledCount < railRouteIds.length}} onclick={() => toggleGroup(railRouteIds)}>
+                Rail ({railEnabledCount}/{railRouteIds.length})
+              </button>
+              <button class={{active: busEnabledCount > 0, partial: busEnabledCount > 0 && busEnabledCount < busRouteIds.length}} onclick={() => toggleGroup(busRouteIds)}>
+                Bus ({busEnabledCount}/{busRouteIds.length})
+              </button>
+            </div>
+            <input
+              type="search"
+              class="filter-search"
+              aria-label="Filter route list"
+              placeholder="Search lines or streets"
+              bind:value={filterQuery}
+            />
+            <div class="filter-list">
+              {#each filteredRoutes as r (r.line)}
+                <div class="filter-item">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={activeLines.has(r.line)}
+                      onchange={() => toggleLine(r.line)}
+                    />
+                    <span class={['route-tag',{rail:r.rail,dark:['C','E','K','J'].includes(r.line)}]} style={`--badge:${r.color}`}>{r.line}</span>
+                    <span class="route-desc">{r.description}</span>
+                  </label>
+                  <button class="only-btn" aria-label={`Only ${r.rail ? r.line + ' Line' : 'Line ' + r.line}`} onclick={() => soloLine(r.line)}>Only</button>
+                </div>
+              {:else}
+                <div class="filter-empty">No matching routes</div>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    <!-- The drawing stays in the page behind the full map, so closing the map shows it at once. -->
+    <City {mobile} hidden={full}/>
+    {#if full}
+      {#if status}
+        <div class={['map-status',{failed}]} role="status">
+          {#if failed}
+            <span>{status}</span>
+            <button class="status-action" onclick={() => retryMap()}>Retry</button>
+          {:else}
+            <i class="spinner" aria-hidden="true"></i><span>{status}</span>
+          {/if}
+        </div>
+      {:else}
+        <div role="status" class="sr-only"></div>
+      {/if}
+    {/if}
+    <div class="map" bind:this={canvas}></div>
+    {#if full && !closing}
+      {#if chasing && !filtersOpen}
+        <div class="vehicle-camera" role="group" aria-label="Vehicle camera">
+          <button aria-pressed={angle==='Side'} onclick={()=>switchAngle('Side')}>Side</button>
+          <button aria-pressed={angle==='Behind'} onclick={()=>switchAngle('Behind')}>Behind</button>
+        </div>
+      {/if}
+      <div class="map-controls">
+        {#if Math.abs(bearing) > 2}
+          <button class="map-fab" aria-label="Reset north" onclick={() => resetNorth()}>
+            <Compass size={18} style={`transform:rotate(${-bearing}deg)`}/>
+          </button>
+        {/if}
+        <button class={["map-fab","map-3d",{active:view3d}]} aria-label="Toggle 3D view" aria-pressed={view3d} onclick={() => toggle3d()}>
+          {view3d ? '2D' : '3D'}
+        </button>
+        <button class={["map-fab",{active:hasLocation,locating}]} aria-label="My location" aria-busy={locating} onclick={() => locateUser()}><LocateFixed size={18}/></button>
+        <div class="map-zoom" role="group" aria-label="Map zoom">
+          <button aria-label="Zoom in" onclick={() => zoomBy(1)}><Plus size={18}/></button>
+          <button disabled={atNetworkLimit} aria-label="Zoom out" onclick={() => zoomBy(-1)}><Minus size={18}/></button>
+        </div>
+      </div>
+    {/if}
+    {#if detail}
+      <div class="map-detail" aria-live="polite">
+        <button aria-label="Dismiss details" onclick={dismiss}>×</button>
+        <div class="detail-head">
+          <strong>{detail.name}</strong>
+          {#if following && following === inspected}
+            <span class="follow-pill"><i></i>{chasing ? '3D follow' : 'Following'}</span>
+          {/if}
+        </div>
+        <span>{detail.description}</span>
+        <!-- The wait counts up every second, which a screen reader would read out each time. -->
+        <small aria-live={waitingForFix ? 'off' : undefined}>{detail.level}{signalNote ? ' · ' + signalNote : ''}</small>
+      </div>
+    {/if}
+    <div class="gps">
+      {#if full}
+        {#if gps}
+          <div class="live-row">
+            <span class="live-status" aria-live="polite"><i class={{live:gps==='Live',loading:gps.startsWith('Loading'),down:liveDown}}></i>{gps}</span>
+            {#if liveDown}<button class="status-action" onclick={() => retryMap()}>Retry</button>{/if}
+          </div>
+        {/if}
+        {#if locating}<div class="map-note" aria-live="polite"><i class="spinner" aria-hidden="true"></i>{locationWait}</div>{/if}
+        {#if locationError}<div class="map-note" role="status">{locationError}</div>{/if}
+        {#if basemapNote}<div class="map-note" aria-live="polite">{basemapNote}</div>{/if}
+        {#if stopHint.text}
+          <div class="stop-hint">
+            {stopHint.text}
+            {#if stopHint.action}<button class="status-action" onclick={stopHint.action.run}>{stopHint.action.label}</button>{/if}
+          </div>
+        {/if}
+      {:else}
+        Downtown LA · Preview
+      {/if}
+    </div>
+    {#if !full}<button class="expand" onclick={() => expand()}><Maximize2 size={16}/> Open full map</button>{/if}
+  </dialog>
+</div>
