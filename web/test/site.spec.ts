@@ -33,8 +33,14 @@ test('the 404 page links home and the headers file keeps previews out of search'
   ]) expect(built('_headers')).toContain(rule);
 });
 
-test('on the 404 page the logo links home and the rest of its row does not',async({page})=>{
+test('the 404 page has the homepage\'s header, and only its logo links home',async({page})=>{
+  await page.goto('/');
+  const home = await page.getByRole('banner').boundingBox();
   await page.goto('/404.html');
-  const link = await page.locator('header a').boundingBox();
-  expect(link?.width).toBe((await page.locator('header img').boundingBox())?.width);
+  const link = page.locator('header a');
+  await expect(link).toHaveAttribute('href','/');
+  const logo = await page.locator('header img').boundingBox();
+  expect(logo!.width).toBeGreaterThan(0);
+  expect((await link.boundingBox())!.width).toBeCloseTo(logo!.width,1);
+  expect((await page.getByRole('banner').boundingBox())!.height).toBe(home!.height);
 });
