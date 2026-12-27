@@ -396,7 +396,14 @@ class LiveTests(unittest.TestCase):
             live.main()
             fleet.assert_not_called()
 
-    def pings(self, sends: int, rows: list[list[object]], status: int = 204) -> MagicMock:
+    def pings(
+        self,
+        sends: int,
+        rows: list[list[object]],
+        status: int = 204,
+        ping_error: Exception | None = None,
+        url: str = "https://hc.test/live",
+    ) -> MagicMock:
         """Run the sender for this many sends on a clock that sleeping moves forward."""
         clock = [0.0]
         handlers: dict[int, Any] = {}
@@ -413,7 +420,7 @@ class LiveTests(unittest.TestCase):
         with (
             patch.object(live, "LIVE_URL", "https://map.test"),
             patch.object(live, "LIVE_TOKEN", "secret"),
-            patch.object(live, "HEARTBEAT_URL", "https://hc.test/live"),
+            patch.object(live, "HEARTBEAT_URL", url),
             patch.object(live.log, "configure"),
             patch.object(live.signal, "signal", side_effect=handlers.__setitem__),
             patch.object(live, "Fleet") as fleet,
@@ -424,11 +431,12 @@ class LiveTests(unittest.TestCase):
             fleet.return_value.snapshot.return_value = rows
             time.monotonic.side_effect = lambda: clock[0]
             time.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
-            post.return_value.raise_for_status.side_effect = self.ping_error
+            post.return_value.raise_for_status.side_effect = ping_error
             live.main()
+        # A sender that gave up early would also have pinged less.
+        self.assertEqual(sent, sends)
         return post
 
-    ping_error: Exception | None = None
     ROWS: list[list[object]] = [[1, "720", 1, -118.1, 34.05, 1, "t1"]]
 
     def test_heartbeat_once_every_five_minutes_while_vehicles_reach_the_map(self) -> None:
@@ -443,9 +451,12 @@ class LiveTests(unittest.TestCase):
         self.pings(31, []).assert_not_called()
         self.pings(5, self.ROWS, status=500).assert_not_called()
 
+    def test_no_heartbeat_without_an_address_for_it(self) -> None:
+        self.pings(3, self.ROWS, url="").assert_not_called()
+
     def test_a_heartbeat_that_fails_does_not_stop_the_sender(self) -> None:
-        self.ping_error = live.requests.HTTPError("503")
-        self.assertEqual(self.pings(3, self.ROWS).call_count, 1)
+        post = self.pings(3, self.ROWS, ping_error=live.requests.HTTPError("503"))
+        self.assertEqual(post.call_count, 1)
 
 
 class RecordErrorHandlingTests(unittest.TestCase):
