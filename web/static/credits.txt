@@ -24,8 +24,13 @@ https://openmaptiles.org/
 The drawing of Downtown LA on the homepage is made from the same tiles and
 from LA Metro's rail shapes.
 
-Map labels are set in Noto Sans, under the SIL Open Font License 1.1, and the
-map's icons come from the Maki set, under CC0 1.0. OpenFreeMap serves both.
+Map labels are set in Noto Sans, under the SIL Open Font License 1.1.
+OpenFreeMap serves the font and the map's icons. The airport icon and the dots
+beside place names come from the Maki set, under CC0 1.0. The highway shields
+come from the OSM Bright GL Style, under the same two licenses as the map
+style below.
+https://github.com/mapbox/maki
+https://github.com/openmaptiles/osm-bright-gl-style
 
 Map style: Positron, changed for this site. It starts from OpenFreeMap's
 version of the Positron GL Style, which OpenFreeMap changed from the original.
@@ -40,12 +45,21 @@ https://creativecommons.org/licenses/by/4.0/
 https://github.com/openmaptiles/positron-gl-style
 https://github.com/hyperknot/openfreemap-styles
 
+Positron GL Style:
 Copyright (c) 2024, MapTiler.com & OpenMapTiles contributors.
 Copyright (c) 2015, CartoDB Inc.
 All rights reserved.
 
 Derived from "CartoDB Basemaps" (https://github.com/CartoDB/CartoDB-basemaps)
 designed by Stamen and Paul Norman for CartoDB Inc., licensed under CC-BY 3.0.
+
+OSM Bright GL Style:
+Copyright (c) 2024, MapTiler.com & OpenMapTiles contributors.
+Copyright (c) 2014, Mapbox.
+All rights reserved.
+
+Modifications by MapTiler.com & OpenMapTiles contributors.
+Derived from "Mapbox Open Styles" https://github.com/mapbox/mapbox-gl-styles
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

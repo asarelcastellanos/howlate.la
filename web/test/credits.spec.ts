@@ -23,6 +23,8 @@ test('the footer credits the map and links to the credits',async({page,request})
   expect(text).toContain('Map style: Positron, changed for this site.');
   expect(text).toContain('Copyright (c) 2015, CartoDB Inc.');
   expect(text).toContain('Copyright (c) 2023 Zsolt Ero');
+  // The highway shields are OSM Bright's, which carries a notice of its own.
+  expect(text).toContain('Copyright (c) 2014, Mapbox.');
   expect(text.trimEnd()).toMatch(/\/licenses\.txt\.$/);
 });
 
