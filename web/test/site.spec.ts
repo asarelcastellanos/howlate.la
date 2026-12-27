@@ -44,3 +44,13 @@ test('the 404 page has the homepage\'s header, and only its logo links home',asy
   expect((await link.boundingBox())!.width).toBeCloseTo(logo!.width,1);
   expect((await page.getByRole('banner').boundingBox())!.height).toBe(home!.height);
 });
+
+test('the 404 page centers its message in the space under the header',async({page})=>{
+  await page.goto('/404.html');
+  const box = async(selector:string)=>(await page.locator(selector).boundingBox())!;
+  const [header,heading,link] = [await box('header'),await box('h1'),await box('main a')];
+  const view = page.viewportSize()!;
+  // The link is only as wide as its text, so its middle is where the text sits.
+  expect(link.x+link.width/2).toBeCloseTo(view.width/2,0);
+  expect((heading.y+link.y+link.height)/2).toBeCloseTo((header.y+header.height+view.height)/2,0);
+});
