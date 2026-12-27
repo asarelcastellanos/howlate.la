@@ -59,7 +59,7 @@ VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 
 The site is deployed by hand to the Cloudflare Pages project `howlate-la`. Anyone can open it.
 
-`functions/positions.json.ts` holds the newest snapshot in the R2 bucket `howlate-live`. Anyone can read it. Only the collector can replace it, with a `PUT` that carries its token.
+`functions/positions.json.ts` holds the newest snapshot in the R2 bucket `howlate-live`. It answers a read only when the request comes from a page of the site itself, so other sites and a pasted address get a 403. A program can imitate a browser, so this is not a login. Only the collector can replace the snapshot, with a `PUT` that carries its token.
 
 To deploy a preview, from `web`:
 
