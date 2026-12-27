@@ -28,6 +28,9 @@ Always Free compute allowance.
    HOWLATE_UPLOAD_HEARTBEAT_URL=https://hc-ping.com/<upload-uuid>
    HOWLATE_TIMETABLE_HEARTBEAT_URL=https://hc-ping.com/<timetable-uuid>
    HOWLATE_SWIFTLY_API_KEY=<key>
+   HOWLATE_LIVE_URL=https://<site>/positions.json
+   HOWLATE_LIVE_TOKEN=<the site's INGEST_TOKEN>
+   HOWLATE_LIVE_HEARTBEAT_URL=https://hc-ping.com/<live-uuid>
    ```
 
 ## Deploying
@@ -102,6 +105,15 @@ minutes:
   fifth, and returns to 1 second only once a message arrives, so a websocket
   that is down is asked about once a minute per feed. The text in brackets is
   the reason given.
+- **`send failed (...)` from `howlate-live`:** The live map did not take the
+  positions. The wait doubles up to 5 minutes and the next send carries current
+  positions. Collection is unaffected. To turn it off, remove `HOWLATE_LIVE_URL`
+  from `/etc/howlate/env` and run `sudo systemctl restart howlate-live`.
+- **Live heartbeat went silent:** No vehicles reached the live map. The sender
+  pings every 5 minutes, and only after a send that carried at least one
+  vehicle, so silence means `howlate-live` is down, its sends are failing, or
+  the spool holds nothing from the last minute. It never reports `/fail`.
+  Check `journalctl -u howlate-live` and the recorder heartbeat.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
   crossed 80%. Collection continues with ~3 weeks of local buffer while
   `upload.py` circuit-breaks and backs off up to 5 minutes. Check
@@ -123,9 +135,11 @@ Validate before applying:
 - No static GCP keys; authenticates via the attached VM service account.
 - Runs as system user `howlate` (no login shell) with `NoNewPrivileges=true`,
   `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and
-  `ReadWritePaths=/var/lib/howlate`.
+  `ReadWritePaths=/var/lib/howlate`. `howlate-live` leaves out that last one, so
+  the spool is read-only to it.
 - Memory caps: `MemoryMax=512M` + `OOMScoreAdjust=-500` on `howlate-record`,
-  `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`, and
+  `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`,
+  `MemoryMax=128M` + `OOMScoreAdjust=500` on `howlate-live`, and
   `SystemMaxUse=500M` on `journald`.
 - `/etc/howlate/env` is `root:root` mode `0600`, read by systemd before dropping
   privileges.

@@ -1,15 +1,17 @@
 """Records where LA Metro's buses and trains actually are.
 
-Three processes, deployed separately and deliberately unable to break each
+Four processes, deployed separately and deliberately unable to break each
 other. They share no state and never call each other:
 
     record.py     holds both websockets open, writes to disk    continuous
     upload.py     ships finished files to Cloud Storage         continuous
     timetable.py  saves the schedules when Metro changes them   every 6h
+    live.py       sends newest positions to the live map        continuous
 
 record and upload speak only through filenames in the spool directory, so if
 Cloud Storage is unreachable the recorder neither knows nor cares. Collection
-never depends on upload succeeding.
+never depends on upload succeeding. live.py only reads the spool, so the map can
+fail without either of them noticing.
 
     routes.py     the lines subscribed to, shared by record and timetable
     spool.py      the file on disk and its lifecycle, used by record
