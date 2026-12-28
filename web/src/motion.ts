@@ -95,10 +95,10 @@ function movingBackward(m:Motion,now:number) {
   return false;
 }
 
-export function heading(m:Motion,now:number) {
+export function heading(m:Motion,now:number,lookAround=12) {
   const d = offset(m,now);
   const total = m.track.distances[m.track.distances.length-1];
-  const span = Math.min(12,total/2);
+  const span = Math.min(lookAround,total/2);
   let a:number[], b:number[];
   if (span>=0.5) {
     const start = Math.max(0,Math.min(total-span*2,d-span));

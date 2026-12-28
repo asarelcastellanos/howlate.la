@@ -326,13 +326,14 @@
     let followTimer = 0;
     let model:VehiclePose|undefined;
     let originFor: (point:[number,number])=>VehiclePose['origin'];
-    let returnZoom = 15;
+    let returnView = {zoom:15,pitch:56,bearing:0};
+    const easeCamera = (t:number) => t*t*(3-2*t);
     let cameraFrame = false;
     function followZoom(rail:boolean) {
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
 
-    function chasePose(vehicle:Vehicle, now:number) {
+    function updateModel(vehicle:Vehicle, now:number) {
       const [x,y] = rt.position(vehicle.motion,now);
       const course = rt.heading(vehicle.motion,now);
       model = {origin:originFor([x,y]),heading:course,line:vehicle.line,
@@ -341,6 +342,12 @@
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
         cars:vehicle.rail ? rt.trainCars(vehicle.motion,now).map(c=>({origin:originFor(c.point),heading:c.heading})) : undefined,
         alpha:rt.opacity(Date.now()-vehicle.time)};
+    }
+
+    function cameraTarget(vehicle:Vehicle, now:number) {
+      const [x,y]=rt.position(vehicle.motion,now);
+      // Looking along a longer stretch than the vehicle softens sharp bends.
+      const course=rt.heading(vehicle.motion,now,vehicle.rail ? 30 : 17);
       const bearing = course - (angle==='Side' ? 90 : 0);
       const rad = bearing*Math.PI/180;
       const ahead = vehicle.rail ? (angle==="Side"?3:0) : angle==='Side' ? 2 : 5;
@@ -348,12 +355,24 @@
       return {center,bearing};
     }
 
+    function moveToVehicle(vehicle:Vehicle, entering:boolean) {
+      if (!map) return;
+      const now=clock();
+      const ms=reduced.matches ? 0 : entering ? 500 : 420;
+      updateModel(vehicle,now);
+      // Aim at the end of the transition on the buffered GPS path. Motion
+      // clamps to the last known position when that buffer runs out.
+      const target=cameraTarget(vehicle,now+ms);
+      map.easeTo({...target,pitch:angle==='Side'?56:62,zoom:followZoom(vehicle.rail),
+        duration:ms,easing:easeCamera});
+      kickAnimation();
+    }
+
     switchAngle = next => {
       const vehicle = fleet.find(v=>v.id===following);
       if (!map || !vehicle || !chasing || angle===next) return;
       angle=next;
-      map.easeTo({...chasePose(vehicle,clock()),zoom:followZoom(vehicle.rail),duration:duration()});
-      kickAnimation();
+      moveToVehicle(vehicle,false);
     };
 
     // The 3D vehicle is its own download, asked for the first time a follow goes 3D.
@@ -378,7 +397,7 @@
     function beginChase(vehicle:Vehicle) {
       if (!map || !ready) return;
       if (!chasing) {
-        returnZoom = Math.min(18,map.getZoom());
+        returnView={zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};
         angle = 'Side';
       }
       selected = vehicle;
@@ -390,14 +409,13 @@
       else loadMesh();
       routePaint(vehicle.line);
       map.setLayoutProperty('vehicles-halo','visibility','none');
-      syncBuildingsVisibility(false);
-      const target = chasePose(vehicle,clock());
-      map.easeTo({...target,pitch:59,zoom:followZoom(vehicle.rail),duration:duration()*1.65});
-      kickAnimation();
+      syncBuildingsVisibility(true);
+      moveToVehicle(vehicle,true);
     }
 
     endChase = () => {
       if (!map || !chasing) return;
+      const [x,y]=selected ? rt.position(selected.motion,clock()) : map.getCenter().toArray();
       selected=undefined;
       chasing=false;
       model=undefined;
@@ -406,7 +424,9 @@
       routePaint();
       map.setLayoutProperty('vehicles-halo','visibility','visible');
       syncBuildingsVisibility(view3d);
-      if (full && !closing) map.easeTo({zoom:returnZoom,pitch:view3d?56:0,bearing:0,duration:duration()});
+      if (full && !closing) map.easeTo({center:[x,y],zoom:returnView.zoom,
+        pitch:view3d ? returnView.pitch || 56 : 0,bearing:view3d ? returnView.bearing : 0,
+        easing:easeCamera,duration:duration()});
     };
     const connection = (navigator as Navigator & {connection?:{saveData:boolean;effectiveType:string}}).connection;
     const lowPower = Boolean(connection?.saveData || connection?.effectiveType?.includes('2g'));
@@ -470,7 +490,7 @@
 
     function flyToUser() {
       if (!map || !ready || !userCoords || !full) return;
-      map.flyTo({ center: userCoords, zoom: 14.5, duration: duration() * 1.6 });
+      map.flyTo({ center: userCoords, zoom: 14.5, duration: duration() ? 500 : 0,easing:easeCamera });
     }
 
     // How long an unanswered permission prompt keeps the search going.
@@ -558,7 +578,10 @@
 
     function syncBuildingsVisibility(show: boolean) {
       if (!map || !ready || !map.getLayer('buildings-3d')) return;
-      map.setLayoutProperty('buildings-3d', 'visibility', show && !chasing ? 'visible' : 'none');
+      // Keep the surrounding blocks in view without screening the vehicle.
+      map.setPaintProperty('buildings-3d','fill-extrusion-opacity-transition',
+        {duration:reduced.matches ? 0 : 240});
+      map.setPaintProperty('buildings-3d','fill-extrusion-opacity',show ? chasing ? .18 : .58 : 0);
     }
 
     toggle3d = () => {
@@ -575,13 +598,13 @@
           pitch: 56,
           bearing: Math.abs(map.getBearing()) < 2 ? -18 : map.getBearing(),
           zoom: Math.max(map.getZoom(), 15),
-          duration: Math.round(ms * 1.25),
+          duration: ms ? 500 : 0, easing:easeCamera,
         });
       } else {
         map.easeTo({
           pitch: 0,
           bearing: 0,
-          duration: ms,
+          duration: ms, easing:easeCamera,
         });
       }
     };
@@ -589,7 +612,7 @@
     resetNorth = () => {
       if (!map || !ready) return;
       if (chasing) return dismiss();
-      map.easeTo({ bearing: 0, duration: duration() });
+      map.easeTo({ bearing: 0, duration: duration(),easing:easeCamera });
     };
 
     updateFollowHalo = () => {
@@ -608,7 +631,7 @@
       }
       recentering = true;
       map.easeTo({
-        center: target,
+        center: target, easing:easeCamera,
         ...(zoom === undefined ? {} : { zoom }),
         duration: ms,
       });
@@ -686,7 +709,8 @@
       if (chasing) {
         if (!selected) return;
         const previous=model;
-        const target=chasePose(selected,sampleAt);
+        updateModel(selected,sampleAt);
+        const target=cameraTarget(selected,sampleAt);
         if (animateBus() || model?.reduced!==previous?.reduced || model?.alpha!==previous?.alpha || model?.distance!==previous?.distance) map.triggerRepaint();
         if (!map.isMoving()) {
           const offset=map.getCenter().distanceTo(originFor(target.center).toLngLat());
@@ -849,12 +873,11 @@
         id:'buildings-3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',
         minzoom:14,
         filter:['!=',['get','hide_3d'],true],
-        layout:{visibility:'none'},
         paint:{
-          'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],0,'#e7e9ec',40,'#d8dee6',120,'#c6cfd9'],
+          'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],0,'#eef1f1',40,'#e2e8ea',120,'#d7e0e4'],
           'fill-extrusion-height':['interpolate',['linear'],['zoom'],14,0,14.6,['coalesce',['get','render_height'],12]],
           'fill-extrusion-base':['interpolate',['linear'],['zoom'],14,0,14.6,['coalesce',['get','render_min_height'],0]],
-          'fill-extrusion-opacity':0.84,
+          'fill-extrusion-opacity':0,
         },
       };
       const labelIndex = style.layers.findIndex((l: {type?:string}) => l.type === 'symbol');
@@ -1016,7 +1039,7 @@
               if (!activeLines.has(feature.properties.line)) continue;
               for (const path of feature.geometry.coordinates) for (const point of path) bounds.extend(point);
             }
-            if (!bounds.isEmpty()) view.fitBounds(bounds,{padding:48,duration:duration(),linear:true});
+            if (!bounds.isEmpty()) view.fitBounds(bounds,{padding:48,duration:duration(),linear:true,easing:easeCamera});
           }
           stopView.update();
         };

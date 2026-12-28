@@ -11,7 +11,7 @@ Run `npm run check`, then `npm run build && npm test`. The tests launch installe
 
 ## Map data
 
-The full map draws OpenFreeMap's tiles with `static/map-style.json`. It is OpenFreeMap's Positron style with this site's changes: the background, park and water colors, a `light`, no shaded relief source, and highway shield filters that skip roads with no reference length. The style's licenses ask for their notices to be kept and for changes to be stated, so both are in `static/credits.txt`, which the footer links to. Change the style and that list together.
+The full map draws OpenFreeMap's tiles with `static/map-style.json`. It uses a muted version of OpenFreeMap's Positron style. Road widths scale with zoom at street level. Colors and road widths are illustrative. The style adds a light, drops shaded relief and skips highway shields without a reference length. The style's licenses ask for their notices to be kept and for changes to be stated, so both are in `static/credits.txt`, which the footer links to. Change the style and that list together.
 
 Every build writes `licenses.txt`. Vite lists the packages whose files it bundles. `scripts/licenses.ts` adds what Vite cannot see: the libraries compiled into `maplibre-gl`, which its source maps name, and Vite's own loader.
 
@@ -90,3 +90,8 @@ python scripts/corridors.py /path/to/socal.osm.pbf
 ```
 
 The aligned paths, rail geometry and furniture data use [OpenStreetMap contributors' data](https://www.openstreetmap.org/copyright) under ODbL 1.0. Furniture matches use the nearest mapped bus stop within 10 metres. An absent shelter on this map does not establish that a stop lacks shade.
+
+
+## Vehicle camera
+
+Tap a vehicle, then choose 3D. The camera eases into the side view over 500 ms. Side and Behind changes take 420 ms. Both aim along the same buffered trip as the vehicle, looking along a longer stretch of the route to soften turns. Buildings fade to 18% opacity during follow. Return to 2D to keep following from overhead, or dismiss the vehicle to stop following. Reduced motion skips camera and building transitions.

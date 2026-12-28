@@ -576,6 +576,9 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
           vColor=color;
           vGloss=meta.y;
           gl_Position=transform*vec4(p,1.0);
+          // Keep the followed vehicle in front of translucent buildings while
+          // preserving depth between its own surfaces and articulated cars.
+          gl_Position.z=mix(-gl_Position.w,gl_Position.z,0.18);
         }`);
       compile(gl.FRAGMENT_SHADER,`#version 300 es
         precision mediump float;

@@ -57,7 +57,9 @@ Map style: Positron, changed for this site. It starts from OpenFreeMap's
 version of the Positron GL Style, which OpenFreeMap changed from the original.
 HowLate.LA then changed the background, park and water colors, added a light,
 removed an unused shaded relief source, and made the three highway shield
-filters skip roads with no reference length.
+filters skip roads with no reference length. The transit view uses quieter
+road and building colors, scales road widths at street level, and shows
+minor street labels and shields later.
 
 The style's design is under the Creative Commons Attribution 4.0 International
 license. Its code is under the BSD 3-Clause License, and OpenFreeMap's changes

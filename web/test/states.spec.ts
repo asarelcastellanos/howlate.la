@@ -89,7 +89,7 @@ test('a basemap that fails leaves a note while routes and controls keep working'
   await page.route(/tiles\.openfreemap\.org/,route=>route.abort());
   await page.goto('/');
   await openMap(page);
-  await expect(page.locator('.map-note')).toContainText('Street map is unavailable. Routes and vehicles still work.');
+  await expect(page.locator('.map-note').filter({hasText:'Street map'})).toContainText('Street map is unavailable. Routes and vehicles still work.');
   await expect(mapStatus(page)).toHaveCount(0);
   const filter = page.getByRole('button',{name:'Route filters'});
   await filter.click();
