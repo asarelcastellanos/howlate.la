@@ -27,10 +27,10 @@ test('the footer credits the map and links to the credits',async({page,request})
   expect(text).toContain('Copyright (c) 2014, Mapbox.');
   // The terms for reusing the published data, read without the line breaks.
   const terms = text.replace(/\s+/g,' ');
-  // The license's address comes straight after the license, and what HowLate.LA allows beyond it comes after that.
-  expect(terms).toContain('license (CC BY-NC 4.0). Credit "HowLate.LA" as the source. https://creativecommons.org/licenses/by-nc/4.0/ Reporting and research are welcome. Separately from that license,');
-  expect(terms).toContain('commercial ones included');
-  expect(terms).toContain('Selling the data itself is not permitted.');
+  expect(terms).toContain('Attribution 4.0 International license (CC BY 4.0). Anyone may copy, share and adapt them for any purpose, including commercially.');
+  expect(terms).toContain('credit "HowLate.LA" as the source. https://creativecommons.org/licenses/by/4.0/');
+  // The license allows commercial use, so nothing on the page may say otherwise.
+  expect(terms).not.toMatch(/NonCommercial|BY-NC/);
   expect(terms).toContain("remains LA Metro's under its terms. https://developer.metro.net/terms-conditions/ Live vehicle positions on the map are not covered");
   expect(text.trimEnd()).toMatch(/\/licenses\.txt\.$/);
 });
