@@ -9,11 +9,13 @@ installs collector/ alone without pytest.
 from __future__ import annotations
 
 import asyncio
+import errno
 import gzip
 import io
 import json
 import logging
 import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -107,6 +109,21 @@ class SpoolTests(unittest.TestCase):
             records = [json.loads(line) for line in lines]
             self.assertEqual(records[0]["payload"], {"id": 1})
             self.assertEqual(records[1]["payload"], {"id": 2})
+
+    def test_compress_keeps_the_source_when_the_directory_cannot_be_flushed(self) -> None:
+        flush = os.fsync
+
+        def failing(fd: int) -> None:
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO, "Input/output error")
+            flush(fd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "vehicle_positions-20261201T000001Z.jsonl.raw"
+            raw.write_text('{"a":1}\n', encoding="utf-8")
+            with patch.object(spool.os, "fsync", failing), self.assertRaises(OSError):
+                spool.compress(raw)
+            self.assertTrue(raw.exists())
 
     def test_same_second_restart_never_clobbers_existing_file(self) -> None:
         fixed = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
