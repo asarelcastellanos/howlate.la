@@ -8,7 +8,9 @@
   import type { StopHint } from '../mapStops';
   import type { VehiclePose } from '../vehicleModel';
   import City from './City.svelte';
+  import RidePanel from './RidePanel.svelte';
   import type { Vehicle } from '../live';
+  import type { RideView } from '../ridePanel';
   import type { VehicleNetwork } from '../network';
   import { firstPositions, hasLive, portalDemo } from '../positions';
   import { Share2, Layers, ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
@@ -30,6 +32,10 @@
   let stopHint = $state<StopHint>({text:''});
   let basemapNote = $state('');
   let detail = $state<ReturnType<Runtime['stopInfo']>>();
+  let rideView = $state<RideView>();
+  let ridePanel = $state<RidePanel>();
+  let wholeLine = $state(false);
+  let sheetExpanded = $state(false);
   let inspected = $state('');
   let following = $state('');
   let locating = $state(false);
@@ -67,22 +73,36 @@
   let zoomBy = (_delta: number) => {};
   let updateFollowHalo = () => {};
   let requestLocation = (_automatic: boolean) => {};
+  let focusStopPoint = (_point: [number, number]) => {};
+  let resumeFollow = () => {};
+  let returnFocusToMap = () => {};
+  let cancelRideLoad = () => {};
   let locationRequest = 0;
   let openingMap = false;
 
   function dismiss() {
+    const hadFocus = typeof document !== 'undefined' && !!document.activeElement?.closest('.map-detail');
+    cancelRideLoad();
     endChase();
     inspected = '';
     following = '';
     signalNote = '';
     detail = undefined;
+    rideView = undefined;
+    wholeLine = false;
+    sheetExpanded = false;
     updateFollowHalo();
+    if (hadFocus && full && !closing) returnFocusToMap();
   }
   function inspectStop(stop:Stop) {
+    cancelRideLoad();
     endChase();
     inspected = '';
     following = '';
     signalNote = '';
+    rideView = undefined;
+    wholeLine = false;
+    sheetExpanded = false;
     detail = rt.stopInfo(stop);
     updateFollowHalo();
   }
@@ -336,6 +356,27 @@
     }
     let fleet:Vehicle[] = [];
     let routePaths:Promise<VehicleNetwork>;
+    let timetables:ReturnType<Runtime['createTimetableLoader']>|undefined;
+    let rideRequest = 0;
+    let rideLoading = false;
+    cancelRideLoad = () => {
+      rideRequest++;
+      rideLoading = false;
+    };
+    returnFocusToMap = () => {
+      map?.getCanvas().focus({preventScroll:true});
+    };
+    focusStopPoint = (point:[number,number]) => {
+      if (!map || !ready) return;
+      endChase();
+      following = '';
+      updateFollowHalo();
+      recenterOn(point, Math.max(map.getZoom(), 16));
+    };
+    resumeFollow = () => {
+      const vehicle = fleet.find(v => v.id === inspected);
+      if (vehicle) followVehicle(vehicle);
+    };
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     discrete = reduced.matches;
     let visibleFleet:Vehicle[] = [];
@@ -797,12 +838,34 @@
     }
 
     function followVehicle(v: Vehicle, restore=false) {
+      const isNew = inspected !== v.id;
       inspected = v.id;
       following = v.id;
       followedRail = v.rail;
       signalNote = '';
+      if (isNew) {
+        wholeLine = false;
+        sheetExpanded = false;
+      }
       waitingForFix = Date.now()-v.time>=rt.playbackDelay;
-      detail = rt.vehicleInfo(v, clock(),sectionAt);
+      const info = rt.vehicleInfo(v, clock(), sectionAt);
+      detail = info;
+      timetables ??= rt.createTimetableLoader();
+      const req = ++rideRequest;
+      const cached = v.trip ? timetables.cached(v.line) : undefined;
+      rideLoading = Boolean(v.trip && !cached);
+      rideView = rt.buildRideView(v, info, cached, rideLoading, Date.now());
+      if (rideLoading) {
+        timetables.load(v.line, signal).then(table => {
+          if (req !== rideRequest || inspected !== v.id || signal.aborted) return;
+          rideLoading = false;
+          const current = fleet.find(item => item.id === v.id) ?? v;
+          const latest = rt.vehicleInfo(current, clock(), sectionAt);
+          detail = latest;
+          rideView = rt.buildRideView(current, latest, table, false, Date.now());
+        });
+      }
+      if (!restore) tick().then(() => ridePanel?.focusPanel());
       updateFollowHalo();
       if (map && ready) {
         if (restore) {
@@ -928,6 +991,8 @@
       signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · Waiting for Metro` : '';
       const next = rt.vehicleInfo(vehicle,clock(),sectionAt);
       if (next.description!==detail?.description || next.level!==detail.level) detail = next;
+      const table = vehicle.trip ? timetables?.cached(vehicle.line) : undefined;
+      rideView = rt.buildRideView(vehicle, next, table, rideLoading, Date.now());
     }
     // Wakes the frame loop when a vehicle is due to move. It runs only while the map is open.
     function wake() {
@@ -1403,7 +1468,7 @@
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} class={{full,exploring:!!tour}} aria-label="Metro route explorer" oncancel={e => {
+  <dialog open bind:this={shell} class={{full,exploring:!!tour,'has-ride':!!rideView}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
     if (manualLink) manualLink='';
     else if (filtersOpen) filtersOpen = false;
@@ -1540,19 +1605,29 @@
         </div>
       </div>
     {/if}
-    {#if detail}
+    {#if rideView}
+      <RidePanel
+        bind:this={ridePanel}
+        ride={rideView}
+        following={Boolean(following && following === inspected)}
+        {chasing}
+        {waitingForFix}
+        {signalNote}
+        bind:wholeLine
+        bind:sheetExpanded
+        onDismiss={dismiss}
+        onShare={() => shareMap()}
+        onSelectStop={point => focusStopPoint(point)}
+        onResumeFollow={() => resumeFollow()}
+      />
+    {:else if detail}
       <div class="map-detail" aria-live="polite">
         <button aria-label="Dismiss details" onclick={dismiss}>×</button>
         <div class="detail-head">
           <strong>{detail.name}</strong>
-          {#if following && following === inspected}
-            <button class="share-trip" aria-label="Share vehicle" onclick={()=>shareMap()}><Share2 size={16}/></button>
-            <span class="follow-pill"><i aria-hidden="true"></i>{chasing ? '3D follow' : 'Following'}</span>
-          {/if}
         </div>
         <span>{detail.description}</span>
-        <!-- The wait counts up every second, which a screen reader would read out each time. -->
-        <small aria-live={waitingForFix ? 'off' : undefined}>{detail.level}{signalNote ? ' · ' + signalNote : ''}</small>
+        <small>{detail.level}</small>
       </div>
     {/if}
     <div class="gps">
