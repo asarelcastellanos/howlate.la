@@ -177,10 +177,10 @@ def known_by(entity: dict) -> tuple[str, str]:
     of the first's.
     """
     vehicle = entity.get("vehicle") or {}
-    named = (vehicle.get("vehicle") or {}).get("id") or entity.get("id")
-    if named is None or named == "":
-        raise KeyError("id")
-    return str(named), str(vehicle.get("timestamp"))
+    for named in ((vehicle.get("vehicle") or {}).get("id"), entity.get("id")):
+        if named is not None and named != "":
+            return str(named), str(vehicle.get("timestamp"))
+    raise KeyError("id")
 
 
 class Seen:

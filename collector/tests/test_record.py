@@ -277,13 +277,15 @@ async def test_one_quiet_source_is_reported_once() -> None:
 
     Raised with every file, it would hold the watcher down for as long as the
     source stayed away, and the other source failing then would raise nothing.
+    Once is once for each time it stops: back and then away again is a new alarm.
     """
     quiet = "LACMTA_Rail websocket"
     others = tuple(source for source in SOURCES if source != quiet)
-    pings = await run_rotator((3, others), (2, SOURCES))
+    pings = await run_rotator((3, others), (2, SOURCES), (3.5, others))
 
-    assert pings.sent.count("/fail") == 1, f"expected one alarm for one source: {pings.sent}"
-    alarm = pings.sent.index("/fail")
+    alarms = [file for file, sent in enumerate(pings.sent) if sent == "/fail"]
+    assert len(alarms) == 2, f"expected one alarm each time the source stopped: {pings.sent}"
+    alarm, again = alarms
     assert pings.bodies[alarm] == f"stalled ({record.SILENT_FILES} files): {quiet}", (
         f"the alarm did not name the source that stopped: {pings.bodies[alarm]}"
     )
@@ -291,7 +293,12 @@ async def test_one_quiet_source_is_reported_once() -> None:
     assert pings.bodies[alarm + 1] == f"still nothing new from {quiet}", (
         f"the heartbeat after the alarm did not say the source was still away: {pings.bodies}"
     )
-    assert pings.bodies[-1] == "", f"a source delivering again was still named: {pings.bodies}"
+    assert "" in pings.bodies[alarm + 1 : again], (
+        f"a source delivering again was still named: {pings.bodies}"
+    )
+    assert pings.bodies[again] == pings.bodies[alarm], (
+        f"the second alarm did not name the source: {pings.bodies[again]}"
+    )
 
 
 async def test_alarm_the_watcher_did_not_get_is_raised_again() -> None:
@@ -1012,6 +1019,8 @@ def test_report_is_known_the_same_from_either_source() -> None:
 
     by_entity = {"id": "5816", "vehicle": {"timestamp": "100"}}
     assert record.known_by(by_entity) == ("5816", "100"), "the entity's id was not used"
+    zero = {"id": "another", "vehicle": {"vehicle": {"id": 0}, "timestamp": "100"}}
+    assert record.known_by(zero) == ("0", "100"), "a vehicle id of zero was taken for none"
 
     stamped = {"timestamp": "100"}
     for unnamed in (
