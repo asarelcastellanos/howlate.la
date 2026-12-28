@@ -31,19 +31,6 @@ export function subscribe(
   opening?:Promise<unknown>,
 ) {
   const fleet = new Map<string, Vehicle>();
-  if (import.meta.env.DEV && !hasLive && new URLSearchParams(location.search).has('sample')) {
-    let stopped=false;
-    let timer:number;
-    Promise.all([routes,import('./sampleFleet')]).then(([network,{sampleFleet}])=>{
-      if (stopped) return;
-      const update=()=> {
-        if (visible() && !document.hidden) render(sampleFleet(network,Date.now()),'Sample vehicles');
-      };
-      update();
-      timer=window.setInterval(update,5000);
-    }).catch(()=>{ if (!stopped) render([],'Sample vehicles unavailable'); });
-    return ()=>{ stopped=true; clearInterval(timer); };
-  }
   if (!hasLive) {
     render([], 'Scheduled routes');
     return () => {};

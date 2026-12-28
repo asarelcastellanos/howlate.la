@@ -7,8 +7,6 @@ npm ci
 npm run dev
 ```
 
-For a moving fleet without a configured positions feed, open `/?sample#map` on the dev server. “Sample vehicles” means simulated buses and trains moving along real route shapes. Production builds omit this mode.
-
 Run `npm run check`, then `npm run build && npm test`. The tests launch installed Google Chrome and serve the static build on port 4182. Map tiles require internet access. The build output is in `build/`.
 
 ## Map data

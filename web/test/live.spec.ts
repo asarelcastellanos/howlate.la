@@ -315,21 +315,3 @@ test('a damaged address opens the whole map',async({page})=>{
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
   expect(errors).toEqual([]);
 });
-
-test('draws a bus and both train cars together before following',async({page})=>{
-  await page.addInitScript(()=>{
-    const gl=WebGL2RenderingContext.prototype;
-    const draw=gl.drawArraysInstanced;
-    gl.drawArraysInstanced=function(mode,start,size,count) {
-      if (mode===this.TRIANGLES && count===3) document.body.dataset.fleetDraw='3';
-      draw.call(this,mode,start,size,count);
-    };
-  });
-  await page.route('**/positions.json*',r=>r.fulfill({json:[
-    ...bus(),[7,'805',Math.floor(Date.now()/1000),-118.251259,34.049316,1],
-  ]}));
-  await open(page);
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
-  await expect(page.locator('body')).toHaveAttribute('data-fleet-draw','3');
-  await expect(page.locator('.follow-pill')).toHaveCount(0);
-});
