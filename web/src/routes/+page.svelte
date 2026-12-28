@@ -7,6 +7,7 @@
   import colors from '../busColors.json';
   import './site.css';
 
+  const summary = 'An independent record of how LA Metro buses and trains keep to their schedules. Find your line and see it live on the map.';
   const shortcuts = [
     ...routes.filter(r => r.rail).sort((a,b) => a.line.localeCompare(b.line)),
     ...routes.filter(r => r.line in colors.busways),
@@ -213,7 +214,14 @@
   }
 </script>
 
-<svelte:head><title>HowLate.LA | LA Metro route explorer</title></svelte:head>
+<svelte:head>
+  <title>HowLate.LA | LA Metro route explorer</title>
+  <meta name="description" content={summary}>
+  <meta property="og:title" content="HowLate.LA">
+  <meta property="og:description" content={summary}>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HowLate.LA">
+</svelte:head>
 <svelte:window bind:innerWidth={width} onkeydown={e => { if (e.key === 'Escape') menu = false; }}/>
 {#snippet badge(r: typeof routes[number])}
   <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:r.rail ? ['C','E','K'].includes(r.line) : r.line === 'J'}]}
