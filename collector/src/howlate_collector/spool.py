@@ -86,12 +86,15 @@ def compress(raw: Path) -> Path:
     return finished
 
 
-def _normalize_payload(message: str | bytes) -> str:
+def one_line(message: str | bytes) -> str:
     """Keep single-line JSON payloads byte-for-byte; compact only if needed.
 
     Normal Metro frames are single-line UTF-8 JSON strings and take the fast
     path without decoding. If Metro ever sends a binary frame or pretty-printed
     JSON containing newlines, compacting prevents a broken JSONL line.
+
+    Raises ValueError for a message no line can hold: one that is not UTF-8, or
+    that has line breaks in it and is not JSON.
     """
     text = message.decode("utf-8") if isinstance(message, bytes) else message
     if "\n" not in text and "\r" not in text:
@@ -157,7 +160,7 @@ class RotatingFile:
         each other while both feeds write, and why there is no lock. Adding one
         would let the two feeds interleave inside a single line.
         """
-        payload = _normalize_payload(message)
+        payload = one_line(message)
         if self._file is None:
             self._open()
         assert self._file is not None

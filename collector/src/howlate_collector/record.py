@@ -46,7 +46,7 @@ import requests
 import websockets
 
 from howlate_collector import log, routes
-from howlate_collector.spool import DATA_DIR, RotatingFile, compress, recover_orphans
+from howlate_collector.spool import DATA_DIR, RotatingFile, compress, one_line, recover_orphans
 
 logger = logging.getLogger("howlate_collector.record")
 
@@ -73,9 +73,9 @@ STALE_SECONDS: float = 5 * 60
 # to fix itself before anybody is woken.
 ALARM_SECONDS: float = 10 * 60
 
-# How many files in a row one feed may contribute nothing to before it is
-# treated as broken rather than merely quiet. Three files is fifteen minutes,
-# far longer than any reconnection.
+# How many files in a row one feed, or one source of a feed, may contribute
+# nothing to before it is treated as broken rather than merely quiet. Three
+# files is fifteen minutes, far longer than any reconnection.
 SILENT_FILES = 3
 
 # A monitoring service, pinged once per finished file. Unset, the recorder
@@ -129,7 +129,7 @@ SWIFTLY_REFUSED_SECONDS: float = 60
 SWIFTLY_REFUSED_FILE = DATA_DIR / "swiftly-refused"
 
 
-async def heartbeat(suffix: str = "", body: str = "") -> None:
+async def heartbeat(suffix: str = "", body: str = "") -> bool:
     """Report in, so that silence from this machine is itself an alarm.
 
     Nothing inside a process can notice its own absence, or that it is still
@@ -137,10 +137,12 @@ async def heartbeat(suffix: str = "", body: str = "") -> None:
     expects a ping every five minutes can notice both.
 
     Failures are swallowed. A missed ping is worth an alert; it is not worth
-    interrupting collection over.
+    interrupting collection over. Returns whether the ping arrived, for an
+    alarm that is raised only once. With no watcher set that is True, because
+    there is nobody to tell again.
     """
     if not HEARTBEAT_URL:
-        return
+        return True
 
     def _send() -> None:
         if body:
@@ -153,6 +155,8 @@ async def heartbeat(suffix: str = "", body: str = "") -> None:
         await asyncio.to_thread(_send)
     except Exception as error:
         logger.warning("heartbeat failed (%s), continuing anyway", type(error).__name__)
+        return False
+    return True
 
 
 class SpoolWriteError(OSError):
@@ -167,10 +171,15 @@ def known_by(entity: dict) -> tuple[str, str]:
     """The vehicle and timestamp a report is known by, whichever source sent it.
 
     A vehicle is known by the id it carries, which is the one the pipeline
-    reads, and by the entity's id only when it carries none.
+    reads, and by the entity's id only when it carries none. Raises KeyError
+    when it has neither: two vehicles with no name are not one vehicle, and
+    known by the same empty name the second's report would pass for a repeat
+    of the first's.
     """
     vehicle = entity.get("vehicle") or {}
-    named = (vehicle.get("vehicle") or {}).get("id") or entity["id"]
+    named = (vehicle.get("vehicle") or {}).get("id") or entity.get("id")
+    if named is None or named == "":
+        raise KeyError("id")
     return str(named), str(vehicle.get("timestamp"))
 
 
@@ -207,8 +216,12 @@ async def feed(
     is working, and is written unless `written` shows Swiftly got it to the
     archive first. `written` is shared with this feed's Swiftly task.
 
-    A message that cannot be read as a report is written as it arrived. The
-    archive is better off holding a line nothing can name than missing it.
+    A message that cannot be read as a report, or that names no vehicle, is
+    written as it arrived. The archive is better off holding a line nothing can
+    name than missing it. A message no line can hold is passed over, and the
+    connection kept for the reports that follow it. A report is read from the
+    line that will be written, so one that cannot be written is never counted
+    as written.
 
     One of these per feed, each holding its own backoff, so a rail connection
     that is flapping never delays the buses reconnecting.
@@ -235,6 +248,7 @@ async def feed(
             async with websockets.connect(url, close_timeout=1) as socket:
                 logger.info("[%s] connected", agency)
                 last_message = time.monotonic()
+                passed_over = False
 
                 while not stopping.is_set():
                     try:
@@ -261,7 +275,20 @@ async def feed(
                     # feeds asking about 2,500 times an hour between them.
                     backoff = 1.0
                     try:
-                        report = known_by(json.loads(message))
+                        line = one_line(message)
+                    except ValueError as error:
+                        # Said once for each connection. A server that sent
+                        # nothing else would otherwise fill the journal.
+                        if not passed_over:
+                            logger.warning(
+                                "[%s] passing over messages no line can hold (%s)",
+                                agency,
+                                type(error).__name__,
+                            )
+                            passed_over = True
+                        continue
+                    try:
+                        report = known_by(json.loads(line))
                     except ValueError, KeyError, TypeError, AttributeError:
                         report = None
                     if report is not None:
@@ -271,7 +298,7 @@ async def feed(
                         if not written.add(*report):
                             continue
                     try:
-                        spool.write(agency, message)
+                        spool.write(agency, line)
                     except OSError as error:
                         raise SpoolWriteError(
                             error.errno, f"spool write failed: {error}"
@@ -436,6 +463,10 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
     message gets the `route_code` Metro adds to its own, which is the routeId up
     to the first dash, so both sources put the same fields in the archive. A
     trip that names no route is recorded without one rather than dropped.
+
+    A vehicle with no id is left out and logged. A poll returns every vehicle
+    whether or not it has reported again, so with no name to tell its new
+    report from its last, the same line would be written with every poll.
     """
     # The status is read before the body, so a refusal cut off part way is still
     # a refusal. No redirect is followed, because each one is a request to
@@ -454,6 +485,7 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
         entities = response.json().get("entity", [])
 
     reports: dict[str, tuple[str, str]] = {}
+    unnamed = 0
     for entity in entities:
         vehicle = entity.get("vehicle") or {}
         trip = vehicle.get("trip")
@@ -462,8 +494,14 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
         route = trip.get("routeId")
         if route:
             entity["route_code"] = route.split("-")[0]
-        named, stamp = known_by(entity)
+        try:
+            named, stamp = known_by(entity)
+        except KeyError:
+            unnamed += 1
+            continue
         reports[named] = (stamp, json.dumps(entity, separators=(",", ":")))
+    if unnamed:
+        logger.warning("left out %d vehicles with no id in the answer from %s", unnamed, url)
     return reports
 
 
@@ -625,8 +663,8 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event, fresh: Counter[s
         quiet = stalled_feeds(silent, delivered, sources)
         for source in sorted(alarmed.difference(quiet)):
             logger.info("%s is delivering again", source)
+        alarmed.intersection_update(quiet)
         unannounced = [source for source in quiet if source not in alarmed]
-        alarmed = set(quiet)
         # A feed with nothing written is reported with every file. A source
         # that has stopped while the other still records its feed is reported
         # once: the watcher then goes back to up, so the other source failing
@@ -636,7 +674,10 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event, fresh: Counter[s
             # healthy: a thirty-second rail reconnect would then raise an alarm.
             names = ", ".join(stalled + quiet)
             logger.error("nothing new from %s in %d files, raising the alarm", names, SILENT_FILES)
-            await heartbeat("/fail", f"stalled ({SILENT_FILES} files): {names}")
+            # Counted as raised only when the watcher got it. A source's alarm
+            # is sent once, so one lost on the way has to be sent again.
+            if await heartbeat("/fail", f"stalled ({SILENT_FILES} files): {names}"):
+                alarmed.update(unannounced)
         else:
             # After compressing, not before, so a heartbeat means the whole
             # chain worked rather than just the socket. A compressor that had

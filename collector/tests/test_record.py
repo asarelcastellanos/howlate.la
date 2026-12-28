@@ -62,11 +62,20 @@ class Server:
     report in turn, counting up from 1, and each report is sent twice with the
     one before it repeated in between, as Metro repeats them. Without it, the
     same MESSAGE is sent over and over.
+
+    `opening` is sent first on every connection, as it is given.
     """
 
     def __init__(
-        self, *, burst: int, then_silent: bool = False, closes: bool = False, reports: float = 0
+        self,
+        *,
+        burst: int,
+        then_silent: bool = False,
+        closes: bool = False,
+        reports: float = 0,
+        opening: tuple[str | bytes, ...] = (),
     ):
+        self.opening = opening
         self.burst = burst
         self.then_silent = then_silent
         self.closes = closes
@@ -77,6 +86,9 @@ class Server:
     async def handle(self, socket):
         self.connections += 1
         try:
+            for message in self.opening:
+                await socket.send(message)
+
             for _ in range(self.burst):
                 await socket.send(MESSAGE)
                 await asyncio.sleep(0.05)
@@ -116,6 +128,12 @@ class Server:
     async def __aexit__(self, *_):
         self._server.close()
         await self._server.wait_closed()
+
+
+def recorded(spool: RotatingFile) -> list[dict]:
+    """Close the spool's file and return the lines it held."""
+    finished, _ = spool.close()
+    return [json.loads(line) for line in finished.read_text().splitlines()] if finished else []
 
 
 async def run_feed(server: Server, seconds: float, spool: RotatingFile) -> None:
@@ -182,6 +200,55 @@ async def test_socket_closed_at_once_is_retried_more_slowly(spool: RotatingFile)
     )
 
 
+async def run_feed_alone(server: Server, seconds: float) -> list[dict]:
+    """Run one websocket task into a spool of its own and return what was recorded."""
+    directory = Path(tempfile.mkdtemp())
+    try:
+        spool = RotatingFile(directory, rotate_seconds=3600)
+        await run_feed(server, seconds, spool)
+        return recorded(spool)
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+async def test_message_no_line_can_hold_is_passed_over() -> None:
+    """A message the archive cannot hold costs neither the connection nor the next report.
+
+    The third is a report in an encoding the archive does not write. Counted
+    as written, it would keep the same report out when it came readable.
+    """
+    report = websocket_report("9000", 1)
+    opening = (
+        "<html>\n502 Bad Gateway\n</html>",
+        b"\xff\xfe\x00\x01",
+        report.encode("utf-16"),
+        report,
+    )
+    async with Server(burst=0, opening=opening, reports=0.1) as server:
+        lines = await run_feed_alone(server, seconds=2)
+
+    assert server.connections == 1, (
+        f"a message no line can hold cost the connection: {server.connections} connections"
+    )
+    assert stamps_of(lines, "9000") == ["1"], (
+        f"expected the readable report once, got {stamps_of(lines, '9000')}"
+    )
+    assert len(stamps_of(lines, "7000")) >= 5, "the reports after it were not recorded"
+
+
+async def test_vehicles_with_no_name_are_not_taken_for_each_other() -> None:
+    """Two vehicles with an empty id and the same timestamp are still two reports."""
+    opening = tuple(
+        json.dumps({"id": named, "vehicle": {"trip": {"tripId": trip}, "timestamp": "100"}})
+        for trip, named in (("1", ""), ("2", ""), ("3", None), ("4", None))
+    )
+    async with Server(burst=0, opening=opening, then_silent=True) as server:
+        lines = await run_feed_alone(server, seconds=0.5)
+
+    trips = sorted(line["payload"]["vehicle"]["trip"]["tripId"] for line in lines)
+    assert trips == ["1", "2", "3", "4"], f"a report with no vehicle named was dropped: {trips}"
+
+
 async def test_total_silence_raises_the_alarm() -> None:
     """Nothing arriving from either feed has to reach the outside world.
 
@@ -227,11 +294,28 @@ async def test_one_quiet_source_is_reported_once() -> None:
     assert pings.bodies[-1] == "", f"a source delivering again was still named: {pings.bodies}"
 
 
+async def test_alarm_the_watcher_did_not_get_is_raised_again() -> None:
+    """A source's alarm is sent once, so the once has to be one that arrived."""
+    quiet = "LACMTA_Rail websocket"
+    others = tuple(source for source in SOURCES if source != quiet)
+    pings = await run_rotator((4.5, others), lost=1)
+
+    first = record.SILENT_FILES - 1
+    assert len(pings.sent) >= first + 3, f"too few files to tell: {pings.sent}"
+    assert pings.sent[first : first + 2] == ["/fail", "/fail"], (
+        f"an alarm that did not arrive was not sent again: {pings.sent}"
+    )
+    assert pings.sent.count("/fail") == 2, f"an alarm that arrived was sent again: {pings.sent}"
+    assert pings.bodies[first + 2] == f"still nothing new from {quiet}", (
+        f"the heartbeat after the alarm did not say the source was still away: {pings.bodies}"
+    )
+
+
 async def test_feed_stopping_after_one_of_its_sources_raises_the_alarm_again() -> None:
     """The alarm for a source must not use up the one for the feed it belongs to."""
     without_websocket = tuple(source for source in SOURCES if source != "LACMTA_Rail websocket")
     bus = tuple(source for source in SOURCES if source.startswith("LACMTA "))
-    pings = await run_rotator((3, without_websocket), (3, bus))
+    pings = await run_rotator((3, without_websocket), (4, bus))
 
     assert pings.sent[-2:] == ["/fail", "/fail"], (
         f"a feed with nothing written was not reported with every file: {pings.sent}"
@@ -252,7 +336,9 @@ def swiftly_body(timestamp: int, reporting: int = 3, answer: int = 0) -> bytes:
     last has nothing at all, and neither may reach the archive. The third and
     fourth are on trips that name no route, one by leaving the field out and one
     by sending null. Only the first `reporting` of the three on a trip carry
-    `timestamp`; the rest stay at zero.
+    `timestamp`; the rest stay at zero. The last two are on trips and have no id,
+    one by an empty entity id and one by a null vehicle id. Neither may reach the
+    archive, and neither may cost the poll its other vehicles.
 
     `answer` goes into the first vehicle's bearing and its entity id, so one
     answer can differ from the last in both without any vehicle having reported.
@@ -289,6 +375,14 @@ def swiftly_body(timestamp: int, reporting: int = 3, answer: int = 0) -> bytes:
                     },
                 },
                 {"id": "6100", "vehicle": None},
+                {"id": "", "vehicle": {"trip": {"tripId": "4"}, "timestamp": stamps[0]}},
+                {
+                    "vehicle": {
+                        "trip": {"tripId": "5"},
+                        "timestamp": stamps[0],
+                        "vehicle": {"id": None},
+                    }
+                },
             ],
         }
     ).encode()
@@ -422,24 +516,33 @@ async def run_swiftly(
         await asyncio.sleep(seconds)
         stopping.set()
         await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
-        finished, _ = spool.close()
-        return [json.loads(line) for line in finished.read_text().splitlines()] if finished else []
+        return recorded(spool)
     finally:
         routes.swiftly_url, routes.feed_url = originals
         shutil.rmtree(directory, ignore_errors=True)
 
 
 class Pings:
-    """Catches what the recorder would send to the monitoring service."""
+    """Catches what the recorder would send to the monitoring service.
+
+    The first `lost` alarms are caught and then reported as not having arrived.
+    """
+
+    def __init__(self, lost: int = 0) -> None:
+        self.lost = lost
 
     def __enter__(self) -> Pings:
         self.original = record.heartbeat
         self.sent: list[str] = []
         self.bodies: list[str] = []
 
-        async def capture(suffix: str = "", body: str = "") -> None:
+        async def capture(suffix: str = "", body: str = "") -> bool:
             self.sent.append(suffix)
             self.bodies.append(body)
+            if suffix == "/fail" and self.lost:
+                self.lost -= 1
+                return False
+            return True
 
         record.heartbeat = capture
         return self
@@ -451,16 +554,17 @@ class Pings:
 SOURCES = ("LACMTA websocket", "LACMTA Swiftly", "LACMTA_Rail websocket", "LACMTA_Rail Swiftly")
 
 
-async def run_rotator(*phases: tuple[float, tuple[str, ...]]) -> Pings:
+async def run_rotator(*phases: tuple[float, tuple[str, ...]], lost: int = 0) -> Pings:
     """Run the rotator through one phase after another and return what it sent.
 
     A phase is how long it lasts and the sources that deliver throughout it. A
-    feed is written to while either of its sources delivers.
+    feed is written to while either of its sources delivers. The first `lost`
+    alarms do not arrive.
     """
     fresh: Counter[str] = Counter()
     stopping = asyncio.Event()
     directory = Path(tempfile.mkdtemp())
-    with Pings() as pings:
+    with Pings(lost) as pings:
         try:
             spool = RotatingFile(directory, rotate_seconds=0.5)
             task = asyncio.create_task(record.rotator(spool, stopping, fresh))
@@ -478,8 +582,8 @@ async def run_rotator(*phases: tuple[float, tuple[str, ...]]) -> Pings:
     return pings
 
 
-def vehicle_of(line: dict) -> str:
-    return line["payload"]["vehicle"]["vehicle"]["id"]
+def vehicle_of(line: dict) -> str | None:
+    return (line["payload"]["vehicle"].get("vehicle") or {}).get("id")
 
 
 def stamps_of(lines: list[dict], vehicle: str) -> list[str]:
@@ -496,6 +600,7 @@ async def test_swiftly_records_each_report_once() -> None:
     assert unchanged.polls >= 2, f"expected repeated polls, got {unchanged.polls}"
     assert unchanged.keys == {"test-key"}, f"key not sent as Authorization: {unchanged.keys}"
     assert all(line.get("source") == "swiftly" for line in lines), "lines not marked as Swiftly's"
+    assert all(vehicle_of(line) for line in lines), "a vehicle with no id was written"
     assert sorted(vehicle_of(line) for line in lines) == ON_A_TRIP, (
         "expected each vehicle on a trip once, however many polls returned it"
     )
@@ -518,8 +623,8 @@ async def test_swiftly_records_each_report_once() -> None:
 async def test_report_already_written_is_not_news() -> None:
     """Swiftly handing back older answers in turn with newer ones has delivered nothing.
 
-    Taken for news, it would hold the websocket off and keep the alarms quiet
-    for as long as it went on, while nothing new was being recorded.
+    Taken for news, it would keep the alarms quiet for as long as it went on,
+    while nothing new was being recorded.
     """
     with Swiftly(script=(1, None, 1, 2, 1, 2)) as server:
         lines = await run_swiftly(server, seconds=2)
@@ -561,7 +666,7 @@ async def test_report_from_both_sources_is_written_once() -> None:
             lines = await run_swiftly(server, seconds=2.3, websocket=websocket, fresh=fresh)
 
     reports = [(vehicle_of(line), line["payload"]["vehicle"]["timestamp"]) for line in lines]
-    assert len(set(reports)) == len(reports), f"a report was written twice: {sorted(reports)}"
+    assert len(set(reports)) == len(reports), f"a report was written twice: {reports}"
     assert len(lines) < sum(fresh.values()), f"no report came from both sources: {fresh}"
 
     shared = [line for line in lines if vehicle_of(line) == "5816"]
@@ -586,9 +691,15 @@ async def test_stopped_source_does_not_hold_the_other_back() -> None:
     """Each source writes whatever the other has not, so one stopping costs only its own reports."""
     unnamed = json.loads(MESSAGE)
 
+    fresh: Counter[str] = Counter()
     async with Server(burst=1, reports=0.1) as websocket:
         with Swiftly() as frozen:
-            lines = await run_swiftly(frozen, seconds=2, websocket=websocket)
+            lines = await run_swiftly(frozen, seconds=2, websocket=websocket, fresh=fresh)
+
+    assert frozen.polls >= 3, f"expected repeated polls, got {frozen.polls}"
+    assert fresh["LACMTA Swiftly"] == len(ON_A_TRIP), (
+        f"a Swiftly with nothing new was counted as delivering: {fresh['LACMTA Swiftly']} reports"
+    )
 
     assert unnamed in [line["payload"] for line in lines], (
         "a message that names no vehicle was dropped"
@@ -893,6 +1004,29 @@ def test_refusal_is_remembered_across_a_restart() -> None:
     record.SWIFTLY_REFUSED_FILE.unlink()
 
 
+def test_report_is_known_the_same_from_either_source() -> None:
+    """A number from one source and the same in text from the other are one report."""
+    as_text = {"id": "5816", "vehicle": {"vehicle": {"id": "5816"}, "timestamp": "100"}}
+    as_numbers = {"id": "another", "vehicle": {"vehicle": {"id": 5816}, "timestamp": 100}}
+    assert record.known_by(as_text) == record.known_by(as_numbers) == ("5816", "100")
+
+    by_entity = {"id": "5816", "vehicle": {"timestamp": "100"}}
+    assert record.known_by(by_entity) == ("5816", "100"), "the entity's id was not used"
+
+    stamped = {"timestamp": "100"}
+    for unnamed in (
+        {"id": "", "vehicle": stamped},
+        {"id": None, "vehicle": stamped},
+        {"vehicle": stamped},
+        {"id": "", "vehicle": {"vehicle": {"id": ""}, "timestamp": "100"}},
+    ):
+        try:
+            known = record.known_by(unnamed)
+        except KeyError:
+            continue
+        raise AssertionError(f"a report that names no vehicle was known as {known}")
+
+
 def test_report_is_known_while_it_is_among_the_last_few() -> None:
     """A repeat is told from a new report for as long as the report is remembered."""
     seen = record.Seen()
@@ -953,9 +1087,21 @@ async def main() -> int:
             "a socket closed at once is retried more slowly",
             test_socket_closed_at_once_is_retried_more_slowly(spool),
         ),
+        (
+            "a message no line can hold is passed over",
+            test_message_no_line_can_hold_is_passed_over(),
+        ),
+        (
+            "vehicles with no name are not taken for each other",
+            test_vehicles_with_no_name_are_not_taken_for_each_other(),
+        ),
         ("total silence raises the alarm", test_total_silence_raises_the_alarm()),
         ("no alarm while data flows", test_alarm_stays_quiet_while_data_flows()),
         ("one quiet source is reported once", test_one_quiet_source_is_reported_once()),
+        (
+            "an alarm the watcher did not get is raised again",
+            test_alarm_the_watcher_did_not_get_is_raised_again(),
+        ),
         (
             "a feed stopping after one of its sources raises the alarm again",
             test_feed_stopping_after_one_of_its_sources_raises_the_alarm_again(),
@@ -996,6 +1142,10 @@ async def main() -> int:
         ),
     ]
     checks = [
+        (
+            "a report is known the same from either source",
+            test_report_is_known_the_same_from_either_source,
+        ),
         (
             "a report is known while it is among the last few",
             test_report_is_known_while_it_is_among_the_last_few,

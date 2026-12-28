@@ -87,24 +87,33 @@ over 24 hours from 00:17 UTC on 27 December 2026.
   (`LACMTA_Rail`) and sources (`LACMTA_Rail websocket`, `LACMTA_Rail Swiftly`).
   A feed is named when nothing was written for it, and the heartbeat reports
   `/fail` with every file until it returns. A source is named when it has
-  delivered no report it had not delivered before while the feed's other source
-  still records it. Swiftly answering every poll with reports it has already
-  delivered counts as delivering nothing. That is reported `/fail` once. The
-  heartbeats after it succeed and carry `still nothing new from ...` in their
-  body, so the check goes back to up while the source is still away, and the
-  other source failing later raises an alarm of its own. `... is delivering
-  again` in the log marks the return. While the websocket is away the archive
-  holds what Swiftly delivers, which was 47.2% of train reports and 99.4% of bus
-  reports over 24 hours from 00:17 UTC on 27 December 2026. While Swiftly is
-  away it holds what the websocket delivers, 94.5% and 98.8%.
+  delivered no report it had not delivered before, whether or not its feed is
+  still written. Swiftly answering every poll with reports it has already
+  delivered counts as delivering nothing. A source away while the feed's other
+  source still records it is reported `/fail` once, and again with the next
+  file if that ping did not arrive. The heartbeats after it succeed and carry
+  `still nothing new from ...` in their body, so the check goes back to up
+  while the source is still away, and the other source failing later raises an
+  alarm of its own. One exception: a second source that stops in the file
+  right after the first is reported while the check is still down, so it
+  sends no notification of its own and is named in the heartbeats that follow.
+  `... is delivering again` in the log marks the return. While the websocket is
+  away the archive holds what Swiftly delivers, which was 47.2% of train
+  reports and 99.4% of bus reports over 24 hours from 00:17 UTC on 27 December
+  2026. While Swiftly is away it holds what the websocket delivers, 94.5% and
+  98.8%.
 - **How the two sources are recorded:** Both are written, each report once,
   from whichever source delivers it first. Lines from Swiftly carry
   `"source":"swiftly"` in the archive and lines from the websocket carry no
   `source`. The recorder remembers the last 8 reports of each vehicle, so a
   report that arrives again after 8 newer ones, or after a restart, can be
   written a second time. A websocket message that names no vehicle is written
-  as it arrives. Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is
-  recorded, and an outage of it goes unrecorded.
+  as it arrives. One that no line can hold, because it is not UTF-8 or has line
+  breaks and is not JSON, is passed over, and the log says `passing over
+  messages no line can hold` once for that connection. A vehicle Swiftly sends
+  with no id is left out, and the log says `left out N vehicles with no id`.
+  Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an
+  outage of it goes unrecorded.
 - **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted
   more requests than it allows, and the recorder heartbeat reports `/fail`.
   Both feeds stop polling for the time named, and the websocket keeps being
