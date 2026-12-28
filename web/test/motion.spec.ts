@@ -1,4 +1,4 @@
-import { suspension } from '../src/vehicleModel';
+import { hitsCar, suspension } from '../src/vehicleModel';
 import {test,expect} from '@playwright/test';
 import {matchTrack, advance, position, heading, opacity, playing} from '../src/motion';
 
@@ -112,7 +112,11 @@ test('zooming out enlarges vehicles without separating the train cars',async()=>
   expect(modelScale(20,false)).toBe(1.22);
   expect(modelScale(19,true)).toBe(1.1);
   expect(modelScale(18,false)).toBeGreaterThan(1);
-  expect(modelScale(12,false)).toBeCloseTo(4.7824,3);
+  for(const zoom of [9,10,12,14,16,18]) {
+    const pixelsPerMeter=2**zoom/64900;
+    expect(modelScale(zoom,false)*12*pixelsPerMeter).toBeGreaterThanOrEqual(12);
+    expect(modelScale(zoom,true)*36*pixelsPerMeter).toBeGreaterThan(19);
+  }
   const scale=modelScale(16,true);
   expect(scale).toBeCloseTo(2.2176,3);
   const motion=advance(matchTrack([[[0,0],[.002,0]]],[.001,0])!,100,100)!;
@@ -224,4 +228,14 @@ test('only a bus keeps bouncing at rest and resumes from the same lift',()=>{
     else expect(Math.abs(held-start)).toBeGreaterThan(.01);
     expect(lift(4.001,rail,reduced,266)).toBeCloseTo(held,4);
   }
+});
+
+test('model taps cover a tilted roof and ends without selecting empty corners',()=>{
+  const matrix=new Float32Array([.1,.1,0,0, .1,-.1,0,0, 0,.1,0,0, 0,0,0,1]);
+  const hit=(x:number,y:number)=>hitsCar(matrix,false,x,y,200,200);
+  expect(hit(100,100)).toBe(true);
+  expect(hit(100,64)).toBe(true);
+  expect(hit(160,160)).toBe(true);
+  expect(hit(40,150)).toBe(false);
+  expect(hit(190,190)).toBe(false);
 });
