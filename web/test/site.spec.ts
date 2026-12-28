@@ -7,6 +7,8 @@ test('the page describes itself to search engines and link previews',async({requ
   const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
   expect(description).toMatch(/^An independent record of how LA Metro/);
   expect(html).toContain(`<meta property="og:description" content="${description}"`);
+  for (const [property,content] of [['og:title','HowLate.LA'],['og:type','website'],['og:site_name','HowLate.LA']])
+    expect(html).toContain(`<meta property="${property}" content="${content}"`);
 });
 
 test('crawlers and browsers get real files, not the homepage',async({request})=>{
@@ -46,11 +48,22 @@ test('the 404 page has the homepage\'s header, and only its logo links home',asy
 });
 
 test('the 404 page centers its message in the space under the header',async({page})=>{
-  await page.goto('/404.html');
-  const box = async(selector:string)=>(await page.locator(selector).boundingBox())!;
-  const [header,heading,link] = [await box('header'),await box('h1'),await box('main a')];
-  const view = page.viewportSize()!;
-  // The link is only as wide as its text, so its middle is where the text sits.
-  expect(link.x+link.width/2).toBeCloseTo(view.width/2,0);
-  expect((heading.y+link.y+link.height)/2).toBeCloseTo((header.y+header.height+view.height)/2,0);
+  // The narrow one wraps the headline, so its lines have to be centered too.
+  for (const view of [{width:1280,height:720},{width:320,height:640}]) {
+    await page.setViewportSize(view);
+    await page.goto('/404.html');
+    // Across, by where the text sits: a box can span the page with its text at one side.
+    for (const selector of ['h1','main p','main a']) {
+      const middle = await page.locator(selector).evaluate(element=>{
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const {left,right} = range.getBoundingClientRect();
+        return (left+right)/2;
+      });
+      expect(middle,`${selector} at ${view.width}`).toBeCloseTo(view.width/2,0);
+    }
+    const box = async(selector:string)=>(await page.locator(selector).boundingBox())!;
+    const [header,heading,link] = [await box('header'),await box('h1'),await box('main a')];
+    expect((heading.y+link.y+link.height)/2,`down at ${view.width}`).toBeCloseTo((header.y+header.height+view.height)/2,0);
+  }
 });
