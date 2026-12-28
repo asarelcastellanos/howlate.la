@@ -113,12 +113,11 @@ test('the map filters and responds while the basemap is still loading',async({pa
   }).toPass({timeout:5000});
   await page.keyboard.press('Escape');
 
-  const filter = page.getByRole('button',{name:'Route filters'});
-  await filter.click();
-  await page.getByLabel('Filter route list').fill('720');
+  await page.getByRole('button',{name:/^Layers/}).click();
+  await page.getByLabel('Search lines or streets').fill('720');
   await page.getByRole('button',{name:'Only Line 720'}).click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','0',{timeout:2000});
-  await page.getByLabel('Filter route list').fill('20');
+  await page.getByLabel('Search lines or streets').fill('20');
   await page.getByRole('button',{name:'Only Line 20',exact:true}).click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:2000});
   await page.keyboard.press('Escape');
@@ -138,7 +137,7 @@ for (const failure of ['fail','stall']) {
     await open(page);
     await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
     await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
-    await page.getByRole('button',{name:'Close map'}).click();
+    await page.getByRole('button',{name:'Back'}).click();
     await expect(page.locator('dialog.full')).toHaveCount(0);
     await page.getByText('Open full map').click();
     await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
@@ -383,11 +382,15 @@ test('surface and underground views separate buses from trains without changing 
   ]}));
   await page.goto('/#map');
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
-  await page.getByRole('button',{name:'Layers'}).click();
+  await page.getByRole('button',{name:/^Layers/}).click();
   for (const name of ['Underground','Surface','All levels']) {
     await page.getByRole('radio',{name}).click();
     await expect(vehicles(page)).toHaveAttribute('data-vehicles',name==='All levels'?'2':'1');
-    await expect(page.locator('.filter-label')).toHaveText('All routes');
+    for (const layer of ['Rail','Busways','Rapid','Local']) {
+      await expect(page.getByRole('switch',{name:layer})).toHaveAttribute('aria-checked','true');
+    }
+    if (name==='All levels') await expect(page.locator('.active-filter-summary')).toHaveCount(0);
+    else await expect(page.locator('.active-filter-summary')).toHaveText(name);
   }
 });
 

@@ -92,11 +92,11 @@ test('a basemap that fails leaves a note while routes and controls keep working'
   await openMap(page);
   await expect(page.locator('.map-note').filter({hasText:'Street map'})).toContainText('Street map is unavailable. Routes and vehicles still work.');
   await expect(mapStatus(page)).toHaveCount(0);
-  const filter = page.getByRole('button',{name:'Route filters'});
-  await filter.click();
-  await page.getByLabel('Filter route list').fill('720');
+  await page.getByRole('button',{name:/^Layers/}).click();
+  await page.getByLabel('Search lines or streets').fill('720');
   await page.getByRole('button',{name:'Only Line 720'}).click();
-  await expect(filter).toContainText('Line 720');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.active-filter-summary')).toHaveText('Line 720');
 });
 
 test('bus stops report a failed download, show loading while retrying, and load on Retry',async({page})=>{
@@ -232,8 +232,8 @@ function fakeLocation(page:Page, initial:PermissionState) {
   },initial);
 }
 const blocked = 'Location access is blocked. Allow it in your browser settings.';
-const notAllowed = 'Location access was not allowed. Tap My location to ask again.';
-const stillWaiting = 'Still waiting for location access. Answer your browser’s prompt, or tap My location to ask again.';
+const notAllowed = 'Location access was not allowed. Tap Near me to ask again.';
+const stillWaiting = 'Still waiting for location access. Answer your browser’s prompt, or tap Near me to ask again.';
 
 for (const outcome of ['found','blocked','dismissed'] as const) {
   test(`finding the rider shows progress, then the rider is ${outcome}`,async({page})=>{
@@ -363,7 +363,7 @@ for (const width of [390,1440]) {
     await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['paused']));
     await page.waitForTimeout(400);
 
-    await page.getByRole('button',{name:'Close map'}).click();
+    await page.getByRole('button',{name:'Back'}).click();
     await expect(page.locator('dialog.full')).toHaveCount(0);
     // On a phone the button that opened the map sits below the search bar.
     await page.evaluate(()=>scrollTo(0,0));

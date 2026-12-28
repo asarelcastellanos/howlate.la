@@ -24,10 +24,14 @@ test('reject invalid camera values and ignore malformed or hidden trips',()=>{
 });
 
 test('legacy map links still open their filters',async({page})=>{
-  for (const [hash,label] of [['#map','All routes'],['#map=A,B','2 of'],['#map=none','No routes'],['#map=!A','113 of']]) {
+  await page.goto('/#map');
+  await page.reload();
+  await expect(page.locator('.bottom-bar')).toBeVisible();
+  await expect(page.locator('.active-filter-summary')).toHaveCount(0);
+  for (const [hash,label] of [['#map=A,B','2 of 114 lines'],['#map=none','No lines'],['#map=!A','113 of 114 lines']]) {
     await page.goto('/'+hash);
     await page.reload();
-    await expect(page.locator('.filter-label')).toContainText(label);
+    await expect(page.locator('.active-filter-summary')).toHaveText(label);
   }
 });
 
@@ -37,7 +41,7 @@ test('a shared view opens its level and offers manual copying without the clipbo
     Object.defineProperty(navigator,'clipboard',{value:undefined});
   });
   await page.goto('/?place=hill#map=20;v=-118.25,34.05,15,56,-18,1');
-  await page.getByRole('button',{name:'Layers'}).click();
+  await page.getByRole('button',{name:/^Layers/}).click();
   await expect(page.getByRole('radio',{name:'Surface'})).toHaveAttribute('aria-checked','true');
   await page.keyboard.press('Escape');
   await expect(page.getByLabel('Toggle 3D view')).toHaveAttribute('aria-pressed','true');
