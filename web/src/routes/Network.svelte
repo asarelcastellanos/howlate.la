@@ -908,6 +908,9 @@
       view.once('style.load', () => {
         if (signal.aborted) return;
         runtime.registerVehicleIcons(view);
+        // Keep the symbols as hit targets for clicks and hover.
+        view.addLayer(runtime.fleetLayer(view,()=>({markers:sent,values:sentValues}),originFor));
+        view.setPaintProperty('vehicles','icon-opacity',0);
         status = '';
         ready = true;
         const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,hint=>stopHint=hint);
