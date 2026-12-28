@@ -9,7 +9,7 @@ const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:
 // A combined line such as 235/236 reports under one of its numbers, and not always the first.
 const lines = new Map(routes.flatMap(r => (codes[r.line] ?? r.line).split('/').map(code => [code, r] as const)));
 type Fix = { direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
-export type Vehicle = Fix & { id:string; motion:Motion };
+export type Vehicle = Fix & { id:string; reported?:boolean; motion:Motion };
 
 export function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
   if (!Array.isArray(row)) return;
@@ -72,12 +72,16 @@ export function subscribe(
         return end();
       }
       const now = Date.now();
+      for (const v of fleet.values()) v.reported=false;
       for (const row of rows) {
         const parsed = readFix(row,now);
         if (!parsed) continue;
         const {id,fix} = parsed;
         const old = fleet.get(id);
-        if (old && old.time >= fix.time) continue;
+        if (old && old.time >= fix.time) {
+          old.reported=true;
+          continue;
+        }
         let paths = network.paths.get(fix.line);
         if (!paths) continue;
         if (fix.direction !== undefined) {
@@ -100,7 +104,7 @@ export function subscribe(
         }
         if (!match) continue;
         const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,fix.direction!==undefined);
-        if (motion) fleet.set(id,{id,...fix,motion});
+        if (motion) fleet.set(id,{id,...fix,motion,reported:true});
       }
     } catch {
       // The age check below also applies after a failed request.

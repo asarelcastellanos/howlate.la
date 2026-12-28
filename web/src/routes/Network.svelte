@@ -41,6 +41,16 @@
   let atNetworkLimit = $state(false);
   let waitingForFix = $state(false);
   let signalNote = $state('');
+  let tour = $state<{line:string,rail:boolean,color:string,text:string}>();
+  let exploreButton=$state<HTMLButtonElement>();
+  let startExplore=()=>{};
+  let notice=$state('');
+  let noticeTimer=0;
+  function notify(message:string) {
+    clearTimeout(noticeTimer);
+    notice=message;
+    noticeTimer=window.setTimeout(()=>notice='',4000);
+  }
   let followedRail = false;
   let chasing = $state(false);
   type Angle = 'Side' | 'Behind';
@@ -403,11 +413,58 @@
     let pickModel:((x:number,y:number)=>string|undefined)|undefined;
     let models=false;
     let meshLoad:Promise<void>|undefined;
-    function onLevel(v:Vehicle,now:number) {
-      if (level==='All levels' || v.id===following) return true;
+    function onLevel(v:Vehicle,now:number,includeFollow=true) {
+      if (level==='All levels' || (includeFollow && v.id===following)) return true;
       const underground=v.rail && !!sectionAt?.(v.line,rt.position(v.motion,now))?.tunnel;
       return underground===(level==='Underground');
     }
+
+    let stopTour:(()=>void)|undefined;
+    let ignoreClick=false;
+    function exitExplore(event?:Event) {
+      if (!stopTour) return;
+      if (event?.type==='pointerdown') ignoreClick=true;
+      event?.preventDefault();
+      event?.stopImmediatePropagation();
+      stopTour();
+      stopTour=undefined;
+      tour=undefined;
+      notice='';
+      view3d=!!map && map.getPitch()>8;
+      syncBuildingsVisibility(view3d);
+      tick().then(()=>exploreButton?.focus({preventScroll:true}));
+    }
+    window.addEventListener('pointerdown',()=>ignoreClick=false,{capture:true,signal});
+    window.addEventListener('click',event=>{
+      if (ignoreClick && event.detail) {
+        ignoreClick=false;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }
+    },{capture:true,signal});
+    for (const name of ['pointerdown','wheel','keydown','touchstart']) {
+      window.addEventListener(name,exitExplore,{capture:true,passive:false,signal});
+    }
+    startExplore=()=>{
+      if (!map || !ready || stopTour) return;
+      stopTour=rt.explore(map,()=>fleet,v=>v.reported!==false && activeLines.has(v.line) && onLevel(v,clock(),false),
+        ()=>reduced.matches || lowPower, value=>{
+          if (!tour) {
+            dismiss();
+            locationRequest++;
+            locating=false;
+            view3d=true;
+            tour=value;
+            syncBuildingsVisibility(true);
+            notify('Tap or press any key to exit Explore');
+            map?.getCanvas().focus({preventScroll:true});
+          }
+          tour=value;
+        },()=>{
+          exitExplore();
+          notify('No moving vehicles on these lines right now. Try again shortly.');
+        });
+    };
 
     function syncModels() {
       const view=map;
@@ -635,7 +692,7 @@
       map.setLayoutProperty('vehicles-halo','icon-size',rt.vehicleSize(show,true));
       map.setPaintProperty('buildings-3d','fill-extrusion-opacity-transition',
         {duration:reduced.matches ? 0 : 240});
-      map.setPaintProperty('buildings-3d','fill-extrusion-opacity',show ? chasing ? .18 : .58 : 0);
+      map.setPaintProperty('buildings-3d','fill-extrusion-opacity',show ? chasing || tour ? .18 : .58 : 0);
     }
 
     toggle3d = () => {
@@ -863,6 +920,7 @@
       });
     };
     stopLive = () => {
+      exitExplore();
       liveSession++;
       clearInterval(liveTimer);
       cancelAnimationFrame(rafId);
@@ -1221,12 +1279,13 @@
     };
     reduced.addEventListener('change',()=>{
       discrete = reduced.matches;
+      if (tour && discrete) map?.stop();
       updateDetails();
       refresh();
     },{signal});
     const initial = readMapHash();
     if (initial.open) void expand('', false, initial.lines);
-    return () => { clearTimeout(followTimer); clearTimeout(promptTimer); stopLive(); controller.abort(); map?.remove(); };
+    return () => { clearTimeout(noticeTimer); clearTimeout(followTimer); clearTimeout(promptTimer); stopLive(); controller.abort(); map?.remove(); };
   });
 </script>
 
@@ -1237,7 +1296,7 @@
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} class={{full}} aria-label="Metro route explorer" oncancel={e => {
+  <dialog open bind:this={shell} class={{full,exploring:!!tour}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
     if (filtersOpen) filtersOpen = false;
     else if (detail) dismiss();
@@ -1338,6 +1397,18 @@
           </select>
         </label>
       {/if}
+      {#if ready && !filtersOpen}
+        <div class="map-actions">
+          {#if hasLive}<button bind:this={exploreButton} onclick={()=>startExplore()}><Compass size={17}/>Explore</button>{/if}
+        </div>
+      {/if}
+      {#if tour}
+        <div class="tour-caption" aria-live="off">
+          <span class={['route-tag',{rail:tour.rail,dark:['C','E','K','J'].includes(tour.line)}]} style={`--badge:${tour.color}`}>{tour.line}</span>
+          {tour.text}
+        </div>
+      {/if}
+      <div role="status" class="map-notice">{notice}</div>
       <div class="map-controls">
         {#if Math.abs(bearing) > 2}
           <button class="map-fab" aria-label="Reset north" onclick={() => resetNorth()}>
