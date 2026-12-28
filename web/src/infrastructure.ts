@@ -1,14 +1,14 @@
 import { stopColors } from './busColor';
 import type { Map, GeoJSONSource, ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
 import { roofs, type Roof } from './roofs';
-import routes from './routes.json';
 import type { Stop } from './details';
 
 type Solid={type:"Feature",geometry:{type:"Polygon",coordinates:number[][][]},properties:{base:number,height:number,color:string}};
 
-// At LA's latitude a metre spans about four CSS pixels at zoom 18.
-function metres(width:number):ExpressionSpecification {
-  return ['interpolate',['exponential',2],['zoom'],15,width*1.1,16,width*1.1,17,width*2.02,21,width*32.32];
+// Keep a visible floor at city scale, then follow the physical track width.
+function bedWidth(edge:number):ExpressionSpecification {
+  return ['interpolate',['exponential',2],['zoom'],9,4+edge,12,5+edge,14,6+edge,
+    16,7+edge,17,9+edge,18,16+edge,21,128+edge];
 }
 
 export type Level = 'All levels'|'Surface'|'Underground';
@@ -30,7 +30,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     map.addLayer({id,source,type:'fill-extrusion',minzoom,paint:{
       'fill-extrusion-color':['get','color'],'fill-extrusion-base':elevation('base'),
       'fill-extrusion-height':elevation('height'),'fill-extrusion-vertical-gradient':false,
-    }},id==='tube' || id==='steel' ? 'street-halo':'curved-roofs');
+    }},id==='tube' ? 'street-halo':'curved-roofs');
   };
 
   function rails() {
@@ -45,24 +45,23 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
         }
         map.triggerRepaint();
       });
-      // A single shared stroke prevents the last route drawn from winning.
-      for (const id of ['overview-rail','shared-base','shared-stripe','underground']) {
-        map.addLayer({id,type:'line',source:'trackwork',maxzoom:16,
-          paint:id==='underground' ? {'line-color':'#fff','line-width':1.6,'line-dasharray':[2,3]} :
-            {'line-color':'#697683','line-width':id==='overview-rail' ? 4 : ['interpolate',['linear'],['zoom'],9,5,14,8,16,9],
-              ...(id==='shared-stripe' ? {'line-dasharray':[1.8,1.8]} : {})}
-        },'street-halo');
+      for (const kind of ['tunnel','track']) {
+        const covered=kind==='tunnel';
+        for (const [layer,edge,color] of [
+          ['lip',2,'#fafaf8'],['shadow',0,covered?'#666b70':'#181b1e'],
+          ['floor',-1.5,covered?'#a8adb1':'#43474a'],
+        ] as const) {
+          map.addLayer({id:kind+'-'+layer,type:'line',source:'trackwork',
+            layout:{'line-cap':'round','line-join':'round'},
+            paint:{'line-color':color,'line-width':bedWidth(edge),
+              'line-translate':layer==='floor'?[0,.65]:[0,0],
+              'line-blur':layer==='floor'?1.2:0}
+          },covered?'street-halo':'buildings-3d');
+        }
       }
-      for(const [id,width,color,offset] of [
-        ['route-bed',3.95,'#666',0],['second-bed',1.975,'#666',.9875],
-        ['ballast',2.75,'#b4ada4',0],['ties',2.65,'#776f68',0],
-        ['west-rail',.19,'#343c44',-.7175],['east-rail',.19,'#343c44',.7175],
-      ] as const) {
-        map.addLayer({id,type:'line',source:'trackwork',minzoom:15,
-          paint:{'line-color':color,'line-width':metres(width),'line-offset':metres(offset),
-            ...(id.endsWith('ties') ? {'line-dasharray':[.1,.2]} : {})}
-        },'street-halo');
-      }
+      map.addLayer({id:'underground',type:'line',source:'trackwork',
+        paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,4]}
+      },'street-halo');
       map.addLayer({id:'tunnel-label',type:'symbol',source:'trackwork',minzoom:14,
         layout:{'symbol-placement':'line','symbol-spacing':430,'text-field':'UNDERGROUND',
           'text-font':['Noto Sans Bold'],'text-size':10,'text-letter-spacing':.1,
@@ -82,27 +81,15 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     map.setLayoutProperty('tube','visibility',mode==='Surface'?'none':'visible');
     map.setLayoutProperty('underground','visibility',mode==='Surface'?'none':'visible');
     const served:FilterSpecification=['any',...lines.map((line):ExpressionSpecification=>['in',line,['get','lines']])];
-    const shared:FilterSpecification=['in',['get','lines'],['literal',
-      ['AE','BD','CK'].filter(pair=>[...pair].every(hasLine))]];
-    const active=routes.filter(route=>route.rail && hasLine(route.line));
-    function paint(order:typeof active) {
-      let color:string|ExpressionSpecification='#697683';
-      for (const route of order) {
-        color=['case',['in',route.line,['get','lines']],route.color,color];
+    for (const kind of ['track','tunnel']) {
+      const visible=mode==='All levels' || (mode==='Underground')===(kind==='tunnel');
+      for (const layer of ['lip','shadow','floor']) {
+        const id=kind+'-'+layer;
+        map.setFilter(id,['all',served,['==',['get','kind'],kind]]);
+        map.setLayoutProperty(id,'visibility',visible?'visible':'none');
       }
-      return color;
     }
-    const first=paint(active), second=paint([...active].reverse());
-    const line:FilterSpecification=mode==='All levels' ? ['==',['geometry-type'],'LineString'] :
-      ['==',['get','kind'],mode==='Surface'?'track':'tunnel'];
     const tunnel:FilterSpecification=['==',['get','kind'],'tunnel'];
-    for (const id of ['shared-base','shared-stripe','second-bed']) {
-      map.setFilter(id,['all',line,shared]);
-      map.setPaintProperty(id,'line-color',id==='shared-base'?first:second);
-    }
-    map.setPaintProperty('route-bed','line-color',first);
-    map.setPaintProperty('overview-rail','line-color',first);
-    for(const id of ['overview-rail','route-bed','west-rail','east-rail','ballast','ties']) map.setFilter(id,['all',served,line]);
     map.setFilter('underground',['all',served,tunnel]);
     map.setFilter('tunnel-label',['all',served,tunnel]);
     map.setLayoutProperty('tunnel-label','visibility',mode==='All levels'?'visible':'none');
@@ -110,44 +97,6 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     map.setFilter('portals',['all',served,['in',['get','kind'],['literal',['wall']]]]);
     map.setFilter('tube',['all',served,['==',['get','kind'],'cutaway']]);
   }
-
-  // Only extrude the steel in street views. The same rails stay legible as
-  // map-scale lines while zooming and before the local geometry has loaded.
-  function steel() {
-    if (signal.aborted || map.getZoom()<18 || !map.getSource('trackwork')) return;
-    const features:Solid[]=[];
-    for (const f of map.querySourceFeatures('trackwork',{filter:['==',['geometry-type'],'LineString']})) {
-      if(level()!=='All levels' && (level()==='Underground')!==(f.properties.kind==='tunnel')) continue;
-      if (![...String(f.properties.lines)].some(hasLine)) continue;
-      const paths=f.geometry.type==='LineString' ? [f.geometry.coordinates] :
-        f.geometry.type==='MultiLineString' ? f.geometry.coordinates : [];
-      for (const path of paths) {
-        for (let i=1;i<path.length;i++) {
-          const [x,y]=path[i-1], [u,v]=path[i];
-          const dx=(u-x)*92300,dy=(v-y)*110930;
-          const length=Math.hypot(dx,dy);
-          if (length<.01) continue;
-          for (const side of [-1,1]) {
-            const offset=(a:number,b:number,d:number)=>[a-dy/length*d/92300,b+dx/length*d/110930];
-            const left=side*.7175-.092,right=side*.7175+.092;
-            const ring=[offset(x,y,left),offset(u,v,left),offset(u,v,right),offset(x,y,right)];
-            ring.push(ring[0]);
-            features.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},
-              properties:{base:0,height:.16,color:'#515962'}});
-          }
-        }
-      }
-    }
-    if (!map.getSource('steel')) {
-      map.addSource('steel',{type:'geojson',data:{type:'FeatureCollection',features:[]},maxzoom:21,tolerance:0});
-      structures('steel','steel',18);
-    }
-    map.getSource<GeoJSONSource>('steel')?.setData({type:'FeatureCollection',features});
-  }
-
-  map.on('sourcedata',event=>{
-    if (event.sourceId==='trackwork' && event.isSourceLoaded && !map.isMoving()) steel();
-  });
 
   function streetStops() {
     if (signal.aborted || map.getZoom()<15) return;
@@ -206,7 +155,6 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
 
   return (stops:Stop[])=>{
     rails();
-    steel();
     visible=stops;
     if (map.getZoom()<15 || loading) return;
     if (furniture) return streetStops();

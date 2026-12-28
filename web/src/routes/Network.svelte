@@ -329,8 +329,8 @@
       const bus:number|ExpressionSpecification=focus ? ['case',['==',['get','line'],focus],.8,.08] : 1;
       // Shared street segments have identical vertices and opaque paint.
       // They read as a single corridor, including when several lines are selected.
-      map.setPaintProperty('routes','line-color',allEnabled && !focus ?
-        ['case',['get','rail'],['get','color'],'#df9566'] : ['get','color']);
+      map.setPaintProperty('routes','line-color',['case',['get','rail'],'#43474a',
+        allEnabled && !focus ? '#df9566' : ['get','color']]);
       map.setPaintProperty('routes','line-opacity',['case',['get','rail'],tracksReady?0:1,bus]);
       map.setPaintProperty('street-halo','line-opacity',focus ? .12 : .86);
     }
@@ -1032,7 +1032,7 @@
       const routesLayer = {
         id:'routes',type:'line',source:'metro',
         layout:{'line-join':'round','line-cap':'round','line-sort-key':['case',['get','rail'],1,0]},
-        paint:{'line-color':['get','color'],'line-width':['case',['get','rail'],4,1.5],
+        paint:{'line-color':['case',['get','rail'],'#43474a',['get','color']],'line-width':['case',['get','rail'],4,1.5],
           'line-opacity':['case',['get','rail'],1,0.55]},
       };
       const streetHalo = {
