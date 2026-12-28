@@ -81,7 +81,7 @@ function pointAt(track:Track, d:number) {
   return [a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1])];
 }
 
-function movingBackward(m:Motion,now:number) {
+export function movingBackward(m:Motion,now:number) {
   if (m.samples.length < 2) return false;
   const cursor = now-playbackDelay;
   for (let i=1;i<m.samples.length;i++) {

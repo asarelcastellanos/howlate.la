@@ -19,7 +19,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/No matching/)).toBeVisible();
     await page.getByRole('button',{name:'A Line', exact:true}).click();
     await expect(search).toHaveValue('A Line');
-    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.getByRole('region',{name:'Map',exact:true})).toBeVisible();
     await expect(page.locator('dialog .map-status')).toHaveCount(0,{timeout:15000});
     const filterBtn = page.getByRole('button',{name:'Route filters'});
     await expect(filterBtn).toContainText('A Line');

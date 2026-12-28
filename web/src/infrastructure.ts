@@ -52,7 +52,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
           ['floor',-1.5,covered?'#a8adb1':'#43474a'],
         ] as const) {
           map.addLayer({id:kind+'-'+layer,type:'line',source:'trackwork',
-            layout:{'line-cap':'round','line-join':'round'},
+            layout:{'line-cap':'butt','line-join':'round'},
             paint:{'line-color':color,'line-width':bedWidth(edge),
               'line-translate':layer==='floor'?[0,.65]:[0,0],
               'line-blur':layer==='floor'?1.2:0}
@@ -71,6 +71,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
       structures('platforms','trackwork',15);
       structures('portals','trackwork',16);
       structures('tube','trackwork',16);
+      map.moveLayer('underground','street-halo');
 
     }
     const mode=level();

@@ -453,6 +453,7 @@
     };
 
     let pickModel:((x:number,y:number)=>string|undefined)|undefined;
+    let modelBounds:(()=>globalThis.Map<string,import('../trainLabels').VehicleFootprint>)|undefined;
     let models=false;
     let meshLoad:Promise<void>|undefined;
     function onLevel(v:Vehicle,now:number,includeFollow=true) {
@@ -474,6 +475,7 @@
       notice='';
       view3d=!!map && map.getPitch()>8;
       syncBuildingsVisibility(view3d);
+      map?.triggerRepaint();
       tick().then(()=>exploreButton?.focus({preventScroll:true}));
     }
     window.addEventListener('pointerdown',()=>ignoreClick=false,{capture:true,signal});
@@ -517,7 +519,7 @@
       if (tilted && !pickModel) {
         meshLoad ??= import('../vehicleModel').then(({vehicleLayer})=>{
           if (signal.aborted || view!==map) return;
-          const {layer,pick}=vehicleLayer(()=>{
+          const {layer,pick,bounds}=vehicleLayer(()=>{
             if (!models || !full) return [];
             const now=Date.now(), sample=reduced.matches?Infinity:now;
             const bounds=view.getBounds();
@@ -535,6 +537,7 @@
           });
           view.addLayer(layer);
           pickModel=pick;
+          modelBounds=bounds;
           syncModels();
         }).catch(()=>{ meshLoad=undefined; });
         return;
@@ -1069,7 +1072,7 @@
         {id:'vehicles',source:'vehicles',type:'symbol',layout:{
           'icon-image':['get','icon'],
           'icon-allow-overlap':true,
-          'icon-ignore-placement':false,
+          'icon-ignore-placement':true,
           'icon-rotation-alignment':'map',
           'icon-pitch-alignment':'map',
           'icon-rotate':['coalesce',['get','heading'],0],
@@ -1139,6 +1142,27 @@
           ()=>level,stop=>stop.lines.some(line=>activeLines.has(line) &&
             (line==='B' || line==='D' || sectionAt?.(line,stop.point,26)?.tunnel)),hint=>stopHint=hint);
         stopRefresh=stopView.update;
+        const uiObstacles=():import('../trainLabels').Box[]=>{
+          const base=canvas.getBoundingClientRect();
+          const boxes:import('../trainLabels').Box[]=[];
+          for (const el of shell.querySelectorAll('.map-top,.map-level,.map-actions,.map-controls,.gps,.map-detail,.vehicle-camera,.tour-caption,.manual-link')) {
+            const rect=el.getBoundingClientRect();
+            if (!rect.width || !rect.height) continue;
+            boxes.push({
+              left:rect.left-base.left,
+              right:rect.right-base.left,
+              top:rect.top-base.top,
+              bottom:rect.bottom-base.top,
+            });
+          }
+          return boxes;
+        };
+        const labels=runtime.railLabels(view,stopView.stations,uiObstacles);
+        signal.addEventListener('abort',()=>labels.destroy(),{once:true});
+        view.on('render',()=>{
+          if (full && ready && !tour) labels.draw(sent,clock(),models ? modelBounds?.() : undefined,following);
+          else labels.clear();
+        });
         updateUserDot();
         updateFollowHalo();
         view.on('movestart', event => {
@@ -1167,7 +1191,14 @@
           bearing = view.getBearing();
         });
         view.on('mousemove',({point})=>{
+          if (labels.at(point.x,point.y)) {
+            view.getCanvas().style.cursor='pointer';
+            return;
+          }
           if (models) view.getCanvas().style.cursor=pickModel?.(point.x,point.y)?'pointer':'';
+          else if (view.getCanvas().style.cursor==='pointer' && !view.queryRenderedFeatures(point,{layers:['vehicles','stops']}).length) {
+            view.getCanvas().style.cursor='';
+          }
         });
         view.on('mouseenter', 'vehicles', () => { if (!models) view.getCanvas().style.cursor = 'pointer'; });
         view.on('mouseleave', 'vehicles', () => { view.getCanvas().style.cursor = ''; });
@@ -1202,6 +1233,7 @@
           if (!full) {
             view3d = false;
             bearing = 0;
+            labels.clear();
             syncBuildingsVisibility(false);
             view.stop().jumpTo(downtown);
             return;
@@ -1301,7 +1333,9 @@
               if (gap<distance) { vehicle=sent[i]; distance=gap; }
             }
           }
-          const stop=view.queryRenderedFeatures(event.point,{layers:['station-labels']})[0] ?? closest('stops');
+          const station=labels.at(x,y);
+          if (station) return inspectStop(station);
+          const stop=closest('stops');
           if (vehicle && chasing && vehicle.id===following && !stop) return;
           if (vehicle && (!stop || inspected!==vehicle.id)) return followVehicle(vehicle);
           if (stop) return inspectStop(stopView.at(stop.properties.index));
@@ -1333,6 +1367,7 @@
           map = undefined;
           models=false;
           pickModel=undefined;
+          modelBounds=undefined;
           meshLoad = undefined;
           if (signal.aborted) return;
           // There is no map to put vehicles on until Retry.

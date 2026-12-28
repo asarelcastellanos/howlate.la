@@ -533,13 +533,18 @@ export function suspension() {
 }
 
 // Test the projected box of each carriage, including the roof in a tilted view.
-export function hitsCar(m:Float32Array,rail:boolean,x:number,y:number,width:number,height:number) {
+function carCorners(m:Float32Array,rail:boolean,x:number,y:number,width:number,height:number) {
   const corners:number[][]=[];
   for(const z of [0,rail?4.3:3.8]) for(const b of [-1,1]) for(const a of [-1,1]) {
     const u=a*(rail?1.55:1.35), v=b*(rail?9:6.2);
     const clip=(i:number)=>m[i]*u+m[i+4]*v+m[i+8]*z+m[i+12];
     corners.push([(1+clip(0)/clip(3))*width/2-x,(1-clip(1)/clip(3))*height/2-y]);
   }
+  return corners;
+}
+
+export function hitsCar(m:Float32Array,rail:boolean,x:number,y:number,width:number,height:number) {
+  const corners=carCorners(m,rail,x,y,width,height);
   // A point outside the convex hull lies beyond a supporting edge.
   for(const [ax,ay] of corners) for(const [bx,by] of corners) {
     const dx=bx-ax,dy=by-ay;
@@ -788,5 +793,59 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
       gl.deleteProgram(program);
     }
   };
-  return {layer,pick};
+  function bounds() {
+    const boxes=new Map<string,{box:{left:number,right:number,top:number,bottom:number},parts:{left:number,right:number,top:number,bottom:number}[],cx:number,cy:number,count:number}>();
+    for (const {id,rail,m} of hits) {
+      const entry=boxes.get(id) ?? {
+        box:{left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity},
+        parts:[],cx:0,cy:0,count:0,
+      };
+      const halfW=rail?1.55:1.35, topZ=rail?4.3:3.8;
+      const spans=rail ? [[-9,-3],[-3,3],[3,9]] : [[-6.2,0],[0,6.2]];
+      let validCar=false;
+      for (const [v0,v1] of spans) {
+        const part={left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
+        let ok=true;
+        for (const z of [0,topZ]) for (const v of [v0,v1]) for (const a of [-1,1]) {
+          const u=a*halfW;
+          const w=m[3]*u+m[7]*v+m[11]*z+m[15];
+          if (w<=0) { ok=false; break; }
+          const x=(1+(m[0]*u+m[4]*v+m[8]*z+m[12])/w)*width/2;
+          const y=(1-(m[1]*u+m[5]*v+m[9]*z+m[13])/w)*height/2;
+          part.left=Math.min(x,part.left);
+          part.right=Math.max(x,part.right);
+          part.top=Math.min(y,part.top);
+          part.bottom=Math.max(y,part.bottom);
+        }
+        if (!ok || !Number.isFinite(part.left)) continue;
+        validCar=true;
+        entry.parts.push(part);
+        entry.box.left=Math.min(part.left,entry.box.left);
+        entry.box.right=Math.max(part.right,entry.box.right);
+        entry.box.top=Math.min(part.top,entry.box.top);
+        entry.box.bottom=Math.max(part.bottom,entry.box.bottom);
+      }
+      if (validCar) {
+        const cz=topZ/2;
+        const cw=m[11]*cz+m[15];
+        if (cw>0) {
+          entry.cx+=(1+(m[8]*cz+m[12])/cw)*width/2;
+          entry.cy+=(1-(m[9]*cz+m[13])/cw)*height/2;
+          entry.count++;
+        }
+      }
+      if (entry.parts.length) boxes.set(id,entry);
+    }
+    const result=new Map<string,{box:{left:number,right:number,top:number,bottom:number},parts:{left:number,right:number,top:number,bottom:number}[],cx:number,cy:number}>();
+    for (const [id,e] of boxes) {
+      result.set(id,{
+        box:e.box,
+        parts:e.parts,
+        cx:e.count ? e.cx/e.count : (e.box.left+e.box.right)/2,
+        cy:e.count ? e.cy/e.count : (e.box.top+e.box.bottom)/2,
+      });
+    }
+    return result;
+  }
+  return {layer,pick,bounds};
 }
