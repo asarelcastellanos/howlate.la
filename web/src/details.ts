@@ -37,20 +37,25 @@ export function formatCorridor(line: string) {
     });
 }
 
-// These describe infrastructure, not GPS altitude. See README for coverage.
-function level(lines:string[], [x,y]:number[], rail:boolean) {
-  if (!rail) return 'Road service';
-  if (lines.includes('B') || lines.includes('D')) return 'Underground';
-  if (lines.includes('A') || lines.includes('E')) {
-    if (x>=-118.259 && x<=-118.2386 && y>=34.0483 && y<=34.056) return 'Underground';
-    if (Math.hypot((x+118.266118)*92300,(y-34.040735)*110930)<120) return 'Street level';
-  }
-  return 'Level unverified';
-}
+type SectionAt = ReturnType<typeof railSections>;
 
-export function stopInfo(stop:Stop) {
-  return {name:stop.name,description:(stop.rail?'Rail station':'Bus stop')+' · '+stop.lines.join(', '),
-    level:level(stop.lines,stop.point,stop.rail)};
+// The level comes from the mapped track, not GPS altitude. Until that track is known there is no level to show.
+const levelName = (tunnel:boolean) => tunnel ? 'Underground' : 'Above ground';
+
+export function stopInfo(stop:Stop,sectionAt?:SectionAt) {
+  const info = {name:stop.name,description:(stop.rail?'Rail station':'Bus stop')+' · '+stop.lines.join(', '),
+    level:stop.rail ? '' : 'Road service'};
+  if (!stop.rail) return info;
+  const levels = new Map<string,string[]>();
+  for (const line of stop.lines) {
+    // Every B and D station is underground, and some sit too far from the mapped track to match it.
+    const tunnel = line==='B' || line==='D' || sectionAt?.(line,stop.point,50)?.tunnel;
+    if (tunnel===undefined) return info;
+    levels.set(levelName(tunnel),[...levels.get(levelName(tunnel)) ?? [],line]);
+  }
+  info.level = levels.size===1 ? [...levels.keys()][0]
+    : [...levels].map(([name,lines])=>lines.join(', ')+' '+name.toLowerCase()).join(' · ');
+  return info;
 }
 
 // Match the displayed position against the same ways used to draw the map.
@@ -84,7 +89,7 @@ export function railSections(data:import('geojson').GeoJSON) {
   };
 }
 
-export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:ReturnType<typeof railSections>) {
+export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:SectionAt) {
   const degrees = heading(v.motion,now);
   const compass = ['North','Northeast','East','Southeast','South','Southwest','West','Northwest'];
   const direction = v.direction === undefined ? 'Direction unavailable' :
@@ -93,14 +98,14 @@ export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:ReturnType<typeof 
     const point=position(v.motion,now);
     const section=sectionAt?.(v.line,point);
     const other=section?.lines.replace(v.line,'');
-    const where=section?.tunnel ? 'Underground' : level([v.line],point,true);
+    const where=section ? levelName(section.tunnel) : '';
     const targets:Record<string,string> = data.targets;
     const key = v.line + v.direction;
     const target = v.direction === undefined ? undefined : (targets[key] ?? railFallbacks[key]);
     return {
       name: v.line + ' Line',
       description: direction + (target ? ' · Toward ' + target : ''),
-      level: other ? (where==='Level unverified' ? '' : where+' · ')+'Shares track with '+other+' Line' : where,
+      level: other ? where+' · Shares track with '+other+' Line' : where,
     };
   }
   const corridor = formatCorridor(v.line);

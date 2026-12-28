@@ -102,6 +102,8 @@
     updateFollowHalo();
     if (hadFocus && full && !closing) returnFocusToMap();
   }
+  let sectionAt:ReturnType<Runtime['railSections']>|undefined;
+  let openStop:Stop|undefined;
   function inspectStop(stop:Stop) {
     cancelRideLoad();
     endChase();
@@ -111,7 +113,8 @@
     rideView = undefined;
     wholeLine = false;
     sheetExpanded = false;
-    detail = rt.stopInfo(stop);
+    openStop = stop;
+    detail = rt.stopInfo(stop,sectionAt);
     updateFollowHalo();
   }
   let discrete = $state(false);
@@ -417,7 +420,6 @@
 
     let tracksReady=false;
     let stopRefresh=()=>{};
-    let sectionAt:ReturnType<Runtime['railSections']>|undefined;
     function routePaint(focus?:string) {
       if (!map) return;
       const bus:number|ExpressionSpecification=focus ? ['case',['==',['get','line'],focus],.8,.08] : 1;
@@ -1303,6 +1305,7 @@
             stopRefresh();
             view.triggerRepaint();
             updateDetails();
+            if (detail && !inspected && openStop) detail=runtime.stopInfo(openStop,sectionAt);
           });
           routePaint(chasing ? selected?.line : undefined);
         }
@@ -1760,7 +1763,7 @@
           <strong>{detail.name}</strong>
         </div>
         <span>{detail.description}</span>
-        <small>{detail.level}</small>
+        {#if detail.level}<small>{detail.level}</small>{/if}
       </div>
     {/if}
     {#if !full}

@@ -249,7 +249,9 @@
   </div>
 
   <!-- The wait counts up every second, which a screen reader would read out each time. -->
-  <div class="ride-meta" aria-live={waitingForFix ? 'off' : undefined}>
-    {ride.level}{signalNote ? ' · ' + signalNote : ''}
-  </div>
+  {#if ride.level || signalNote}
+    <div class="ride-meta" aria-live={waitingForFix ? 'off' : undefined}>
+      {[ride.level,signalNote].filter(Boolean).join(' · ')}
+    </div>
+  {/if}
 </aside>
