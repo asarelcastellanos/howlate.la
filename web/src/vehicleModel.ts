@@ -38,7 +38,7 @@ function crossNorm(a:Vec3,b:Vec3,c:Vec3):Vec3 {
 
 // Local coordinates in metres. X points right, Y toward the windshield, Z up.
 // Vertex layout (12 floats): point(3), normal(3), color(4), meta(axleTag, gloss).
-function buildMesh(rail:boolean,detailed:boolean,line='') {
+function buildMesh(rail:boolean,line='') {
   const shadowVerts:number[]=[];
   const bodyVerts:number[]=[];
   // Zero marks the sprung body, 100 the fixed chassis, otherwise the wheel axle Y.
@@ -313,21 +313,6 @@ function buildMesh(rail:boolean,detailed:boolean,line='') {
   const paint=-1;
   const glass=0x1c3144, trim=0x16212c, roof=0xf4f5f2;
 
-  if(!detailed) {
-    const w=rail?3:2.55, l=rail?17.6:12, r=w*.39;
-    const belt=rail?1.83:1.58, top=rail?3.26:2.84;
-    const base={w,l,r};
-    loft([{...base,z:.16},{...base,z:belt}],paint,.35,false,false,4);
-    loft([{...base,z:belt},{...base,z:top}],glass,.9,false,false,4);
-    loft([{...base,z:top},{...base,z:top+.12},
-      {w:w-.28,l:l-.28,r:r-.14,z:top+.45},
-      {w:w-.94,l:l-.94,r:r-.47,z:top+.59}],paint,.4,true,false,4);
-    box(0,l/2,.6,w*.72,.04,.22,roof);
-    box(0,l*.37,top+.59,w*.68,l*.10,.04,glass,1);
-    box(0,0,top+.59,w*.62,l*.48,.12,roof);
-    return {shadowCount:0,bodyCount:bodyVerts.length/12,data:new Float32Array(bodyVerts)};
-  }
-
   if(rail) {
     const stripe=paint;
     const silver=0xdce2e6, windowCol=0x182d42;
@@ -589,9 +574,9 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
     }
     return id;
   }
-  function batchFor(gl:WebGL2RenderingContext,rail:boolean,detailed:boolean,line:string) {
+  function batchFor(gl:WebGL2RenderingContext,rail:boolean,line:string) {
     // Only the selected bus needs a route-specific LED sign.
-    const key=line?'sign':(rail?'train':'bus')+(detailed?'close':'far');
+    const key=line?'sign':(rail?'train':'bus');
     let batch=batches.get(key);
     if(!batch) {
       const vao=gl.createVertexArray()!,buffer=gl.createBuffer()!,instances=gl.createBuffer()!;
@@ -612,7 +597,7 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
       batches.set(key,batch);
     }
     if(!batch.bodyCount || line!==batch.line) {
-      const built=buildMesh(rail,detailed,line);
+      const built=buildMesh(rail,line);
       gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
       gl.bufferData(gl.ARRAY_BUFFER,built.data,gl.STATIC_DRAW);
       batch.shadowCount=built.shadowCount;
@@ -658,7 +643,6 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           vec3 p=point;
           vec3 n=normal;
           float axle=meta.x;
-          if(meta.y>.98) p.z-=(1.-overview)*.08;
           if(axle==0.0) {
             p.z+=ride.y;
           } else if(axle<100.0) {
@@ -674,7 +658,7 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           vColor=vec4(color.r<0.?route:color.rgb,color.a*tint.a);
           vGloss=meta.y;
           if(outline) {
-            if(rim.y>0. || overview>.0) cover=1.;
+            if(rim.y>0.) cover=1.;
             p.xy+=sign(p.xy)*rim.x;
             p.z+=sign(p.z-1.8)*rim.x;
           }
@@ -722,10 +706,11 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           xray+=vec3(.13,.17,.19)*abs(n.z);
           if(value>.78) xray=mix(xray,vec3(.95,1.,1.),.36);
           if(max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b))>.32) xray=route;
-          // Reserve the dark glass for the small front windshield at overview scale.
-          vec3 enamel=route*(.93+.07*max(n.z,0.));
-          enamel+=vec3(.055*bounce+.12*max(0.,1.-abs(n.z-.68)*3.));
-          if(vGloss>.98) enamel=vec3(.10,.19,.26);
+          // Keep the glazing distinct as the roof and metal panels take on the line color.
+          vec3 enamel=route*(.93+.07*max(n.z,0.)) + vec3(.05*bounce);
+          if(vGloss>.8) enamel=mix(vec3(.23,.36,.46),route,.22)+vec3(spec);
+          else if(value>.55) enamel=mix(enamel,lit,.32);
+          else if(vGloss<.3) enamel=mix(lit,enamel,.32);
           a*=1.-.16*under*(1.-overview);
           pixel=vec4(mix(mix(lit,xray,under),enamel,overview)*a,a);
         }`);
@@ -771,16 +756,15 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           if(w<=0 || (Math.abs(transform[12]/w)-1)*width>2*radius ||
             (Math.abs(transform[13]/w)-1)*height>2*radius) continue;
           hits.push({id:vehicle.id,rail,m:transform,radius});
-          const detailed=wide===0 && unit>3.2;
-          const line=detailed && vehicle.selected && !rail ? vehicle.line : '';
-          const batch=batchFor(gl,rail,detailed,line);
+          const line=vehicle.selected && !rail ? vehicle.line : '';
+          const batch=batchFor(gl,rail,line);
           const d=vehicle.distance;
           const mask='mask' in car?car.mask:[0,-1];
-          batch.edge ||= wide>0 || vehicle.selected || mask[0]!==0 || mask[1]>0;
+          batch.edge ||= vehicle.selected || mask[0]!==0 || mask[1]>0;
           const bounce=vehicle.selected ? lift(d,rail,vehicle.reduced,performance.now()) :
             vehicle.reduced?0:rail?.035*Math.sin(d*.28):.058*Math.sin(d*.68);
           batch.values.push(...transform,...mask,d/.51,bounce,ca,sa,...rgb,vehicle.alpha,
-            (vehicle.selected?2:1.25-.65*wide)/unit,vehicle.selected?1:rail?-1:0);
+            (vehicle.selected?2:1.25)/unit,vehicle.selected?1:rail?-1:0);
         }
       }
       for(const batch of batches.values()) {
