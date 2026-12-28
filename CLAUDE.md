@@ -2,7 +2,7 @@
 
 Collects LA Metro live vehicle positions and GTFS timetables, grades scheduled
 stops in DuckDB, and publishes daily JSON datasets to `gs://howlate-derived`
-and Cloudflare R2 (`data.howlate.la`).
+and Cloudflare R2 (`data.howlate.la`). A static site shows the vehicles live.
 
 ## Layout
 
@@ -10,6 +10,8 @@ and Cloudflare R2 (`data.howlate.la`).
   add pipeline dependencies to `collector/pyproject.toml`.
 - `pipeline/`: Runs on Cloud Run and Spot backfill VMs; reads `gs://howlate-raw`,
   writes Parquet and JSON to `gs://howlate-derived` and R2.
+- `web/`: SvelteKit site on Cloudflare Pages, deployed by hand. See
+  `web/README.md`. CI does not run its tests, so run them before a PR.
 
 ## Commands
 
@@ -22,6 +24,14 @@ python3.14 -m venv .venv
 .venv/bin/python -m pytest pipeline/tests -q
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy --ignore-missing-imports --python-version 3.14 collector/src pipeline/src
+```
+
+From `web/`, with Node 24 or newer:
+
+```bash
+npm ci
+npm run check
+VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 ```
 
 ## Non-negotiable rules
