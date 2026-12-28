@@ -5,7 +5,7 @@ test('the page describes itself to search engines and link previews',async({requ
   // Read as a crawler reads it: the HTML as served, with no script run.
   const html = await (await request.get('/')).text();
   const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
-  expect(description).toMatch(/^An independent record of how LA Metro/);
+  expect(description).toMatch(/^An independent record of every bus and train/);
   expect(html).toContain(`<meta property="og:description" content="${description}"`);
   for (const [property,content] of [['og:title','HowLate.LA'],['og:type','website'],['og:site_name','HowLate.LA']])
     expect(html).toContain(`<meta property="${property}" content="${content}"`);
