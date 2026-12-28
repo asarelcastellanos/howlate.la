@@ -53,19 +53,35 @@ def test_validate_rejects_bad_coverage_pct(tmp_path, bad_cov):
         validate.site_output(site, names)
 
 
-def test_validate_rejects_non_finite_float(tmp_path):
+def test_validate_rejects_non_finite_float_and_missing_schema_keys(tmp_path):
     site, names = _build_full_site(tmp_path)
     line_path = site / "lines" / "720.json"
-    text = line_path.read_text().replace('"pct5":', '"pct5":NaN,"x":', 1)
-    line_path.write_text(text)
+    original_line = line_path.read_text()
+
+    line_path.write_text(original_line.replace('"pct5":', '"pct5":Infinity,"x":', 1))
     with pytest.raises(ValueError, match="non-finite"):
+        validate.site_output(site, names)
+
+    doc = json.loads(original_line)
+    del doc["mode"]
+    line_path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="mode"):
+        validate.site_output(site, names)
+
+    line_path.write_text(original_line)
+    status_path = site / "status.json"
+    sdoc = json.loads(status_path.read_text())
+    del sdoc["estimated_arrivals"]
+    status_path.write_text(json.dumps(sdoc))
+    with pytest.raises(ValueError, match="estimated_arrivals"):
         validate.site_output(site, names)
 
 
 def test_validate_rejects_missing_required_file_and_commute_key(tmp_path):
     site, names = _build_full_site(tmp_path)
-    with pytest.raises(ValueError, match="missing required file"):
-        validate.site_output(site, [n for n in names if n != "health.json"])
+    for req in ("health.json", "commute/index.json", "commute/stops.json"):
+        with pytest.raises(ValueError, match="missing required file"):
+            validate.site_output(site, [n for n in names if n != req])
 
     slice_path = site / "commute" / "720-0-weekday.json"
     doc = json.loads(slice_path.read_text())
@@ -98,9 +114,9 @@ def test_build_site_aborts_before_upload_when_validation_fails(tmp_path, monkeyp
     assert uploaded == []
 
 
-def test_structured_logging_json_format_cleans_up_handlers(monkeypatch, capsys):
-    monkeypatch.setenv("HOWLATE_LOG_FORMAT", "json")
+def test_structured_logging_json_and_text_formats(monkeypatch, capsys):
     try:
+        monkeypatch.setenv("HOWLATE_LOG_FORMAT", "json")
         logger = log.configure("daily")
         logger.info("hello", extra={"fields": {"service_date": "2026-12-01"}})
         record = json.loads(capsys.readouterr().err.strip())
@@ -108,8 +124,38 @@ def test_structured_logging_json_format_cleans_up_handlers(monkeypatch, capsys):
         assert record["job"] == "daily"
         assert record["message"] == "hello"
         assert record["service_date"] == "2026-12-01"
+
+        monkeypatch.setenv("HOWLATE_LOG_FORMAT", "text")
+        logger = log.configure("daily")
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            logger.exception("failed", extra={"fields": {"day": "20261201"}})
+        err = capsys.readouterr().err
+        assert "[daily] failed day=20261201" in err and "RuntimeError: boom" in err
     finally:
         logging.getLogger("howlate_pipeline").handlers.clear()
+
+
+def test_labels_readable_rail_lines_and_stop_coord_cleaning(tmp_path):
+    assert labels.readable("DOWNTOWN LA VIA UCLA AND USC") == "Downtown LA via UCLA And USC"
+    assert labels.readable("LAX - CBD NB") == "LAX - CBD NB"
+    (tmp_path / "routes.txt").write_text(
+        "route_id,route_short_name,route_long_name,route_desc\n801-1,,Metro A Line,IGNORED\n"
+    )
+    (tmp_path / "stops.txt").write_text(
+        "stop_id,stop_name,stop_lat,stop_lon\n"
+        "S1,Union Station, 34.056 , -118.234 \n"
+        "S2,Bad Coords,not-a-num,-118.2\n"
+    )
+    con = arrivals.connect()
+    try:
+        rail = labels.lines(con, tmp_path, "LACMTA_Rail")
+        assert rail == {"801": {"label": "Metro A Line", "via": "", "mode": "rail"}}
+        stops = labels.stops(con, tmp_path)
+        assert stops == {"S1": {"name": "Union Station", "lat": 34.056, "lon": -118.234}}
+    finally:
+        con.close()
 
 
 def test_gcs_wrappers_pass_default_retry_and_timeout_to_real_blob(tmp_path):

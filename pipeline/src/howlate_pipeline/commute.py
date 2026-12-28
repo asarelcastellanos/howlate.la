@@ -81,7 +81,7 @@ UNIT = 10
 LIMIT = 450_000
 DAY_TYPES = ["weekday", "saturday", "sunday"]
 BATCH_ROWS = 5_000_000
-SAFE_NAME = re.compile(r"[A-Za-z0-9_-]+")
+SAFE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 MEASURED = "source NOT IN ('none', 'interpolated')"
 
 DAY_SQL = "regexp_replace(CAST(service_date AS VARCHAR), '-', '', 'g')"
@@ -235,13 +235,6 @@ def load(
         """
     )
     con.execute("DROP TABLE bus")
-
-
-def patterns(con: duckdb.DuckDBPyConnection) -> list[tuple]:
-    """Every departure pattern in `m`, as (line, direction, day type, start), sorted."""
-    return con.execute(
-        "SELECT DISTINCT line, direction_id, daytype, start_s FROM m ORDER BY ALL"
-    ).fetchall()
 
 
 def encode(grid: list[list]) -> list[list]:

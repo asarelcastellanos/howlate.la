@@ -1,4 +1,4 @@
-"""Unit tests for spool, upload, timetable, routes, and record error handling.
+"""Unit tests for spool, upload, timetable, routes, live, log, and record error handling.
 
 Run with:  .venv/bin/python collector/tests/test_collector_unit.py
 
@@ -12,6 +12,8 @@ import asyncio
 import gzip
 import io
 import json
+import logging
+import os
 import sys
 import tempfile
 import unittest
@@ -24,7 +26,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from howlate_collector import live, record, routes, spool, timetable, upload
+from howlate_collector import live, log, record, routes, spool, timetable, upload
 
 
 def _make_zip(members: dict[str, str]) -> bytes:
@@ -161,8 +163,12 @@ class UploadTests(unittest.TestCase):
             upload.destination(path),
             "vehicle_positions/dt=2026-12-01/hh=14/vehicle_positions-20261201T140500Z.jsonl.gz",
         )
-        with self.assertRaises(ValueError):
-            upload.destination(Path("vehicle_positions-badname.jsonl.gz"))
+        for bad in (
+            "vehicle_positions-badname.jsonl.gz",
+            "junk-vehicle_positions-20261201T140500Z.jsonl.gz",
+        ):
+            with self.assertRaises(ValueError):
+                upload.destination(Path(bad))
 
     def test_sweep_skips_poison_pill_and_circuit_breaks_on_gcs_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -215,14 +221,21 @@ class UploadTests(unittest.TestCase):
 
 
 class RoutesAndTimetableTests(unittest.TestCase):
-    def test_routes_parsing_and_drift(self) -> None:
+    def test_routes_parsing_drift_and_invariants(self) -> None:
         archive = _make_zip(
             {"routes.txt": "\ufeffroute_id,route_short_name\n720-13196,720\n2-13196,2\n,\n"}
         )
         codes = routes.codes_from_timetable(archive)
         self.assertEqual(codes, ["2", "720"])
         self.assertEqual(routes.drift(["2", "720", "901"], ["2", "4"]), (["720", "901"], ["4"]))
+        self.assertEqual(routes.drift(["2", "720"], ["2", "720"]), ([], []))
         self.assertIn("LACMTA/vehicle_positions/2,720", routes.feed_url("LACMTA", ["2", "720"]))
+        self.assertEqual(len(routes.BUS_ROUTES), len(set(routes.BUS_ROUTES)))
+        self.assertEqual(len(routes.RAIL_ROUTES), len(set(routes.RAIL_ROUTES)))
+        self.assertTrue(routes.EVENT_ONLY.issubset(set(routes.BUS_ROUTES)))
+        self.assertEqual(set(routes.SWIFTLY_AGENCIES), set(routes.FEEDS))
+        self.assertIn("/lametro/", routes.swiftly_url("LACMTA"))
+        self.assertIn("/lametro-rail/", routes.swiftly_url("LACMTA_Rail"))
 
     def test_clean_etag_and_latest_saved_metadata_isolation(self) -> None:
         self.assertEqual(timetable.clean_etag('W/"abc123"'), "abc123")
@@ -243,17 +256,30 @@ class RoutesAndTimetableTests(unittest.TestCase):
                 FakeBlob("gtfs/gtfs_rail-2026-12-01-rail.zip", now, {"source_etag": "rail"}),
             ]
         )
-        self.assertEqual(timetable.latest_saved_etag(bucket, "gtfs_bus"), "new")
-        self.assertEqual(timetable.latest_saved_etag(bucket, "gtfs_rail"), "rail")
+        self.assertEqual(
+            timetable.latest_saved_metadata(bucket, "gtfs_bus").get("source_etag"), "new"
+        )
+        self.assertEqual(
+            timetable.latest_saved_metadata(bucket, "gtfs_rail").get("source_etag"), "rail"
+        )
 
-    def test_snapshot_304_skips_upload(self) -> None:
+    def test_snapshot_304_skips_upload_and_preserves_unresolved_drift(self) -> None:
         bucket = FakeBucket(
-            [FakeBlob("gtfs/gtfs_rail-2026-12-01-aaa.zip", metadata={"source_etag": "etag123"})]
+            [
+                FakeBlob(
+                    "gtfs/gtfs_rail-2026-12-01-aaa.zip",
+                    metadata={"source_etag": "etag123", "route_codes": "801,802"},
+                )
+            ]
         )
         resp = MagicMock(status_code=304, headers={})
         with patch.object(timetable, "_get_with_retry", return_value=resp) as get_mock:
-            drifted = timetable.snapshot(bucket, "gtfs_rail", "https://example/rail.zip", ["801"])
-        self.assertFalse(drifted)
+            self.assertFalse(
+                timetable.snapshot(bucket, "gtfs_rail", "https://example/rail.zip", ["801", "802"])
+            )
+            self.assertTrue(
+                timetable.snapshot(bucket, "gtfs_rail", "https://example/rail.zip", ["801"])
+            )
         self.assertEqual(bucket.blobs, {})
         self.assertEqual(get_mock.call_args.kwargs["headers"], {"If-None-Match": '"etag123"'})
 
@@ -270,21 +296,72 @@ class RoutesAndTimetableTests(unittest.TestCase):
         saved = next(iter(bucket.blobs.values()))
         self.assertTrue(saved.metadata and saved.metadata["source_sha256"])
 
-        # Second run with no ETag but identical SHA-256 skips upload.
+        # Second run with no ETag and identical SHA-256 skips upload, while still
+        # flagging drift until routes.py catches up.
         bucket2 = FakeBucket([saved])
         with patch.object(timetable, "_get_with_retry", return_value=resp):
-            drifted2 = timetable.snapshot(bucket2, "gtfs_rail", "https://example/rail.zip", ["801"])
-        self.assertFalse(drifted2)
+            self.assertTrue(
+                timetable.snapshot(bucket2, "gtfs_rail", "https://example/rail.zip", ["801"])
+            )
+            self.assertFalse(
+                timetable.snapshot(bucket2, "gtfs_rail", "https://example/rail.zip", ["801", "802"])
+            )
         self.assertEqual(bucket2.blobs, {})
 
-    def test_snapshot_rejects_corrupt_zip(self) -> None:
-        resp = MagicMock(status_code=200, headers={}, content=b"not a zip")
-        resp.raise_for_status = MagicMock()
-        bucket = FakeBucket()
-        with patch.object(timetable, "_get_with_retry", return_value=resp):
-            with self.assertRaises(zipfile.BadZipFile):
-                timetable.snapshot(bucket, "gtfs_rail", "https://example/rail.zip", ["801"])
-        self.assertEqual(bucket.blobs, {})
+    def test_snapshot_rejects_corrupt_or_empty_zip(self) -> None:
+        for bad_content, exc_type in (
+            (b"not a zip", zipfile.BadZipFile),
+            (_make_zip({"routes.txt": "route_id\n"}), ValueError),
+        ):
+            resp = MagicMock(status_code=200, headers={}, content=bad_content)
+            resp.raise_for_status = MagicMock()
+            bucket = FakeBucket()
+            with patch.object(timetable, "_get_with_retry", return_value=resp):
+                with self.assertRaises(exc_type):
+                    timetable.snapshot(bucket, "gtfs_rail", "https://example/rail.zip", ["801"])
+            self.assertEqual(bucket.blobs, {})
+
+    def test_get_with_retry_retries_5xx_and_returns_4xx_immediately(self) -> None:
+        r500 = MagicMock(status_code=503)
+        r500.raise_for_status.side_effect = timetable.requests.HTTPError("503")
+        r200 = MagicMock(status_code=200)
+        with (
+            patch.object(timetable.requests, "get", side_effect=[r500, r200]) as get_mock,
+            patch.object(timetable.time, "sleep"),
+        ):
+            self.assertIs(timetable._get_with_retry("https://example/zip"), r200)
+            self.assertEqual(get_mock.call_count, 2)
+            r500.close.assert_called_once()
+
+        r404 = MagicMock(status_code=404)
+        with patch.object(timetable.requests, "get", return_value=r404) as get_mock:
+            self.assertIs(timetable._get_with_retry("https://example/zip"), r404)
+            self.assertEqual(get_mock.call_count, 1)
+
+    def test_timetable_main_exit_codes_and_combined_failure_with_drift(self) -> None:
+        for effects, expected_code, expected_text in (
+            ([False, False], None, "timetables ok"),
+            ([True, False], timetable.DRIFTED, "route drift detected: gtfs_bus"),
+            (
+                [True, RuntimeError("boom")],
+                1,
+                "timetable fetch failed: gtfs_rail; route drift detected: gtfs_bus",
+            ),
+        ):
+            with (
+                patch.object(timetable.log, "configure"),
+                patch.object(timetable.storage, "Client"),
+                patch.object(timetable, "snapshot", side_effect=effects),
+                patch.object(timetable, "heartbeat") as hb,
+            ):
+                if expected_code is None:
+                    timetable.main()
+                    hb.assert_called_once_with(True, expected_text)
+                else:
+                    with self.assertRaises(SystemExit) as cm:
+                        timetable.main()
+                    self.assertEqual(cm.exception.code, expected_code)
+                    hb.assert_called_once_with(False, expected_text)
 
 
 def _report(vehicle: str, stamp: float, longitude: float, route: str = "720") -> str:
@@ -314,14 +391,22 @@ class LiveTests(unittest.TestCase):
     def seen(self, now: float = NOW) -> dict[int, float]:
         return {row[0]: row[3] for row in self.fleet.snapshot(now)}
 
-    def test_an_empty_spool_gives_no_vehicles(self) -> None:
+    def test_row_layout_newest_report_wins_and_normalizes_ids(self) -> None:
         self.assertEqual(self.fleet.snapshot(self.NOW), [])
-
-    def test_row_layout_and_newest_report_wins(self) -> None:
-        self.spool.write("LACMTA", _report("b1", self.NOW - 5, -118.25))
-        self.spool.write("LACMTA", _report("b1", self.NOW - 20, -118.99))
+        # Int and string forms of the same vehicle id must collapse to one entry.
+        self.spool.write("LACMTA", _report("5816", self.NOW - 10, -118.25))
+        as_int = json.loads(_report("5816", self.NOW - 5, -118.26))
+        as_int["vehicle"]["vehicle"]["id"] = 5816
+        self.spool.write("LACMTA", json.dumps(as_int))
+        self.spool.write("LACMTA", _report("5816", self.NOW - 20, -118.99))
+        # Null or empty route_code / vehicle id are ignored rather than stringified to "None".
+        for bad_route, bad_id in ((None, "5817"), ("", "5817"), ("720", None), ("720", "")):
+            bad = json.loads(_report("5817", self.NOW - 5, -118.3))
+            bad["route_code"] = bad_route
+            bad["vehicle"]["vehicle"]["id"] = bad_id
+            self.spool.write("LACMTA", json.dumps(bad))
         rows = self.fleet.snapshot(self.NOW)
-        self.assertEqual(rows, [[1, "720", int(self.NOW - 5), -118.25, 34.05, 1, "t1"]])
+        self.assertEqual(rows, [[1, "720", int(self.NOW - 5), -118.26, 34.05, 1, "t1"]])
 
     def test_a_vehicle_keeps_its_number_and_leaves_after_a_minute(self) -> None:
         self.spool.write("LACMTA", _report("b1", self.NOW, -118.1))
@@ -448,16 +533,15 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(post.call_args.args, ("https://hc.test/live",))
         self.assertEqual(post.call_args.kwargs["data"], b"vehicles=1")
 
-    def test_no_heartbeat_when_no_vehicles_reach_the_map(self) -> None:
+    def test_no_heartbeat_when_no_vehicles_reach_the_map_or_unconfigured(self) -> None:
         self.pings(31, []).assert_not_called()
         self.pings(5, self.ROWS, status=500).assert_not_called()
-
-    def test_no_heartbeat_without_an_address_for_it(self) -> None:
         self.pings(3, self.ROWS, url="").assert_not_called()
 
-    def test_a_heartbeat_that_fails_does_not_stop_the_sender(self) -> None:
+    def test_a_heartbeat_that_fails_does_not_stop_the_sender_and_retries(self) -> None:
         post = self.pings(3, self.ROWS, ping_error=live.requests.HTTPError("503"))
-        self.assertEqual(post.call_count, 1)
+        # Because the failed ping does not advance pinged, each subsequent healthy send retries.
+        self.assertEqual(post.call_count, 3)
 
 
 class RecordErrorHandlingTests(unittest.TestCase):
@@ -493,6 +577,35 @@ class RecordErrorHandlingTests(unittest.TestCase):
 
         with self.assertRaises(record.SpoolWriteError):
             asyncio.run(run())
+
+    def test_log_configure_formats_and_ignores_invalid_level(self) -> None:
+        root = logging.getLogger("howlate_collector")
+        saved_handlers, saved_level, saved_propagate = (
+            list(root.handlers),
+            root.level,
+            root.propagate,
+        )
+        try:
+            with patch.dict(
+                os.environ,
+                {"HOWLATE_LOG_FORMAT": "json", "HOWLATE_LOG_LEVEL": "getLogger"},
+                clear=False,
+            ):
+                configured = log.configure("upload")
+                self.assertEqual(root.level, logging.INFO)
+                formatter = root.handlers[0].formatter
+                assert formatter is not None
+                rec = configured.makeRecord(
+                    "howlate_collector.upload", logging.INFO, "", 0, "ok", (), None
+                )
+                parsed = json.loads(formatter.format(rec))
+                self.assertEqual(
+                    (parsed["service"], parsed["level"], parsed["msg"]), ("upload", "INFO", "ok")
+                )
+        finally:
+            root.handlers = saved_handlers
+            root.setLevel(saved_level)
+            root.propagate = saved_propagate
 
     def test_all_collector_loggers_sit_under_howlate_collector_namespace(self) -> None:
         # When run via `python -m howlate_collector.record`, __name__ is "__main__",

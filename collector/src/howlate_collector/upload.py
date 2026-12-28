@@ -48,7 +48,7 @@ DISK_WARN_PCT = 80.0
 # Optional dead-man's-switch URL for the uploader. Unset, monitoring is a no-op.
 HEARTBEAT_URL = os.environ.get("HOWLATE_UPLOAD_HEARTBEAT_URL", "")
 
-NAME_PATTERN = re.compile(rf"{PREFIX}-(\d{{8}})T(\d{{2}})\d{{4}}Z\.jsonl\.gz$")
+NAME_PATTERN = re.compile(rf"^{PREFIX}-(\d{{8}})T(\d{{2}})\d{{4}}Z\.jsonl\.gz$")
 
 
 @dataclass
@@ -67,9 +67,9 @@ def destination(path: Path) -> str:
 
     The partition is a UTC day, taken from the recorder's own clock. Service
     days in Los Angeles are not UTC days, so anything reading these back has to
-    span two partitions to cover one evening.
+    span three UTC partitions to cover one service day.
     """
-    match = NAME_PATTERN.search(path.name)
+    match = NAME_PATTERN.fullmatch(path.name)
     if not match:
         raise ValueError(f"unexpected filename: {path.name}")
 
@@ -82,7 +82,7 @@ def upload_one(bucket: Any, path: Path) -> bool:
     """Upload one file and remove it. Returns False and keeps it on failure.
 
     Handed to the library as a filename so it streams, rather than read into
-    memory first: these are fifty megabyte files on a one gigabyte machine.
+    memory first: the collector runs on a one gigabyte machine.
     """
     target = destination(path)
 

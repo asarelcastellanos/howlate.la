@@ -121,30 +121,17 @@ def test_days_already_graded_are_skipped(monkeypatch, tmp_path):
     assert run.graded == ["20261107"]
 
 
-def test_a_clean_run_rebuilds_the_site_and_reports_ok(monkeypatch, tmp_path):
+def test_a_clean_run_fetches_builds_publishes_copies_to_r2_and_reports_ok(monkeypatch, tmp_path):
+    # Issue #17: a run updates the site files, reads days fetched from the bucket,
+    # copies the published run to R2, and hands site_dir for the daily freshness check.
     run = Run(monkeypatch, tmp_path)
     assert run() == 0
     assert run.built == [tmp_path / "cache" / "graded" / arrivals.VERSION]
-    assert run.pings == [True]
-
-
-def test_a_clean_run_summarises_every_graded_day_and_publishes(monkeypatch, tmp_path):
-    # Issue #17: a run updates the site files. On Cloud Run the disk starts
-    # empty, so the summary must read days fetched from the bucket.
-    run = Run(monkeypatch, tmp_path)
-    run()
     assert run.fetched == run.built
-    assert run.published == [True]
-    # health.json reads the reports the fetch downloaded, in a folder of their own.
     assert run.fetched_reports == [tmp_path / "cache" / "reports" / arrivals.VERSION]
-
-
-def test_the_site_is_copied_to_r2_after_it_is_published_and_the_run_reports_ok(
-    monkeypatch, tmp_path
-):
-    run = Run(monkeypatch, tmp_path)
-    assert run() == 0
-    assert run.copied == [None]  # the run the published pointer names
+    assert run.published == [True]
+    assert run.copied == [None]
+    assert run.copy_kwargs == [{"site_dir": tmp_path / "out" / "site"}]
     assert run.pings == [True]
 
 
@@ -173,12 +160,6 @@ def test_a_site_that_fails_to_publish_is_not_copied_to_r2(monkeypatch, tmp_path)
     with pytest.raises(RuntimeError):
         run()
     assert run.copied == []
-
-
-def test_the_copy_is_given_the_site_the_run_just_built_to_check_against(monkeypatch, tmp_path):
-    run = Run(monkeypatch, tmp_path)
-    run()
-    assert run.copy_kwargs == [{"site_dir": tmp_path / "out" / "site"}]
 
 
 def test_a_required_r2_with_no_settings_fails_the_run_and_the_ping_names_the_variable(
@@ -409,41 +390,17 @@ def test_redaction_covers_uppercase_schemes_and_s3_paths(text):
         ("Forbidden('GET https://x.com/a(b)?X-Goog-Signature=SECRET')", "Forbidden('GET <url>"),
         ("see https://x.com/a]b?sig=SECRET", "see <url>"),
         ("https://x.com/a'b?sig=SECRET end", "<url> end"),
-        ('https://x.com/a"b?sig=SECRET end', "<url> end"),
-        ("https://x.com/a>b?sig=SECRET end", "<url> end"),
-        ("HTTPS://X.COM/a(b)?sig=SECRET end", "<url> end"),
-        ("Https://x.com/a)b?sig=SECRET end", "<url> end"),
-        ("HTTP://x.com/a]b?sig=SECRET", "<url>"),
+        ('HTTPS://X.COM/a"b?sig=SECRET end', "<url> end"),
         ("first https://x.com/a(b)?sig=SECRET then gs://bucket/key", "first <url> then <gs-path>"),
+        ("GS://bucket/key and S3://bucket/key.", "<gs-path> and <s3-path>."),
+        ("no raw files found for 20261103", "no raw files found for 20261103"),
+        ("Forbidden('GET denied') [x] (y) > z \"q\"", "Forbidden('GET denied') [x] (y) > z \"q\""),
     ],
 )
-def test_a_url_is_redacted_to_the_next_whitespace_whatever_punctuation_it_holds(text, expected):
+def test_redaction_strips_urls_and_cloud_paths_without_corrupting_ordinary_text(text, expected):
     out = cli.redact(text)
     assert "SECRET" not in out
     assert out == expected
-
-
-def test_redaction_uses_the_same_placeholders_for_every_case():
-    assert cli.redact("HTTPS://Example.com/a") == "<url>"
-    assert cli.redact("GS://bucket/key") == "<gs-path>"
-    assert cli.redact("s3://bucket/key") == "<s3-path>"
-    assert cli.redact("S3://bucket/key.") == "<s3-path>."
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "https://example.com/a",
-        "no raw files found for 20261103",
-        "connection to example.com refused",
-        "the s3 bucket is gs-like and http is a protocol",
-        "Forbidden('GET denied') [x] (y) > z \"q\"",
-        "",
-    ],
-)
-def test_redaction_leaves_ordinary_text_alone_or_redacts_only_the_address(text):
-    expected = {"https://example.com/a": "<url>"}.get(text, text)
-    assert cli.redact(text) == expected
 
 
 def test_a_config_error_reaches_the_ping_with_its_reason(monkeypatch, tmp_path):

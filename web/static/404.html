@@ -7,6 +7,7 @@
   <title>Page not found | HowLate.LA</title>
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <style>
     :root { color:#1c2025; background:#fafaf9; font:16px "Helvetica Neue",Arial,sans-serif }
     body { margin:0; padding:0 5vw; min-height:100vh; min-height:100dvh; display:flex; flex-direction:column }
@@ -18,6 +19,11 @@
     p { font-size:clamp(18px,1.32vw,23px); line-height:1.38; color:#52575d; margin:20px 0 28px }
     a { color:inherit; font-weight:700 }
     :focus-visible { outline:3px solid #0072bc; outline-offset:3px }
+    @media(max-width:800px) {
+      body { padding:0 6vw }
+      header { padding:14px 0 }
+      header img { width:152px; height:auto }
+    }
   </style>
 </head>
 <body>

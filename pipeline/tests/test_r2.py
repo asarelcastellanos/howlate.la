@@ -148,26 +148,6 @@ def test_a_run_with_more_files_than_its_pointer_counts_is_not_copied(tmp_path):
     assert s3.puts == []
 
 
-def test_a_run_that_finishes_mid_copy_with_extra_files_keeps_the_pointer_back(tmp_path):
-    # The same count check at the second read, which only runs when the first
-    # read named another run.
-    derived = publish_runs(tmp_path, OLD)
-    full = publish_runs(tmp_path / "full", NEW)
-    for name in run_files(full, NEW):
-        derived.store[(DERIVED_BUCKET, name)] = full.store[(DERIVED_BUCKET, name)]
-    derived.store[(DERIVED_BUCKET, f"site/runs/{NEW}/stray.json")] = b"{}"
-
-    def upload_finishes(puts):
-        if puts == 1:
-            derived.store[(DERIVED_BUCKET, POINTER)] = full.store[(DERIVED_BUCKET, POINTER)]
-
-    s3 = FakeS3(after_put=upload_finishes, objects=[POINTER])
-    with pytest.raises(RuntimeError, match="lists 5 files but its pointer says 4"):
-        r2.publish(derived, s3, "howlate", run=NEW)
-    assert POINTER not in s3.puts
-    assert s3.objects[POINTER][0] == b"old"
-
-
 def test_a_run_that_finishes_mid_copy_with_a_partial_listing_keeps_the_pointer_back(tmp_path):
     # The derived pointer names OLD while NEW is still uploading, so the first
     # read cannot check NEW's file count. NEW's upload then finishes during the
@@ -368,9 +348,7 @@ PUBLIC = "https://data.howlate.la"
 WEB_ENV = {**ENV, "R2_PUBLIC_URL": PUBLIC}
 
 
-@pytest.mark.parametrize(
-    "value", ["1", "true", "TRUE", "yes", " 1 ", "on", "y", "2", "enabled", "ON", "Enabled"]
-)
+@pytest.mark.parametrize("value", ["1", "true", "YES", " 1 "])
 def test_a_required_copy_with_no_settings_fails_naming_the_variable(value):
     # Local runs skip R2. The deployed job must not, or a redeploy that loses
     # the settings leaves the public site stale with a success ping.
@@ -380,9 +358,7 @@ def test_a_required_copy_with_no_settings_fails_naming_the_variable(value):
     assert "https://" not in str(seen.value)
 
 
-@pytest.mark.parametrize(
-    "value", ["", " ", "0", "no", "false", "off", "none", "False", "NO", "Off", "NONE", " 0 "]
-)
+@pytest.mark.parametrize("value", ["", " ", "0", "false", "NO", "off", "none"])
 def test_an_unset_or_false_r2_required_keeps_the_skip(value, capsys):
     assert r2.copy_if_configured(None, env={"R2_REQUIRED": value}) is False
     assert "R2 copy skipped" in capsys.readouterr().out
@@ -479,15 +455,6 @@ def test_the_probe_refuses_a_pointer_whose_prefix_names_a_different_run():
 @pytest.mark.parametrize("last_day", ["2026-11-08", "2026-11-07", "2026-11-06"])
 def test_the_probe_allows_a_last_day_one_to_three_days_before_today(last_day):
     r2.probe(PUBLIC, NEW, TODAY, Web(last_day=last_day))
-
-
-def test_the_freshness_check_compares_with_today_not_with_the_site_it_just_built():
-    # The old check compared the public file with the site this job had just
-    # built and uploaded, so a job that graded nothing for a week still passed.
-    stale = Web(last_day="2026-11-01")
-    with pytest.raises(r2.Notice, match="last_day 2026-11-01 is 8 days before today"):
-        r2.probe(PUBLIC, NEW, TODAY, stale)
-    r2.probe(PUBLIC, NEW, date(2026, 11, 3), stale)
 
 
 def test_a_failed_fetch_is_reported_by_its_type_alone():

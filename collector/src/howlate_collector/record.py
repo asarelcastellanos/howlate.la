@@ -215,9 +215,8 @@ async def feed(
     Metro sends a report more than once, 3.07 times for a bus and 2.06 for a
     train on average over 24 hours from 00:17 UTC on 27 December 2026, and
     Swiftly brings most of them too. A report this websocket has already sent
-    is passed over. One it has
-    not sent is counted in `fresh`, which is how the rotator knows this source
-    is working, and is written unless `written` shows Swiftly got it to the
+    is passed over. One it has not sent is counted in `fresh`, which is how the
+    rotator knows this source is working, and is written unless `written` shows Swiftly got it to the
     archive first. `written` is shared with this feed's Swiftly task.
 
     A message that cannot be read as a report, or that names no vehicle, is
@@ -292,8 +291,21 @@ async def feed(
                             passed_over = True
                         continue
                     try:
-                        report = known_by(json.loads(line))
-                    except ValueError, KeyError, TypeError, AttributeError:
+                        decoded = json.loads(line)
+                    except ValueError as error:
+                        # A single-line non-JSON frame (e.g. a proxy error or
+                        # empty string) would produce a corrupt JSONL record.
+                        if not passed_over:
+                            logger.warning(
+                                "[%s] passing over messages no line can hold (%s)",
+                                agency,
+                                type(error).__name__,
+                            )
+                            passed_over = True
+                        continue
+                    try:
+                        report = known_by(decoded)
+                    except KeyError, TypeError, AttributeError:
                         report = None
                     if report is not None:
                         if not delivered.add(*report):
@@ -488,7 +500,7 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
             raise SwiftlyRefused
         if response.status_code != 200:
             raise requests.HTTPError(f"{response.status_code} from Swiftly")
-        entities = response.json().get("entity", [])
+        entities = response.json().get("entity") or []
 
     reports: dict[str, tuple[str, str]] = {}
     unnamed = 0
@@ -658,8 +670,8 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event, fresh: Counter[s
         delivered = Counter(fresh)
         fresh.clear()
 
-        # In a thread because compressing fifty megabytes takes a couple of
-        # seconds, and doing it here would stall both feeds for that long.
+        # In a thread because compressing a five-minute file can stall the loop
+        # if run inline while both feeds are reading.
         shipped = await asyncio.to_thread(compress, finished)
         tally = ", ".join(f"{name}={count}" for name, count in sorted(counted.items()))
         new = ", ".join(f"{source}={delivered[source]}" for source in sources)
@@ -715,7 +727,7 @@ async def record() -> None:
     # report both deliver is written once.
     written = {agency: Seen() for agency in routes.FEEDS}
     fresh: Counter[str] = Counter()
-    budget = SwiftlyBudget(time.monotonic())
+    budget = SwiftlyBudget(time.monotonic()) if SWIFTLY_API_KEY else None
 
     try:
         # Each feed swallows its own network errors, so anything reaching here
@@ -725,15 +737,16 @@ async def record() -> None:
         async with asyncio.TaskGroup() as group:
             for agency, (codes, _) in routes.FEEDS.items():
                 group.create_task(feed(agency, codes, spool, stopping, written[agency], fresh))
-                if SWIFTLY_API_KEY:
+                if budget is not None:
                     group.create_task(
                         swiftly(agency, spool, stopping, written[agency], fresh, budget)
                     )
             group.create_task(rotator(spool, stopping, fresh))
     except BaseException as error:
         if not isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
-            logger.critical("recorder aborted: %s", error)
-            await heartbeat("/fail", f"recorder crashed: {type(error).__name__}: {error}")
+            cause = error.exceptions[0] if isinstance(error, BaseExceptionGroup) else error
+            logger.critical("recorder aborted: %s: %s", type(cause).__name__, cause)
+            await heartbeat("/fail", f"recorder crashed: {type(cause).__name__}: {cause}")
         raise
     finally:
         # Runs on a stop signal and on any error, so the file in progress is

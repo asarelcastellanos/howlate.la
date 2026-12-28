@@ -2,8 +2,8 @@
 
 The site fetches its JSON from R2 at runtime. Cloud Storage egress costs $0.12/GB
 with no useful free allowance (see aggregate.upload), and R2 charges nothing for
-egress. A run is about 117 files and 20 MB, so one copy a day moves about 0.6 GB
-a month out of Google Cloud, which is cents.
+egress. Copying a published run once a day keeps egress out of Google Cloud to
+cents a month.
 
 The copy reads gs://howlate-derived and writes R2. It never touches
 gs://howlate-raw. R2 holds nothing that cannot be rebuilt from the derived

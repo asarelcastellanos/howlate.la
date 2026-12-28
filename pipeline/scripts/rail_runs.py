@@ -9,8 +9,7 @@ or on local files with no bucket access
     python pipeline/scripts/rail_runs.py --service-date YYYYMMDD --out DIR \
         --raw-dir RAW --gtfs-dir GTFS_RAIL
 
-where GTFS_RAIL holds the unpacked rail timetable. See "Finding why rail trip
-ids disagree" in pipeline/README.md.
+where GTFS_RAIL holds the unpacked rail timetable.
 
 A run is one vehicle going one way along one route. It is found from latitude and
 longitude alone. Each position is snapped to the nearest station of the route

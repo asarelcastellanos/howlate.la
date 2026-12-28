@@ -157,15 +157,11 @@
       ? [[-35, y(68)], [dCornerX, y(68)], [dCornerX, dCornerY]]
       : [[x(178), -35], [x(178), y(92)], [dCornerX, y(192)], [dCornerX, dCornerY]];
 
-    const fullB = [...heroB, ...bdTailB];
-    const fullD = [...heroD, ...bdTailD];
-
     // A Line: real track enters vertically at x=874 from Chinatown into Union Station!
     const aEntryX = mapA[0][0];
     const heroA: Pt[] = small
       ? [[w + 35, y(88)], [aEntryX, y(88)], [aEntryX, mapA[0][1] - 18]]
       : [[w + 35, y(108)], [x(925), y(108)], [aEntryX, y(214)], [aEntryX, mapA[0][1] - 24]];
-    const fullA = [...heroA, ...mapA];
 
     // Join hero segments (larger corner radius) smoothly to real track (clean rounded bends).
     function joinHeroAndTrack(heroPts: readonly Pt[], trackPts: readonly Pt[], heroR: number): string {
@@ -222,9 +218,8 @@
       phase: number,
       seconds: number,
       roundTrip = false,
-      heroConnected = true,
     ) {
-      return { line, color, d, points, phase, seconds, rail: true, roundTrip, heroConnected, city: false };
+      return { line, color, d, points, phase, seconds, rail: true, roundTrip, city: false };
     }
 
     function heroBus(d: string, phase: number) {
@@ -236,7 +231,6 @@
         color: '#d9dcde',
         rail: false,
         roundTrip: false,
-        heroConnected: true,
         city: false,
         points: [] as Pt[],
       };
@@ -252,7 +246,6 @@
         color: '#ffffff',
         rail: false,
         roundTrip: false,
-        heroConnected: false,
         city: true,
         points: [] as Pt[],
       };
@@ -267,10 +260,10 @@
 
     return [
       ...cityBuses,
-      train('E', '#fdb913', dE, eStops, 0.35, small ? 24 : 26, false, false),
-      train('D', '#a05da5', dD, [...heroStopsD, ...bdStops], 0.32, small ? 26 : 34, true, true),
-      train('B', '#eb131b', dB, [...heroStopsB, ...bdStops], 0.08, small ? 26 : 34, true, true),
-      train('A', '#0072bc', dA, aStops, 0.14, small ? 34 : 44, false, true),
+      train('E', '#fdb913', dE, eStops, 0.35, small ? 24 : 26, false),
+      train('D', '#a05da5', dD, [...heroStopsD, ...bdStops], 0.32, small ? 26 : 34, true),
+      train('B', '#eb131b', dB, [...heroStopsB, ...bdStops], 0.08, small ? 26 : 34, true),
+      train('A', '#0072bc', dA, aStops, 0.14, small ? 34 : 44, false),
       ...heroBuses,
     ];
   }
@@ -526,7 +519,7 @@
     </g>
   </svg>
   {#if !reduced}
-    <button aria-label={paused ? 'Resume transit animation and line carousel' : 'Pause transit animation and line carousel'} onclick={() => (paused = !paused)}>
+    <button aria-label={paused ? 'Resume transit animation' : 'Pause transit animation'} onclick={() => (paused = !paused)}>
       {#if paused}<Play size={16}/>{:else}<Pause size={16}/>{/if}
     </button>
   {/if}

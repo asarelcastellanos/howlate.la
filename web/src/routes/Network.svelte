@@ -256,6 +256,7 @@
     locationRequest++;
     locating = false;
     locationError = '';
+    basemapNote = '';
     filtersOpen = false;
     filterQuery = '';
     dismiss();
@@ -499,7 +500,7 @@
           locating = true;
           locationError = '';
           locationWait = 'Finding your location…';
-        },{once:true});
+        },{once:true,signal});
       });
       navigator.geolocation.getCurrentPosition(
         pos => {
@@ -774,7 +775,10 @@
         },routePaths,opening);
         unsubscribeLive = () => { early.abort(); end(); };
       },()=>{
-        if (session === liveSession && hasLive) gps = 'Live vehicle data unavailable';
+        if (session === liveSession) {
+          clearInterval(liveTimer);
+          if (hasLive) gps = 'Live vehicle data unavailable';
+        }
       });
     };
     stopLive = () => {
@@ -897,9 +901,12 @@
       // Streets, labels and icons come from the basemap host. Routes, vehicles and
       // stops do not, so a basemap failure is a note and the map keeps working.
       view.on('error', event => {
-        const remote = 'sourceId' in event ? event.sourceId === 'openmaptiles' : 'url' in event.error;
+        const err = event.error;
+        const remote = 'sourceId' in event
+          ? event.sourceId === 'openmaptiles'
+          : Boolean(err && typeof err === 'object' && 'url' in err);
         if (remote) basemapNote = 'Street map is unavailable. Routes and vehicles still work.';
-        else console.error(event.error);
+        else console.error(err);
       });
       view.on('sourcedata', event => {
         if (basemapNote && event.sourceId === 'openmaptiles' && event.tile) basemapNote = '';
@@ -1065,7 +1072,7 @@
     },{signal});
     const initial = readMapHash();
     if (initial.open) void expand('', false, initial.lines);
-    return () => { clearTimeout(followTimer); stopLive(); controller.abort(); map?.remove(); };
+    return () => { clearTimeout(followTimer); clearTimeout(promptTimer); stopLive(); controller.abort(); map?.remove(); };
   });
 </script>
 
@@ -1076,7 +1083,12 @@
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} class={{full}} aria-label="Metro route explorer" oncancel={e => {e.preventDefault(); close();}}>
+  <dialog open bind:this={shell} class={{full}} aria-label="Metro route explorer" oncancel={e => {
+    e.preventDefault();
+    if (filtersOpen) filtersOpen = false;
+    else if (detail) dismiss();
+    else close();
+  }}>
     {#if full && !closing}
       <div class="map-top">
         <div class="map-bar">
@@ -1098,12 +1110,12 @@
         {#if filtersOpen}
           <div id="map-filters" class="filter-panel" role="region" aria-label="Filter routes">
             <div class="filter-chips">
-              <button class={{active: allEnabled}} onclick={resetFilters}>All ({allRouteIds.length})</button>
-              <button class="clear-chip" disabled={activeLines.size === 0} onclick={clearFilters}>Clear all</button>
-              <button class={{active: railEnabledCount > 0, partial: railEnabledCount > 0 && railEnabledCount < railRouteIds.length}} onclick={() => toggleGroup(railRouteIds)}>
+              <button class={{active: allEnabled}} aria-pressed={allEnabled} onclick={resetFilters}>All ({allRouteIds.length})</button>
+              <button disabled={activeLines.size === 0} onclick={clearFilters}>Clear all</button>
+              <button class={{active: railEnabledCount > 0, partial: railEnabledCount > 0 && railEnabledCount < railRouteIds.length}} aria-pressed={railEnabledCount > 0} onclick={() => toggleGroup(railRouteIds)}>
                 Rail ({railEnabledCount}/{railRouteIds.length})
               </button>
-              <button class={{active: busEnabledCount > 0, partial: busEnabledCount > 0 && busEnabledCount < busRouteIds.length}} onclick={() => toggleGroup(busRouteIds)}>
+              <button class={{active: busEnabledCount > 0, partial: busEnabledCount > 0 && busEnabledCount < busRouteIds.length}} aria-pressed={busEnabledCount > 0} onclick={() => toggleGroup(busRouteIds)}>
                 Bus ({busEnabledCount}/{busRouteIds.length})
               </button>
             </div>
@@ -1182,7 +1194,7 @@
         <div class="detail-head">
           <strong>{detail.name}</strong>
           {#if following && following === inspected}
-            <span class="follow-pill"><i></i>{chasing ? '3D follow' : 'Following'}</span>
+            <span class="follow-pill"><i aria-hidden="true"></i>{chasing ? '3D follow' : 'Following'}</span>
           {/if}
         </div>
         <span>{detail.description}</span>
@@ -1194,8 +1206,8 @@
       {#if full}
         {#if gps}
           <div class="live-row">
-            <span class="live-status" aria-live="polite"><i class={{live:gps==='Live',loading:gps.startsWith('Loading'),down:liveDown}}></i>{gps}</span>
-            {#if liveDown}<button class="status-action" onclick={() => retryMap()}>Retry</button>{/if}
+            <span class="live-status" aria-live="polite"><i aria-hidden="true" class={{live:gps==='Live',loading:gps.startsWith('Loading'),down:liveDown}}></i>{gps}</span>
+            {#if liveDown && !failed}<button class="status-action" onclick={() => retryMap()}>Retry</button>{/if}
           </div>
         {/if}
         {#if locating}<div class="map-note" aria-live="polite"><i class="spinner" aria-hidden="true"></i>{locationWait}</div>{/if}

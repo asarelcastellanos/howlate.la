@@ -69,39 +69,34 @@ def test_the_rule_in_the_repo_passes():
     assert check(document["rule"]) == [], check(document["rule"])
 
 
-def test_a_delete_is_caught():
-    rules = json.loads(RULE.read_text())["rule"]
+def test_invalid_rules_are_caught():
+    base = json.loads(RULE.read_text())["rule"]
+
+    # Delete rule
+    rules = json.loads(json.dumps(base))
     rules.append({"action": {"type": "Delete"}, "condition": {"age": 3650}})
     assert any("only SetStorageClass" in problem for problem in check(rules))
 
-
-def test_moving_the_timetables_is_caught():
-    rules = json.loads(RULE.read_text())["rule"]
+    # Moving timetables
+    rules = json.loads(json.dumps(base))
     rules[0]["condition"]["matchesPrefix"].append("gtfs/")
     assert any("nothing else" in problem for problem in check(rules))
 
-
-def test_an_extra_condition_is_caught():
-    # Conditions are ANDed, so this one would stop the rule ever firing.
-    rules = json.loads(RULE.read_text())["rule"]
+    # Extra ANDed condition
+    rules = json.loads(json.dumps(base))
     rules[0]["condition"]["createdBefore"] = "2020-01-01"
     assert any("condition keys" in problem for problem in check(rules))
 
-
-def test_a_rule_with_no_prefix_is_caught():
-    # No prefix would match every object in the bucket.
-    rules = json.loads(RULE.read_text())["rule"]
+    # Missing prefix (would match whole bucket)
+    rules = json.loads(json.dumps(base))
     del rules[1]["condition"]["matchesPrefix"]
     assert check(rules)
 
-
-def test_a_wrong_age_or_class_is_caught():
-    rules = json.loads(RULE.read_text())["rule"]
-    rules[0]["condition"]["age"] = 7
-    assert check(rules)
-    rules = json.loads(RULE.read_text())["rule"]
-    rules[1]["condition"]["matchesStorageClass"] = ["STANDARD", "COLDLINE"]
-    assert check(rules)
+    # Wrong age or storage class
+    for field, bad in (("age", 7), ("matchesStorageClass", ["STANDARD", "COLDLINE"])):
+        rules = json.loads(json.dumps(base))
+        rules[0 if field == "age" else 1]["condition"][field] = bad
+        assert check(rules)
 
 
 if __name__ == "__main__":

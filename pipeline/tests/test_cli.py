@@ -70,23 +70,39 @@ def test_aggregate_builds_the_site_from_local_files(graded):
     assert json.loads((root / "site" / "status.json").read_text())["days"] == 1
 
 
-def test_a_gtfs_dir_without_timetables_is_refused(tmp_path):
-    result = cli(
-        "arrivals", "--service-date", "2026-08-18", "--raw-dir", str(tmp_path),
-        "--gtfs-dir", str(tmp_path), "--no-upload", cwd=tmp_path,
-    )  # fmt: skip
-    assert result.returncode != 0
-    assert "no gtfs_bus/ or gtfs_rail/" in result.stderr
+def test_cli_argument_guards(tmp_path):
+    import argparse
 
+    from howlate_pipeline import __main__ as main
 
-def test_local_timetables_cannot_be_uploaded(tmp_path):
-    # They skip the archive's checks, and an uploaded report marks a day done.
-    result = cli(
-        "arrivals", "--service-date", "2026-08-18", "--raw-dir", str(tmp_path),
-        "--gtfs-dir", str(tmp_path), cwd=tmp_path,
-    )  # fmt: skip
-    assert result.returncode != 0
-    assert "add --no-upload" in result.stderr
+    with pytest.raises(SystemExit, match="no gtfs_bus/ or gtfs_rail/"):
+        main.local_timetables(tmp_path, upload=False)
+
+    with pytest.raises(SystemExit, match="add --no-upload"):
+        main.run_arrivals(
+            argparse.Namespace(
+                service_date="2026-08-18",
+                raw_dir=tmp_path,
+                gtfs_dir=tmp_path,
+                cache=tmp_path / "cache",
+                out=tmp_path / "out",
+                no_upload=False,
+                allow_egress=False,
+            )
+        )
+
+    with pytest.raises(SystemExit, match="--reports is for local runs"):
+        main.run_aggregate(
+            argparse.Namespace(
+                from_bucket=True,
+                arrivals=None,
+                cache=tmp_path / "cache",
+                out=tmp_path / "site",
+                gtfs_dir=None,
+                no_upload=True,
+                reports=tmp_path,
+            )
+        )
 
 
 def test_aggregate_from_bucket_leaves_local_grading_alone(monkeypatch, tmp_path):
@@ -149,12 +165,3 @@ def test_aggregate_from_bucket_gives_health_the_reports_the_fetch_downloaded(
     health = json.loads((tmp_path / "site" / "health.json").read_text())
     assert [day["service_date"] for day in health["recent"]] == ["2026-08-18", "2026-08-17"]
     assert [check["name"] for check in health["checks"]][:1] == ["matched_rate"]
-
-
-def test_reports_cannot_be_combined_with_from_bucket(tmp_path):
-    # The fetch empties its reports folder, so a folder of yours would be wiped.
-    result = cli(
-        "aggregate", "--from-bucket", "--reports", str(tmp_path), "--no-upload", cwd=tmp_path
-    )
-    assert result.returncode != 0
-    assert "--reports is for local runs" in result.stderr

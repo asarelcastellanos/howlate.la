@@ -27,7 +27,7 @@
 # With R2 configured, the job is deployed with R2_REQUIRED=1, so a redeploy that
 # loses an R2 setting fails the run and sends /fail instead of skipping the copy.
 # After each copy, `daily` fetches R2_PUBLIC_URL and fails when the public pointer
-# is older than the run it copied or the public status's last_day is more than 4
+# is older than the run it copied or the public status's last_day is more than 3
 # days before today in Los Angeles. The script refuses to deploy R2 without a
 # public URL, because the check would be off. Without R2 settings the job deploys as it did before and `daily`
 # skips the copy.

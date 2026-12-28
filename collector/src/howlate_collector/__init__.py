@@ -3,7 +3,7 @@
 Four processes, deployed separately and deliberately unable to break each
 other. They share no state and never call each other:
 
-    record.py     holds both websockets open, writes to disk    continuous
+    record.py     polls Swiftly and holds both websockets open  continuous
     upload.py     ships finished files to Cloud Storage         continuous
     timetable.py  saves the schedules when Metro changes them   every 6h
     live.py       sends newest positions to the live map        continuous
@@ -14,7 +14,8 @@ never depends on upload succeeding. live.py only reads the spool, so the map can
 fail without either of them noticing.
 
     routes.py     the lines subscribed to, shared by record and timetable
-    spool.py      the file on disk and its lifecycle, used by record
+    spool.py      the file on disk and its lifecycle, shared across units
+    log.py        structured logging for all four processes
 
 Nothing here interprets the data. That is the pipeline's job, later, against an
 archive that is already safe.

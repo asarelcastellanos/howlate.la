@@ -65,7 +65,7 @@ def write(name, data):
 
 
 def compact_stops(stops):
-    """Pack bus stops into columns. src/mapStops.ts reads this layout.
+    """Pack bus stops into columns. src/stopIndex.ts reads this layout.
 
     Stops are ordered by name. Coordinates are 1e-5 degrees. Coordinates and
     name indexes hold the difference from the stop before.
@@ -131,7 +131,7 @@ def compact_network(features):
     return routes
 
 
-def map_details(features, stops, targets, directions):
+def map_details(stops, targets, directions):
     local = [
         s
         for s in stops
@@ -204,6 +204,6 @@ if __name__ == "__main__":
                 geometry=dict(type="MultiLineString", coordinates=paths),
             )
         )
-    map_details(features, stops, targets, directions)
+    map_details(stops, targets, directions)
     write("static/network.json", compact_network(features))
     Path("src/routes.json").write_text(json.dumps(network, indent=2) + "\n")

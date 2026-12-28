@@ -8,7 +8,7 @@ Operational runbook for `howlate-collector`. For code architecture, start at
 | Setting | Value |
 | --- | --- |
 | Instance | `howlate-collector`, `us-west1-b` (`e2-micro`, 2 shared vCPU, 1 GB RAM) |
-| Disk | 30 GB `pd-standard` (~26 GB free, ~3 weeks compressed spool buffer) |
+| Disk | 30 GB `pd-standard` (~26 GB free, months of compressed spool buffer) |
 | Bucket | `gs://howlate-raw` (`us-west1`, append-only) |
 | Code & venv | `/opt/howlate/repo`, `/opt/howlate/python` (Python 3.14), `/opt/howlate/venv` |
 | Spool | `/var/lib/howlate/data` |
@@ -143,7 +143,7 @@ filter.
   the spool holds nothing from the last minute. It never reports `/fail`.
   Check `journalctl -u howlate-live` and the recorder heartbeat.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
-  crossed 80%. Collection continues with ~3 weeks of local buffer while
+  crossed 80%. Collection continues with months of local buffer while
   `upload.py` circuit-breaks and backs off up to 5 minutes. Check
   `journalctl -u howlate-upload`.
 
@@ -163,8 +163,9 @@ Validate before applying:
 - No static GCP keys; authenticates via the attached VM service account.
 - Runs as system user `howlate` (no login shell) with `NoNewPrivileges=true`,
   `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and
-  `ReadWritePaths=/var/lib/howlate`. `howlate-live` leaves out that last one, so
-  the spool is read-only to it.
+  `ReadWritePaths=/var/lib/howlate` on `howlate-record` and `howlate-upload`.
+  `howlate-live` and `howlate-timetable` leave out `ReadWritePaths`, so the
+  spool is read-only to them.
 - Memory caps: `MemoryMax=512M` + `OOMScoreAdjust=-500` on `howlate-record`,
   `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`,
   `MemoryMax=128M` + `OOMScoreAdjust=500` on `howlate-live`, and

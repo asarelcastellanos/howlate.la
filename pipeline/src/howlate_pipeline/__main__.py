@@ -28,8 +28,8 @@ files that are not already in the cache, because internet egress costs about
 $0.12 per GiB. `--allow-egress` on `arrivals` and `backfill` forces it.
 
 `daily` ends by copying the run it published to Cloudflare R2, and `publish-r2`
-does that copy for an existing run on demand; see r2.py. Neither runs `arrivals`
-or `aggregate`. Without R2 settings in the environment `daily` skips the copy,
+does that copy for an existing run on demand without running `arrivals` or
+`aggregate`; see r2.py. Without R2 settings in the environment `daily` skips the copy,
 unless R2_REQUIRED is set, which makes missing settings fail the run. When
 R2_PUBLIC_URL is set, `daily` then fetches the public data and checks that its
 newest day is within a few days of today. With R2_REQUIRED set, a missing

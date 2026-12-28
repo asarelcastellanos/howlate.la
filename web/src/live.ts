@@ -1,7 +1,7 @@
 import {advance, matchTrack, type Motion} from './motion';
 import {firstPositions, hasLive, requestPositions} from './positions';
-import data from './mapData.json';
-import routes from './routes.json';
+import data from './mapData.json' with {type:'json'};
+import routes from './routes.json' with {type:'json'};
 
 
 const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
@@ -10,7 +10,7 @@ const lines = new Map(routes.flatMap(r => (codes[r.line] ?? r.line).split('/').m
 type Fix = { direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
 export type Vehicle = Fix & { id:string; motion:Motion };
 
-function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
+export function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
   if (!Array.isArray(row)) return;
   const [id, code, stamp, x, y, direction] = row;
   const route = lines.get(code);

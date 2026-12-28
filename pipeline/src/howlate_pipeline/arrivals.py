@@ -760,16 +760,20 @@ def interpolate(con: duckdb.DuckDBPyConnection, max_gap: int = MAX_GAP) -> None:
     """,
         [BUS_AGENCY, max_gap],
     )
-    con.execute("""
+    con.execute(
+        """
         UPDATE arrivals
         SET actual_time = to_timestamp(e.actual),
             delay_seconds = CAST(e.actual - epoch(arrivals.scheduled_time) AS INTEGER),
             source = 'interpolated',
             vehicle_id = e.vehicle_id
         FROM estimates e
-        WHERE arrivals.trip_id = e.trip_id AND arrivals.stop_sequence = e.stop_sequence
+        WHERE arrivals.agency = ?
+          AND arrivals.trip_id = e.trip_id AND arrivals.stop_sequence = e.stop_sequence
           AND arrivals.source = 'none'
-    """)
+    """,
+        [BUS_AGENCY],
+    )
     for name in ("trip_stops", "placed", "per_stop", "before_stop", "after_stop", "estimates"):
         con.execute(f"DROP TABLE {name}")
 

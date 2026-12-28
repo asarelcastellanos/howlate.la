@@ -83,11 +83,6 @@ def latest_saved_metadata(bucket: Any, feed: str) -> dict[str, str]:
     return dict(max(blobs, key=lambda blob: blob.updated).metadata or {})
 
 
-def latest_saved_etag(bucket: Any, feed: str) -> str | None:
-    """The ETag of the newest copy of this one timetable, if any."""
-    return latest_saved_metadata(bucket, feed).get("source_etag")
-
-
 def _get_with_retry(
     url: str, *, headers: dict[str, str] | None = None, timeout: int = 600
 ) -> requests.Response:
@@ -97,7 +92,10 @@ def _get_with_retry(
         try:
             response = requests.get(url, headers=headers or {}, timeout=timeout)
             if response.status_code >= 500:
-                response.raise_for_status()
+                try:
+                    response.raise_for_status()
+                finally:
+                    response.close()
             return response
         except requests.RequestException as error:
             last_error = error
@@ -135,8 +133,22 @@ def report_drift(feed: str, published: list[str], recorded: list[str]) -> bool:
         logger.warning("%s: NEW lines, not being recorded: %s", feed, ", ".join(added))
     if gone:
         logger.warning("%s: lines no longer published: %s", feed, ", ".join(gone))
-    logger.warning("%s: refresh with 'python -m howlate_collector.routes', then redeploy", feed)
+    logger.warning(
+        "%s: refresh with '.venv/bin/python -m howlate_collector.routes', then redeploy", feed
+    )
     return True
+
+
+def _saved_drift(feed: str, prev_meta: dict[str, str], recorded: list[str]) -> bool:
+    """Re-check route drift against the saved timetable's metadata when unchanged.
+
+    Without this, an unaddressed route change would clear on the next 304 six
+    hours later and leave the new line unrecorded until Metro published again.
+    """
+    saved_codes = [c for c in prev_meta.get("route_codes", "").split(",") if c]
+    if not saved_codes:
+        return False
+    return report_drift(feed, saved_codes, recorded)
 
 
 def snapshot(bucket: Any, feed: str, source: str, recorded: list[str]) -> bool:
@@ -154,19 +166,19 @@ def snapshot(bucket: Any, feed: str, source: str, recorded: list[str]) -> bool:
     response = _get_with_retry(source, headers=headers, timeout=600)
     if response.status_code == 304:
         logger.info("%s: unchanged since last check (%s), nothing to do", feed, previous_etag[:8])
-        return False
+        return _saved_drift(feed, prev_meta, recorded)
     response.raise_for_status()
 
     etag = clean_etag(response.headers.get("ETag"))
     if etag and etag == previous_etag:
         logger.info("%s: unchanged since last check (%s), nothing to do", feed, etag[:8])
-        return False
+        return _saved_drift(feed, prev_meta, recorded)
 
     content = response.content
     sha256 = hashlib.sha256(content).hexdigest()
     if previous_sha and sha256 == previous_sha:
         logger.info("%s: unchanged content (sha256 %s), nothing to do", feed, sha256[:8])
-        return False
+        return _saved_drift(feed, prev_meta, recorded)
 
     published = _validate_archive(content)
 
@@ -227,7 +239,10 @@ def main() -> None:
             failed.append(feed)
 
     if failed:
-        heartbeat(False, f"timetable fetch failed: {', '.join(failed)}")
+        msg = f"timetable fetch failed: {', '.join(failed)}"
+        if drifted:
+            msg = f"{msg}; route drift detected: {', '.join(drifted)}"
+        heartbeat(False, msg)
         sys.exit(1)
     if drifted:
         heartbeat(False, f"route drift detected: {', '.join(drifted)}")

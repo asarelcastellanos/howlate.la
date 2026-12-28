@@ -5,7 +5,17 @@ got there, and the difference. Runs once a day over the previous service day.
 
     gtfs.py      picks the timetable that was in force, and reads it
     arrivals.py  matches observations to scheduled stops, computes the delay
+    railmatch.py position-based rail trip matcher (currently disabled)
     report.py    the sanity checks, printed on every run
+    aggregate.py builds daily JSON datasets and publishes them to GCS
+    commute.py   builds 56-day bus commute lookup slices
+    labels.py    route, direction, and stop names from GTFS
+    health.py    builds health.json from recent daily reports
+    validate.py  runtime checks on built JSON before publish
+    r2.py        copies published runs to Cloudflare R2 and probes freshness
+    backfill.py  grades ranges of service days, skipping days already done
+    gcs.py       retry/timeout wrappers for Cloud Storage calls
+    log.py       structured logging for Cloud Run and local runs
     __main__.py  the command line
 
 Nothing here writes to the raw bucket. The archive is append-only and this reads

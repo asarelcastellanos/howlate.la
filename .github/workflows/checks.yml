@@ -72,7 +72,7 @@ jobs:
             grep -qE "^($1|\.github/workflows/checks\.yml$)" <<<"$changed" && echo true || echo false
           }
           {
-            echo "lint=$(needed 'collector/|pipeline/|ruff\.toml$')"
+            echo "lint=$(needed 'collector/|pipeline/|web/routes\.py$|ruff\.toml$')"
             echo "collector=$(needed 'collector/')"
             echo "pipeline=$(needed 'pipeline/|collector/')"
             echo "container=$(needed 'pipeline/|\.dockerignore$')"
@@ -120,9 +120,10 @@ jobs:
 
       - name: Import every module
         run: >-
-          python -c "import howlate_collector.log, howlate_collector.record,
-          howlate_collector.routes, howlate_collector.spool,
-          howlate_collector.upload, howlate_collector.timetable"
+          python -c "import howlate_collector.live, howlate_collector.log,
+          howlate_collector.record, howlate_collector.routes,
+          howlate_collector.spool, howlate_collector.upload,
+          howlate_collector.timetable"
 
       - name: Collector unit tests
         run: python collector/tests/test_collector_unit.py
