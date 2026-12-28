@@ -57,7 +57,9 @@ Map style: Positron, changed for this site. It starts from OpenFreeMap's
 version of the Positron GL Style, which OpenFreeMap changed from the original.
 HowLate.LA then changed the background, park and water colors, added a light,
 removed an unused shaded relief source, and made the three highway shield
-filters skip roads with no reference length.
+filters skip roads with no reference length. The transit view uses quieter
+road and building colors, scales road widths at street level, and shows
+minor street labels and shields later.
 
 The style's design is under the Creative Commons Attribution 4.0 International
 license. Its code is under the BSD 3-Clause License, and OpenFreeMap's changes
@@ -130,12 +132,15 @@ SOFTWARE.
 
 Street-level transit layers
 
-Streets and tracks © OpenStreetMap contributors, via Geofabrik.
-The derived database aligned-network.json is available under the Open Database License 1.0.
+Streets, tracks and stop furniture © OpenStreetMap contributors, via Geofabrik.
+The derived databases aligned-network.json, rail-infrastructure.json and
+stop-furniture.json are
+available under the Open Database License 1.0.
 https://www.openstreetmap.org/copyright
 https://opendatacommons.org/licenses/odbl/1-0/
 https://download.geofabrik.de/north-america/us/california/socal.html
 Metro supplies the scheduled shapes used to match trips to streets.
+The map style hides the original transit tracks where the custom layers apply.
 
 
 Code
