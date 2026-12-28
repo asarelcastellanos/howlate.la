@@ -95,10 +95,10 @@ function movingBackward(m:Motion,now:number) {
   return false;
 }
 
-export function heading(m:Motion,now:number) {
+export function heading(m:Motion,now:number,lookAround=12) {
   const d = offset(m,now);
   const total = m.track.distances[m.track.distances.length-1];
-  const span = Math.min(12,total/2);
+  const span = Math.min(lookAround,total/2);
   let a:number[], b:number[];
   if (span>=0.5) {
     const start = Math.max(0,Math.min(total-span*2,d-span));
@@ -150,16 +150,24 @@ export function opacity(age:number) {
   return Math.max(0,Math.min(1,(60000-age)/15000));
 }
 
+// Apply one scale to all axes. Below street level the exponent grows more
+// slowly than the map's, so each zoom still increases the projected size.
+// Its slope reaches zero at 19, joining the fixed metre scale smoothly.
+export function modelScale(zoom:number,rail:boolean) {
+  const d=Math.max(0,19-zoom);
+  return (rail ? 1.1 : 1.22)*2**(.85*d*d/(d+1));
+}
+
 // The feed supplies one fix per train. Treat it as the joint between two
 // illustrative cars and align each car to its own stretch of track.
-export function trainCars(m:Motion,now:number) {
+export function trainCars(m:Motion,now:number,scale=1) {
   const joint=offset(m,now);
   const [x,y]=pointAt(m.track,joint);
   return [-1,1].map(sign=>{
-    const end=pointAt(m.track,joint+sign*18);
+    const end=pointAt(m.track,joint+sign*18*scale);
     const dx=(end[0]-x)*east*sign, dy=(end[1]-y)*north*sign;
     const angle=Math.hypot(dx,dy)<.1 ? heading(m,now)*Math.PI/180 : Math.atan2(dx,dy);
-    return {point:[x+sign*9*Math.sin(angle)/east,y+sign*9*Math.cos(angle)/north] as [number,number],
+    return {point:[x+sign*9*scale*Math.sin(angle)/east,y+sign*9*scale*Math.cos(angle)/north] as [number,number],
       heading:angle*180/Math.PI};
   });
 }

@@ -236,6 +236,30 @@ async function followBus(page:Page) {
   }).toPass({timeout:5000});
 }
 
+test('tilting batches unfollowed buses and restores overhead markers',async({page})=>{
+  await page.addInitScript(()=>{
+    const prototype=WebGL2RenderingContext.prototype;
+    const draw=prototype.drawArraysInstanced;
+    prototype.drawArraysInstanced=function(mode,first,count,instances) {
+      if (instances===2 && count>100) document.body.dataset.fleetDraw='2';
+      draw.call(this,mode,first,count,instances);
+    };
+  });
+  await page.route('**/positions.json*',r=>r.fulfill({json:[
+    [22,'40',Math.floor(Date.now()/1000),-118.2494,34.04942,0],
+    [23,'81',Math.floor(Date.now()/1000),-118.24912,34.05177,1]
+  ]}));
+  await open(page);
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+  const toggle=page.getByLabel('Toggle 3D view');
+  await toggle.click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+  await expect(page.locator('body')).toHaveAttribute('data-fleet-draw','2');
+  await expect(page.locator('.follow-pill')).toHaveCount(0);
+  await toggle.click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+});
+
 test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
   await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
   const scripts:string[] = [];

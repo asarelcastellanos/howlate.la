@@ -10,7 +10,7 @@
   import City from './City.svelte';
   import type { Vehicle } from '../live';
   import type { VehicleNetwork } from '../network';
-  import { firstPositions, hasLive } from '../positions';
+  import { firstPositions, hasLive, portalDemo } from '../positions';
   import { Layers, ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
 
   // The map code and MapLibre download when the map first opens, never with the homepage.
@@ -330,23 +330,49 @@
 
     let recentering = false;
     let followTimer = 0;
-    let model:VehiclePose|undefined;
     let originFor: (point:[number,number])=>VehiclePose['origin'];
-    let returnZoom = 15;
+    let returnView = {zoom:15,pitch:56,bearing:0};
+    const easeCamera = (t:number) => t*t*(3-2*t);
     let cameraFrame = false;
     function followZoom(rail:boolean) {
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
 
-    function chasePose(vehicle:Vehicle, now:number) {
-      const [x,y] = rt.position(vehicle.motion,now);
+    // Locate the portal along each carriage, in mesh-local metres.
+    function tunnelMask(line:string,point:number[],heading:number,scale:number):[number,number] {
+      const rad=heading*Math.PI/180;
+      const inside=(d:number)=>!!sectionAt?.(line,[point[0]+d*scale*Math.sin(rad)/92300,
+        point[1]+d*scale*Math.cos(rad)/110930])?.tunnel;
+      const back=inside(-9),front=inside(9);
+      if (back===front) return [0,back?1:-1];
+      let lo=-9,hi=9;
+      for(let i=0;i<7;i++) {
+        const mid=(lo+hi)/2;
+        if (inside(mid)===back) lo=mid; else hi=mid;
+      }
+      const sign=front?1:-1;
+      return [sign,-sign*(lo+hi)/2];
+    }
+
+    function vehicleAlpha(age:number) {
+      return rt.opacity(age)*(age>=rt.playbackDelay && age<45000 ? .72 : 1);
+    }
+
+    function pose(vehicle:Vehicle, now:number, age:number,x:number,y:number):VehiclePose {
       const course = rt.heading(vehicle.motion,now);
-      model = {origin:originFor([x,y]),heading:course,line:vehicle.line,
+      const scale=rt.modelScale(map!.getZoom(),vehicle.rail);
+      return {id:vehicle.id,selected:vehicle.id===following,zoom:map!.getZoom(),scale,origin:originFor([x,y]),heading:course,line:vehicle.line,
         rail:vehicle.rail ? vehicle.color : undefined,
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
-        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now).map(c=>({origin:originFor(c.point),heading:c.heading})) : undefined,
-        alpha:rt.opacity(Date.now()-vehicle.time)};
+        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:tunnelMask(vehicle.line,c.point,c.heading,scale)})) : undefined,
+        alpha:vehicleAlpha(age)};
+    }
+
+    function cameraTarget(vehicle:Vehicle, now:number) {
+      const [x,y]=rt.position(vehicle.motion,now);
+      // Looking along a longer stretch than the vehicle softens sharp bends.
+      const course=rt.heading(vehicle.motion,now,vehicle.rail ? 30 : 17);
       const bearing = course - (angle==='Side' ? 90 : 0);
       const rad = bearing*Math.PI/180;
       const ahead = vehicle.rail ? (angle==="Side"?3:0) : angle==='Side' ? 2 : 5;
@@ -354,37 +380,75 @@
       return {center,bearing};
     }
 
+    function moveToVehicle(vehicle:Vehicle, entering:boolean) {
+      if (!map) return;
+      const now=clock();
+      const ms=reduced.matches ? 0 : entering ? 500 : 420;
+      // Aim at the end of the transition on the buffered GPS path. Motion
+      // clamps to the last known position when that buffer runs out.
+      const target=cameraTarget(vehicle,now+ms);
+      map.easeTo({...target,pitch:angle==='Side'?56:62,zoom:followZoom(vehicle.rail),
+        duration:ms,easing:easeCamera});
+      kickAnimation();
+    }
+
     switchAngle = next => {
       const vehicle = fleet.find(v=>v.id===following);
       if (!map || !vehicle || !chasing || angle===next) return;
       angle=next;
-      map.easeTo({...chasePose(vehicle,clock()),zoom:followZoom(vehicle.rail),duration:duration()});
-      kickAnimation();
+      moveToVehicle(vehicle,false);
     };
 
-    // The 3D vehicle is its own download, asked for the first time a follow goes 3D.
-    // Until it arrives the flat marker stays on the map.
-    let mesh = false;
+    let pickModel:((x:number,y:number)=>string|undefined)|undefined;
+    let models=false;
     let meshLoad:Promise<void>|undefined;
-    function loadMesh() {
-      const view = map;
-      meshLoad ??= import('../vehicleModel').then(({vehicleLayer})=>{
-        if (signal.aborted || !view || view!==map) return;
-        view.addLayer(vehicleLayer(()=>model));
-        mesh = true;
-        if (chasing && selected) {
-          view.setFilter('vehicles',['!=',['get','id'],selected.id]);
-          drawVehicles(true);
-          view.triggerRepaint();
-          kickAnimation();
-        }
-      }).catch(()=>{ meshLoad = undefined; });
+    function onLevel(v:Vehicle,now:number) {
+      if (level==='All levels' || v.id===following) return true;
+      const underground=v.rail && !!sectionAt?.(v.line,rt.position(v.motion,now))?.tunnel;
+      return underground===(level==='Underground');
+    }
+
+    function syncModels() {
+      const view=map;
+      if (!view) return;
+      const tilted=view.getPitch()>8;
+      if (tilted && !pickModel) {
+        meshLoad ??= import('../vehicleModel').then(({vehicleLayer})=>{
+          if (signal.aborted || view!==map) return;
+          const {layer,pick}=vehicleLayer(()=>{
+            if (!models || !full) return [];
+            const now=Date.now(), sample=reduced.matches?Infinity:now;
+            const bounds=view.getBounds();
+            const margin=20*rt.modelScale(view.getZoom(),true);
+            const west=bounds.getWest()-margin/92300,east=bounds.getEast()+margin/92300;
+            const south=bounds.getSouth()-margin/110930,north=bounds.getNorth()+margin/110930;
+            const result:VehiclePose[]=[];
+            for (const v of fleet) {
+              if (!activeLines.has(v.line) || now-v.time>=60000) continue;
+              const [x,y]=rt.position(v.motion,sample);
+              if (x<west || x>east || y<south || y>north) continue;
+              if (onLevel(v,sample)) result.push(pose(v,sample,now-v.time,x,y));
+            }
+            return result;
+          });
+          view.addLayer(layer);
+          pickModel=pick;
+          syncModels();
+        }).catch(()=>{ meshLoad=undefined; });
+        return;
+      }
+      if (models===tilted) return;
+      models=tilted;
+      canvas.dataset.vehicles=String(models?0:sent.length);
+      // Keep symbol placement warm for the first overhead frame.
+      view.setPaintProperty('vehicles','icon-opacity',models?0:['get','alpha']);
+      view.setPaintProperty('vehicles-halo','icon-opacity',models?0:1);
     }
 
     function beginChase(vehicle:Vehicle) {
       if (!map || !ready) return;
       if (!chasing) {
-        returnZoom = Math.min(18,map.getZoom());
+        returnView={zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};
         angle = 'Side';
       }
       selected = vehicle;
@@ -392,27 +456,22 @@
       clearTimeout(followTimer);
       recentering = false;
       map.stop();
-      if (mesh) map.setFilter('vehicles',['!=',['get','id'],vehicle.id]);
-      else loadMesh();
       routePaint(vehicle.line);
-      map.setLayoutProperty('vehicles-halo','visibility','none');
-      syncBuildingsVisibility(false);
-      const target = chasePose(vehicle,clock());
-      map.easeTo({...target,pitch:59,zoom:followZoom(vehicle.rail),duration:duration()*1.65});
-      kickAnimation();
+      syncBuildingsVisibility(true);
+      moveToVehicle(vehicle,true);
     }
 
     endChase = () => {
       if (!map || !chasing) return;
+      const [x,y]=selected ? rt.position(selected.motion,clock()) : map.getCenter().toArray();
       selected=undefined;
       chasing=false;
-      model=undefined;
       map.stop();
-      map.setFilter('vehicles',null);
       routePaint();
-      map.setLayoutProperty('vehicles-halo','visibility','visible');
       syncBuildingsVisibility(view3d);
-      if (full && !closing) map.easeTo({zoom:returnZoom,pitch:view3d?56:0,bearing:0,duration:duration()});
+      if (full && !closing) map.easeTo({center:[x,y],zoom:returnView.zoom,
+        pitch:view3d ? returnView.pitch || 56 : 0,bearing:view3d ? returnView.bearing : 0,
+        easing:easeCamera,duration:duration()});
     };
     const connection = (navigator as Navigator & {connection?:{saveData:boolean;effectiveType:string}}).connection;
     const lowPower = Boolean(connection?.saveData || connection?.effectiveType?.includes('2g'));
@@ -445,7 +504,13 @@
       }
     }
 
-    const animateBus = () => chasing && mesh && selected && model && model.alpha>0 && !model.rail && !model.reduced;
+    function moving(now:number) {
+      return visibleFleet.some(v=>{
+        const age=now-v.time;
+        return ((age>=45000 && age<60000) || (!reduced.matches && rt.playing(v.motion,now))) &&
+          onLevel(v,reduced.matches ? Infinity : now);
+      });
+    }
 
     function tickFrame(ts: number) {
       rafId = 0;
@@ -455,7 +520,7 @@
         lastDetailCheck = ts;
         updateDetails();
       }
-      const active = animateBus() || visibleFleet.some(v=>now-v.time>=45000 || (!reduced.matches && rt.playing(v.motion,now)));
+      const active = moving(now);
       if (active || following) {
         const gap = frameInterval();
         if (!gap || ts - lastFrame >= gap) {
@@ -476,7 +541,7 @@
 
     function flyToUser() {
       if (!map || !ready || !userCoords || !full) return;
-      map.flyTo({ center: userCoords, zoom: 14.5, duration: duration() * 1.6 });
+      map.flyTo({ center: userCoords, zoom: 14.5, duration: duration() ? 500 : 0,easing:easeCamera });
     }
 
     // How long an unanswered permission prompt keeps the search going.
@@ -564,7 +629,12 @@
 
     function syncBuildingsVisibility(show: boolean) {
       if (!map || !ready || !map.getLayer('buildings-3d')) return;
-      map.setLayoutProperty('buildings-3d', 'visibility', show && !chasing ? 'visible' : 'none');
+      // Keep the surrounding blocks in view without screening the vehicle.
+      map.setLayoutProperty('vehicles','icon-size',rt.vehicleSize(show));
+      map.setLayoutProperty('vehicles-halo','icon-size',rt.vehicleSize(show,true));
+      map.setPaintProperty('buildings-3d','fill-extrusion-opacity-transition',
+        {duration:reduced.matches ? 0 : 240});
+      map.setPaintProperty('buildings-3d','fill-extrusion-opacity',show ? chasing ? .18 : .58 : 0);
     }
 
     toggle3d = () => {
@@ -581,13 +651,13 @@
           pitch: 56,
           bearing: Math.abs(map.getBearing()) < 2 ? -18 : map.getBearing(),
           zoom: Math.max(map.getZoom(), 15),
-          duration: Math.round(ms * 1.25),
+          duration: ms ? 500 : 0, easing:easeCamera,
         });
       } else {
         map.easeTo({
           pitch: 0,
           bearing: 0,
-          duration: ms,
+          duration: ms, easing:easeCamera,
         });
       }
     };
@@ -595,7 +665,7 @@
     resetNorth = () => {
       if (!map || !ready) return;
       if (chasing) return dismiss();
-      map.easeTo({ bearing: 0, duration: duration() });
+      map.easeTo({ bearing: 0, duration: duration(),easing:easeCamera });
     };
 
     updateFollowHalo = () => {
@@ -614,7 +684,7 @@
       }
       recentering = true;
       map.easeTo({
-        center: target,
+        center: target, easing:easeCamera,
         ...(zoom === undefined ? {} : { zoom }),
         duration: ms,
       });
@@ -655,23 +725,16 @@
       if (!ready || !full || document.hidden || !map) return;
       const now = Date.now();
       const sampleAt = reduced.matches ? Infinity : now;
-      // The selected mesh is drawn directly by WebGL. Rebuilding its GeoJSON
-      // every frame forces MapLibre to re-tile and place symbols unnecessarily.
-      if (refreshMarkers || !chasing || now-lastMarkers >= (lowPower ? 125 : 66)) {
-        const markers=visibleFleet.filter(v=>{
-          if (chasing && mesh && v.id===following) return false;
-          if (level==='All levels' || v.id===following) return true;
-          const underground=v.rail && !!sectionAt?.(v.line,rt.position(v.motion,sampleAt))?.tunnel;
-          return underground===(level==='Underground');
-        });
+      if (models) map.triggerRepaint();
+      if (refreshMarkers || !models || now-lastMarkers >= (lowPower ? 125 : 100)) {
+        const markers=visibleFleet.filter(v=>onLevel(v,sampleAt));
         lastMarkers=now;
         const values=new Float64Array(markers.length*4);
         markers.forEach((v,i)=>{
           const [x,y]=rt.position(v.motion,sampleAt);
           const age=now-v.time;
           // Gently dim vehicles whose latest Metro GPS report is over 30s old so paused markers look delayed, not frozen.
-          const staleDim=age>=rt.playbackDelay && age<45000 ? 0.72 : 1;
-          values.set([x,y,rt.heading(v.motion,sampleAt),rt.opacity(age)*staleDim],i*4);
+          values.set([x,y,rt.heading(v.motion,sampleAt),vehicleAlpha(age)],i*4);
         });
         // Rebuilding the source makes MapLibre tile and place every marker again.
         // Skip it when no marker moved, turned, faded, joined or left.
@@ -679,7 +742,7 @@
         if (changed) {
           sent=markers;
           sentValues=values;
-          canvas.dataset.vehicles=String(markers.length);
+          canvas.dataset.vehicles=String(models?0:markers.length);
           map.getSource<GeoJSONSource>('vehicles')?.setData({
             type:'FeatureCollection', features:markers.map((v,i)=>({
               type:'Feature',geometry:{type:'Point',coordinates:[values[i*4],values[i*4+1]]},
@@ -696,9 +759,7 @@
       }
       if (chasing) {
         if (!selected) return;
-        const previous=model;
-        const target=chasePose(selected,sampleAt);
-        if (animateBus() || model?.reduced!==previous?.reduced || model?.alpha!==previous?.alpha || model?.distance!==previous?.distance) map.triggerRepaint();
+        const target=cameraTarget(selected,sampleAt);
         if (!map.isMoving()) {
           const offset=map.getCenter().distanceTo(originFor(target.center).toLngLat());
           const turn=((target.bearing-map.getBearing()+540)%360)-180;
@@ -758,7 +819,7 @@
       if (document.hidden || !full) return;
       const now = Date.now();
       if (inspected) updateDetails();
-      if (following || visibleFleet.some(v=>now-v.time>=45000 || (!reduced.matches && rt.playing(v.motion,now)))) {
+      if (following || moving(now)) {
         kickAnimation();
       }
     }
@@ -791,7 +852,7 @@
           fleet = values;
           if (chasing) selected=fleet.find(v=>v.id===following);
           updateDetails();
-          gps = label;
+          gps = portalDemo ? 'Sample train · Little Tokyo' : label;
           refresh();
         },routePaths,opening);
         unsubscribeLive = () => { early.abort(); end(); };
@@ -850,7 +911,7 @@
         ...style.sources,
         metro: {type:'geojson',data,maxzoom:20,tolerance:0},
         'user-location': {type:'geojson',data:{type:'FeatureCollection',features:[]}},
-        vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
+        vehicles: {type:'geojson',maxzoom:20,data:{type:'FeatureCollection',features:[]}},
       };
 
       const routesLayer = {
@@ -869,12 +930,11 @@
         id:'buildings-3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',
         minzoom:14,
         filter:['!=',['get','hide_3d'],true],
-        layout:{visibility:'none'},
         paint:{
-          'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],0,'#e7e9ec',40,'#d8dee6',120,'#c6cfd9'],
+          'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],0,'#eef1f1',40,'#e2e8ea',120,'#d7e0e4'],
           'fill-extrusion-height':['interpolate',['linear'],['zoom'],14,0,14.6,['coalesce',['get','render_height'],12]],
           'fill-extrusion-base':['interpolate',['linear'],['zoom'],14,0,14.6,['coalesce',['get','render_min_height'],0]],
-          'fill-extrusion-opacity':0.84,
+          'fill-extrusion-opacity':0,
         },
       };
       const labelIndex = style.layers.findIndex((l: {type?:string}) => l.type === 'symbol');
@@ -885,10 +945,12 @@
           'circle-color':'#1a73e8','circle-opacity':0.18,'circle-radius':18}},
         {id:'user-dot',source:'user-location',type:'circle',paint:{
           'circle-color':'#1a73e8','circle-stroke-color':'#ffffff','circle-stroke-width':2.5,'circle-radius':6.5}},
-        {id:'vehicles-halo',source:'vehicles',type:'circle',filter:['==',['get','id'],''],paint:{
-          'circle-color':['get','color'],'circle-opacity':0.24,
-          'circle-stroke-color':['get','color'],'circle-stroke-width':2,
-          'circle-radius':['interpolate',['linear'],['zoom'],9,12,14,26,17,32]}},
+        {id:'vehicles-halo',source:'vehicles',type:'symbol',paint:{'icon-opacity-transition':{duration:0,delay:0}},filter:['==',['get','id'],''],layout:{
+          'icon-image':['concat','halo-',['get','icon']],
+          'icon-allow-overlap':true,'icon-ignore-placement':true,
+          'icon-rotation-alignment':'map','icon-pitch-alignment':'map',
+          'icon-rotate':['coalesce',['get','heading'],0],
+          'icon-size':runtime.vehicleSize(view3d,true)}},
         {id:'vehicles',source:'vehicles',type:'symbol',layout:{
           'icon-image':['get','icon'],
           'icon-allow-overlap':true,
@@ -896,8 +958,8 @@
           'icon-rotation-alignment':'map',
           'icon-pitch-alignment':'map',
           'icon-rotate':['coalesce',['get','heading'],0],
-          'icon-size':['interpolate',['linear'],['zoom'],9,0.38,12,0.65,14,0.92,16,1.18]},
-          paint:{'icon-opacity':['get','alpha']}},
+          'icon-size':runtime.vehicleSize(view3d)},
+          paint:{'icon-opacity-transition':{duration:0,delay:0},'icon-opacity':['get','alpha']}},
       );
 
       const view = map = new lib.Map({
@@ -972,6 +1034,8 @@
           }
         });
         view.on('moveend',selectVehicles);
+        view.on('pitch',syncModels);
+        syncModels();
         view.on('pitchend', event => {
           // Only a rider's own tilt switches the view. Stopping one of ours midway ends here too.
           if (!event.originalEvent) return;
@@ -987,7 +1051,10 @@
         view.on('rotate', () => {
           bearing = view.getBearing();
         });
-        view.on('mouseenter', 'vehicles', () => { view.getCanvas().style.cursor = 'pointer'; });
+        view.on('mousemove',({point})=>{
+          if (models) view.getCanvas().style.cursor=pickModel?.(point.x,point.y)?'pointer':'';
+        });
+        view.on('mouseenter', 'vehicles', () => { if (!models) view.getCanvas().style.cursor = 'pointer'; });
         view.on('mouseleave', 'vehicles', () => { view.getCanvas().style.cursor = ''; });
         view.on('mouseenter', 'stops', () => { view.getCanvas().style.cursor = 'pointer'; });
         view.on('mouseleave', 'stops', () => { view.getCanvas().style.cursor = ''; });
@@ -1062,7 +1129,7 @@
               if (!activeLines.has(feature.properties.line)) continue;
               for (const path of feature.geometry.coordinates) for (const point of path) bounds.extend(point);
             }
-            if (!bounds.isEmpty()) view.fitBounds(bounds,{padding:48,duration:duration(),linear:true});
+            if (!bounds.isEmpty()) view.fitBounds(bounds,{padding:48,duration:duration(),linear:true,easing:easeCamera});
           }
           stopView.update();
         };
@@ -1078,13 +1145,7 @@
             return;
           }
           const {x,y}=event.point;
-          if (model) {
-            const point=view.project(model.origin.toLngLat());
-            const unit=model.origin.meterInMercatorCoordinateUnits()*512*2**view.getZoom();
-            const halfWidth=angle==='Side'?(model.rail?18.4:6.4):1.7;
-            const halfHeight=angle==='Side'?3:(model.rail?12:5.8);
-            if (Math.abs(point.x-x)<unit*halfWidth && Math.abs(point.y-y-1.5*unit)<halfHeight*unit) return;
-          }
+          const modelId=models ? pickModel?.(x,y) : undefined;
           const hits=view.queryRenderedFeatures([[x-14,y-14],[x+14,y+14]],{layers:['vehicles','stops','routes']});
           function closest(layer:string) {
             let distance=Infinity;
@@ -1099,10 +1160,10 @@
             },undefined);
           }
           const marker=closest('vehicles');
-          let vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          let vehicle=models ? fleet.find(v=>v.id===modelId) : marker && fleet.find(v=>v.id===marker.properties.id);
           // A live fix can arrive before MapLibre finishes placing its symbol.
           // Keep taps on that vehicle from selecting the street underneath.
-          if (!vehicle) {
+          if (!models && !vehicle) {
             let distance=18;
             for (let i=0;i<sent.length;i++) {
               if (!sentValues[i*4+3]) continue;
@@ -1112,6 +1173,7 @@
             }
           }
           const stop=closest('stops');
+          if (vehicle && chasing && vehicle.id===following && !stop) return;
           if (vehicle && (!stop || inspected!==vehicle.id)) return followVehicle(vehicle);
           if (stop) return inspectStop(stopView.at(stop.properties.index));
           if (following || detail) return dismiss();
@@ -1140,7 +1202,8 @@
           requested = false;
           map?.remove();
           map = undefined;
-          mesh = false;
+          models=false;
+          pickModel=undefined;
           meshLoad = undefined;
           if (signal.aborted) return;
           // There is no map to put vehicles on until Retry.

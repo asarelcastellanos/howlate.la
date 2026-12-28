@@ -1,5 +1,28 @@
 import { busColor } from './busColor';
-import type { Map } from 'maplibre-gl';
+import type { Map, ExpressionSpecification } from 'maplibre-gl';
+
+// Icon artwork is drawn at two pixels per CSS pixel. Use a denser texture
+// for street views without changing the design or logical dimensions.
+const density=4;
+
+// Start with screen-sized symbols. At street level the rail bed and the
+// streets double in width per zoom, so switch to metre-based widths.
+export function overheadScale(zoom:number) {
+  // One continuous camera scale avoids waiting for symbol tiles on zoom.
+  // Icon registration accounts for the different artwork dimensions.
+  const pixelsPerMetre=4.04*2**(zoom-18);
+  const minimum=zoom<=9 ? .56 : zoom<=12 ? .56+(zoom-9)*.16 :
+    zoom<=14 ? 1.04+(zoom-12)*.17 : 1.38+Math.min(4,zoom-14)*.085;
+  return Math.hypot(minimum,pixelsPerMetre*3.15/14);
+}
+
+export function vehicleSize(tilted:boolean,halo=false):ExpressionSpecification {
+  // Allow for perspective foreshortening without exaggerating close-ups.
+  const size=(z:number)=>overheadScale(z)*(tilted ? 1+Math.min(.16,(21-z)*.04) : 1)+(halo ? .18 : 0);
+  const stops:ExpressionSpecification=['interpolate',['exponential',2],['zoom'],9,size(9)];
+  for(let z=10;z<=21;z++) stops.push(z,size(z));
+  return stops;
+}
 
 function roundedRect(
   ctx: CanvasRenderingContext2D,
@@ -16,15 +39,16 @@ function roundedRect(
 function drawTrainIcon(color: string, darkTrim: boolean): HTMLCanvasElement {
   const w = 44, h = 88;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
+  canvas.width = w*density;
+  canvas.height = h*density;
+  const ctx = canvas.getContext('2d',{willReadFrequently:true})!;
+  ctx.scale(density,density);
 
   // Soft ground shadow
   ctx.save();
   ctx.shadowColor = 'rgba(28, 32, 37, 0.34)';
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 2;
+  ctx.shadowBlur = 5*density;
+  ctx.shadowOffsetY = 2*density;
   roundedRect(ctx, 9, 7, 26, 74, 11);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
@@ -74,15 +98,16 @@ function drawTrainIcon(color: string, darkTrim: boolean): HTMLCanvasElement {
 function drawBusIcon(color: string): HTMLCanvasElement {
   const w = 38, h = 66;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
+  canvas.width = w*density;
+  canvas.height = h*density;
+  const ctx = canvas.getContext('2d',{willReadFrequently:true})!;
+  ctx.scale(density,density);
 
   // Soft ground shadow
   ctx.save();
   ctx.shadowColor = 'rgba(28, 32, 37, 0.32)';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 2;
+  ctx.shadowBlur = 4*density;
+  ctx.shadowOffsetY = 2*density;
   roundedRect(ctx, 8, 7, 22, 52, 7);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
@@ -142,13 +167,31 @@ function iconCanvas(line:string,rail:boolean) {
   return drawTrainIcon(color,darkTrim);
 }
 
+export const iconScale=(rail:boolean)=>rail ? 1.07 : 1.2;
+
 export function registerVehicleIcons(map: Map) {
   function register(line:string,rail:boolean) {
     const id=vehicleIconName(line,rail);
     if (map.hasImage(id)) return;
     const canvas=iconCanvas(line,rail);
-    const image=canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height);
-    map.addImage(id,image,{pixelRatio:2});
+    const image=canvas.getContext('2d',{willReadFrequently:true})!.getImageData(0,0,canvas.width,canvas.height);
+    // The bus drawing is shorter and narrower than the train drawing.
+    const pixelRatio=2*density/iconScale(rail);
+    map.addImage(id,image,{pixelRatio});
+    // A fitted selection outline leaves the adjacent track visible at zoom 21.
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const color=rail ? railPalette.find(([key])=>key===line)![1] : busColor(line);
+    if(rail) roundedRect(ctx,4,2,36,84,16);
+    else roundedRect(ctx,3,2,32,62,12);
+    ctx.fillStyle=color;
+    ctx.globalAlpha=.32;
+    ctx.fill();
+    ctx.globalAlpha=.95;
+    ctx.strokeStyle=color;
+    ctx.lineWidth=1.8;
+    ctx.stroke();
+    map.addImage('halo-'+id,ctx.getImageData(0,0,canvas.width,canvas.height),{pixelRatio});
   }
   for(const [line] of railPalette) register(line,true);
   register('local',false);

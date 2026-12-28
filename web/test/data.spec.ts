@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { gridIndex, unpackStops, type PackedStops } from '../src/stopIndex';
 import { busColor, stopColors } from '../src/busColor';
-import { vehicleIconName } from '../src/mapVehicles';
+import { overheadScale, vehicleIconName } from '../src/mapVehicles';
 import routes from '../src/routes.json' with { type:'json' };
 import { advance, heading, matchTrack, playbackDelay, position } from '../src/motion';
 import data from '../src/mapData.json' with {type:'json'};
@@ -81,6 +81,19 @@ test('packed route shapes decode to the exact feed coordinates',()=>{
   const points = network.features.flatMap(feature=>feature.geometry.coordinates.flat());
   expect(points.length).toBeGreaterThan(30000);
   expect(points.every(([x,y])=>x>-119.5 && x<-117 && y>33 && y<35)).toBe(true);
+});
+
+test('overhead vehicles grow continuously and cover the rails at street scale',()=>{
+  for(let zoom=9;zoom<21;zoom+=.25) {
+    expect(overheadScale(zoom+.25)).toBeGreaterThan(overheadScale(zoom));
+  }
+  for(const zoom of [19,20,21]) {
+    const ppm=4.04*2**(zoom-18);
+    const trainWidth=14*overheadScale(zoom)/ppm;
+    expect(trainWidth).toBeGreaterThan(1.435);
+    expect(trainWidth).toBeLessThan(4.5);
+  }
+  expect(14.4*overheadScale(21)/32.32).toBeCloseTo(3.33,1);
 });
 
 test('bus artwork, search, icons and map routes use the same Metro colors',()=>{
