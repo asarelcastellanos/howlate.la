@@ -2,15 +2,15 @@
 
 Produces one row per scheduled stop, whether or not anything was seen there.
 Rows with no observation are kept deliberately: a stop nobody watched is a fact
-about the day, and dropping it would quietly turn 881,000 scheduled stops into
-433,000 and make coverage impossible to measure afterwards.
+about the day, and dropping it would quietly shrink the schedule to the stops
+that were seen and make coverage impossible to measure afterwards.
 
 Three things here are not obvious and all three were measured, not assumed.
 
-**The service day is not the UTC day.** Reading only dt=2026-08-18 finds 19.8M
-records for that service day. Adding dt=2026-08-19 finds 27.9M. Nearly a third of
-every day sits in the next partition, so three partitions are read and the
-service date on each record decides what it belongs to.
+**The service day is not the UTC day.** The partition named for a service day
+holds only about 70% of its records. Nearly a third sits in the next one, so
+three partitions are read and the service date on each record decides what it
+belongs to.
 
 **The first stop of a trip is a layover, not an arrival.** 86% of observations at
 stop_sequence 1 look more than five minutes early, against 0.4% everywhere else.
@@ -20,11 +20,11 @@ So the origin is measured as a departure and marked as one.
 
 **The last stop of a trip is timed from an approach report, not a stop.** A
 vehicle stops reporting a trip before it finishes, so a stopped report at the
-final stop is almost never there. The #133 analysis of the arrivals through
-2026-11-15 found the final stop timed from the last approach report in 84% of
-rail trips and 64% of bus trips. That time is an estimate. The report expects no
-stopped records at the final stop and fails its check if one appears, so a
-change in the feed's behaviour shows up as a surprise rather than as data.
+final stop is almost never there. The last approach report times it instead, in
+about 84% of rail trips and 64% of bus trips. That time is an estimate. The
+report expects no stopped records at the final stop and fails its check if one
+appears, so a change in the feed's behaviour shows up as a surprise rather than
+as data.
 """
 
 import functools
@@ -128,11 +128,11 @@ def inside_google_cloud() -> bool:
 
     A Cloud Run job sets CLOUD_RUN_JOB, which Google's container contract
     documents, so that variable answers at once with no network call. The
-    contract page (docs.cloud.google.com/run/docs/container-contract, read
-    2026-11-24) lists specific metadata keys and not the root, and does not say
-    the response header is sent on Cloud Run, so the daily job is recognised by
-    its variable and not by the probe. Elsewhere the probe asks for the
-    project-id key, which is documented on both Cloud Run and Compute Engine.
+    contract page (docs.cloud.google.com/run/docs/container-contract) lists
+    specific metadata keys and not the root, and does not say the response
+    header is sent on Cloud Run, so the daily job is recognised by its variable
+    and not by the probe. Elsewhere the probe asks for the project-id key,
+    which is documented on both Cloud Run and Compute Engine.
 
     Only the Metadata-Flavor: Google response header counts, so a stray host
     that answers on that name is not mistaken for Google. Asked once per
@@ -160,9 +160,9 @@ class EgressRefused(SystemExit):
 def refuse_egress(missing: list[storage.Blob]) -> None:
     """Exit before the first byte when the machine would pay to read the archive.
 
-    Between 2026-11-16 and 2026-11-18 runs on a laptop downloaded 259 GiB, which
-    cost $19.11 in internet egress and $3.49 in Coldline retrieval. The same
-    runs on the backfill VM cost $0.51.
+    Internet egress is charged per GiB and the archive holds well over 100 GiB,
+    so a local run over many days adds up quickly. The backfill VM reads the
+    archive without that charge.
     """
     gib = sum(blob.size or 0 for blob in missing) / 2**30
     raise EgressRefused(
@@ -383,8 +383,8 @@ def match_rail_runs(
     outcome of each run goes in `rail_runs`, and the rows that moved are marked
     `matched` by `match`.
 
-    On 2026-11-13 route 801 reported the trip it ran in 15% of runs (#177), so
-    grading its reported ids read as a delay of half an hour or more.
+    On some days a route reports the wrong trip in most of its runs (#177), and
+    grading those ids reads as a delay of half an hour or more.
     """
     directory = directories.get(RAIL_AGENCY)
     if directory is None or not railmatch.ENABLED:
@@ -599,18 +599,16 @@ def match(con: duckdb.DuckDBPyConnection, service_date: str) -> None:
 METRES_PER_DEGREE_LAT = 110574.0
 METRES_PER_DEGREE_LON = 111320.0
 
-# The most seconds allowed between the two reports around a skipped stop. Over
-# the seven days 2026-11-10 to 2026-11-16, each of the 3,108,520 bus stops with a
-# real STOPPED_AT report was hidden in turn and placed from the reports around it
+# The most seconds allowed between the two reports around a skipped stop. Chosen
+# by hiding about 3 million bus stops that had a real STOPPED_AT report and
+# placing each one from the reports around it
 # (pipeline/scripts/hide_and_compare.py). The closest match to a stop the bus
 # never stopped at is one where it waited 10 seconds or less. With reports 300 s
-# apart or less, 1,180,150 such stops were placed at a median 2 s early, 90% of
-# errors were within 28 s, and 3.0% landed on the other side of the on-time
-# window, 18,535 falling out and 17,062 falling in. Allowing 450 s
-# raises that to 3.9% and 600 s to 4.0%. Reports 450 to 600 s apart flip 16% of
-# stops and past 600 s 23%. Those stops are left `none`. Gaps up to 300 s are 88%
-# of the skipped stops that have a report on each side, on 10, 12 and 14
-# November, so the limit gives up the rest.
+# apart or less, such stops are placed at a median 2 s early, 90% of errors are
+# within 28 s, and 3% land on the other side of the on-time window, about as many
+# falling out as in. Reports 450 to 600 s apart flip 16% of stops, and past 600 s
+# 23%. Those stops are left `none`. Gaps up to 300 s are 88% of the skipped stops
+# that have a report on each side, so the limit gives up the rest.
 MAX_GAP = 300
 
 

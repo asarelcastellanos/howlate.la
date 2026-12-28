@@ -1,10 +1,10 @@
 """The checks that run every time, and the numbers they are checked against.
 
-These are the point of the job, not decoration. Every figure below was measured
-across the whole network on service day 2026-08-18, so a later day that drifts
-away from them is saying something changed: Metro's feed, the timetable, or this
-code. Without them a broken join still produces a plausible-looking median and
-nothing anywhere says otherwise.
+These are the point of the job, not decoration. The ranges below come from
+measured service days across the whole network, so a day that falls outside one
+is saying something changed: Metro's feed, the timetable, or this code. Without
+them a broken join still produces a plausible-looking median and nothing
+anywhere says otherwise.
 
 A check that fails is printed and the run carries on. The output is still worth
 having, and a job that refuses to write anything because one line looks odd
@@ -25,16 +25,14 @@ from howlate_pipeline.railmatch import FIT_MARGIN, FIT_SECONDS, MIN_RUN_STOPS
 # stopped the feed reaching a line cannot be hidden by estimates around it.
 SEEN = "source NOT IN ('none', 'interpolated')"
 
-# Measured on 2026-08-18 across all 120 lines. Ranges, not points, because real
-# days differ: weekends run less service and holidays run almost none.
+# Ranges, not points, because real days differ: weekends run less service and
+# holidays run almost none.
 EXPECTED = {
-    # Counts an observation on a trip that every timetable copy lists only under
-    # a service starting after the day as matched, so only a trip in no timetable,
+    # Counts an observation on a trip that every timetable copy lists only under a
+    # service starting after the day as matched, so only a trip in no timetable,
     # or one under an expired or removed service, can fail it. The raw join_rate
-    # stays in the stats. On 2026-11-14, 5,370 of the day's rail observations
-    # (338 trips, all route 801) were on trips listed under six services that
-    # start later, and 2026-11-07 had 214 on route 803. Every trip the vehicles
-    # reported on 2026-10-31 and 2026-11-12 matched.
+    # stays in the stats. On some days a few hundred rail trips are listed only
+    # that way.
     "matched_rate": (
         99.9,
         100.0,
@@ -42,13 +40,12 @@ EXPECTED = {
     ),
     # The network-wide cap on matched_rate's exemption. If a calendar or
     # service-selection bug marked most of a day's services later-start, nearly
-    # every observation would count as explained and matched_rate would pass.
-    # Measured: 5,370 of 550,650 observations on 2026-11-14 (0.98%), 3,882 of
-    # 636,571 on 2026-11-13 (0.61%), 1,083 of 534,060 on 2026-11-07 (0.20%), and
-    # 0 on every other day checked. 5% leaves headroom and still fails a day
-    # where most of the network is hidden. It does not see a part of the network
-    # that is small against the whole, because rail is about 4% of observations
-    # and one rail line less than that. explained_lines covers that.
+    # every observation would count as explained and matched_rate would pass. It
+    # was under 1% on the worst day measured and 0 on most. 5% leaves headroom
+    # and still fails a day where most of the network is hidden. It does not see
+    # a part of the network that is small against the whole, because rail is
+    # about 4% of observations and one rail line less than that. explained_lines
+    # covers that.
     "explained_pct": (
         0.0,
         5.0,
@@ -60,39 +57,26 @@ EXPECTED = {
         90.0,
         "scheduled stops with a timed arrival, not counting interpolated ones",
     ),
-    # Raised from 75 to 90. In the regraded reports it was 50% to 59% through
-    # 2026-11-19, then 75.13%, 75.10%, 74.71% and 75.64% on 11-20 to 11-23, while
-    # coverage rose from 75.6% to about 87%. The feed sends more STOPPED_AT
-    # records, so the rise is not a break.
+    # Wide because the feed itself has changed: the share rose from under 60% to
+    # about 75% when it began sending more STOPPED_AT records, and coverage rose
+    # with it, so a high value is not a break.
     "stopped_pct": (35.0, 90.0, "of those, timed from a STOPPED_AT record"),
     "median_delay_min": (-1.0, 6.0, "median delay, mid-route"),
     "absurd_pct": (0.0, 0.5, "delays beyond an hour"),
     "early_pct": (0.0, 2.0, "mid-route arrivals over 5 min early"),
-    # Added with v2 and checked on 18 to 20 August: every timed arrival named a
-    # vehicle, and 98.2% to 98.4% of scheduled trips were seen. The trips range
-    # stays wide until weekends and holidays have been measured.
+    # On the days checked, every timed arrival named a vehicle and about 98% of
+    # scheduled trips were seen. The trips range is wider, to allow for weekends
+    # and holidays.
     "vehicle_known": (99.9, 100.0, "timed arrivals naming a vehicle"),
     "trips_seen": (90.0, 100.0, "scheduled trips with any report"),
     # The highest share, on any one rail line with MIN_LINE_RUNS or more judged
     # runs, of runs that fit another trip of the line much better than the trip
     # they reported (see rail_misfits). Per line because a network-wide share
-    # dilutes: on 2026-11-13 route 801 had 21.5% (71 of 331 runs) and all rail
-    # 5.3%. Measured on 48 of the archive's 91 days, so a half-archive sample:
-    # 2026-08-18 to 09-18 (09-19 failed to load), 09-20 to 09-27, 10-24, 10-25,
-    # 10-31, 11-07, 11-10, 11-13, 11-14 and 11-15. The highest line was a median
-    # 2.6%. 42 days stayed at or under 9.0%, and 6 were over 10%: 2026-08-22 (14.5%
-    # on route 805), 09-15 (10.8%, 805), 09-18 (11.2%, 805), 11-13 (21.5%, 801),
-    # 11-14 (24.4%, 801) and 11-15 (18.3%, 801). The three highest of the 42 were
-    # 7.9% (08-26), 8.2% (09-20) and 9.0% (09-13). On 09-13 the 8 misfit runs on route
-    # 802 reported a trip 20 to 60 minutes off, so those days are not clean, and 10
-    # is where the measured days stop being close to each other. The A line (801)
-    # was over the limit on 3 of the 4 days of #177 and not on 2026-11-07, where
-    # its mismatches are later-start ids with no timetable to fit, which
-    # explained_pct counts. Those days read the raw files only to 07:59 UTC the
-    # next day, which leaves out the end of the service day after local midnight on
-    # the days after 1 November. The full pipeline on 2026-11-13 found 70 misfits in
-    # 342 runs on route 801 (20.5%) against 71 in 331 here, so the shares near the
-    # limit can differ by about a point.
+    # dilutes: one bad line can read over 20% while all rail reads 5%. Over 48
+    # measured days the highest line was a median 2.6%. 42 days stayed at or under
+    # 9% and 6 were over 10%, the worst at 24%, so 10 is where the measured days
+    # stop being close to each other. Trips listed only under a later-start
+    # service have no timetable to fit, and explained_pct counts those (#177).
     "rail_misfit_pct": (
         0.0,
         10.0,
@@ -110,16 +94,13 @@ EXPECTED = {
 # collector's does not.
 #
 # Only the lines that are silent on every day they are scheduled are exempt.
-# Over the 85 graded days 2026-08-18 to 2026-11-10, lines 9 and 22 were
-# scheduled on the same 24 days and had no timed stop on any of them. Line 9 had
-# 38 trips and 76 scheduled stops a day, line 22 had 19 trips and 114. That
-# failed the silent-lines check on all 24. Whether Metro ran them on those days
-# is not established.
+# Over 85 graded days, lines 9 and 22 were scheduled on 24 and had no timed stop
+# on any of them, which failed the silent-lines check every time. Whether Metro
+# ran them on those days is not established.
 #
-# Lines 694 to 697 stay under the check. Line 697 was scheduled on 6 days with
-# 50 trips a day, and between 29 and 40 of those trips had a timed arrival each
-# day, so a silent 697 would be an outage that exempting it would hide. Lines
-# 694 to 696 were not scheduled on any of the 85 days.
+# Lines 694 to 697 stay under the check. Line 697 has a timed arrival on most of
+# its trips when it runs, so a silent 697 would be an outage that exempting it
+# would hide. Lines 694 to 696 were not scheduled on any of those days.
 EVENT_ONLY = frozenset({"9", "22"})
 
 
@@ -277,10 +258,9 @@ def explained_unmatched(con: duckdb.DuckDBPyConnection) -> list[tuple]:
 
 # Fewest observed trips on a line before it can fail explained_lines. Without a
 # floor, a line with one stray report on a later-start trip would fail the day.
-# The 5 is a judgment, not a measurement: the explained trips on 2026-11-14 were
-# 338 of 1,336 rail trips (route 801 also had 233 that matched), on 2026-11-13
-# 244 of 1,647, and on 2026-11-07 214 of 1,110. Each of those lines had matched
-# trips beside its explained ones, which is what keeps the check passing.
+# The 5 is a judgment, not a measurement. On the days measured, each line with
+# explained trips also had matched trips beside them, which is what keeps the
+# check passing.
 MIN_LINE_TRIPS = 5
 
 
@@ -311,10 +291,9 @@ def fully_explained_lines(con: duckdb.DuckDBPyConnection) -> list[tuple]:
     )
 
 
-# Fewest judged runs on a line before it can fail the check. Lines had 60 to 459
-# judged runs a day on the measured days, apart from 2026-08-21, when the archive
-# held 190 of the day's 382 files and each line had 24 to 52. Below 30, one run
-# is over 3%.
+# Fewest judged runs on a line before it can fail the check. Lines have 60 to 459
+# judged runs on a normal day, and had 24 to 52 on a day when half of the
+# archive's files were missing. Below 30, one run is over 3%.
 MIN_LINE_RUNS = 30
 
 
@@ -550,10 +529,10 @@ def binding(check: dict) -> bool:
     """Whether a failure of this check fails the day.
 
     `rail_misfit_pct` judges the trip ids the feed reported while the rail matcher
-    is off. On a split-service day such as 2026-11-13 it reads 20.5% on route 801
-    against the 10% limit, and nothing in the pipeline can fix that cause. It is
-    reported and saved but does not fail the day. Turning the matcher on makes it
-    binding again.
+    is off. On a day when a route runs as separate pieces it can read 20% against
+    the 10% limit, and nothing in the pipeline can fix that cause. It is reported
+    and saved but does not fail the day. Turning the matcher on makes it binding
+    again.
     """
     return railmatch.ENABLED or check["name"] != "rail_misfit_pct"
 
@@ -587,10 +566,9 @@ def checks(con: duckdb.DuckDBPyConnection, s: dict) -> list[dict]:
     #
     # The terminus one is specifically about STOPPED_AT. Vehicles stop reporting a
     # trip before finishing it, so its last stop has produced none on the days
-    # checked; the approach records do reach it, which is how 9,071 terminus
-    # arrivals on 2026-08-18 became measurable for the first time. Narrowed
-    # rather than deleted, because a STOPPED_AT appearing there would still mean
-    # the feed had changed.
+    # checked; the approach records do reach it, which is what makes the arrival
+    # there measurable. The check stays because a STOPPED_AT appearing there would
+    # mean the feed had changed.
     for name, label in (
         ("terminus_stopped", "STOPPED_AT records on a trip's final stop"),
         ("ambiguous", "stop_sequence values reporting two different stop_ids"),

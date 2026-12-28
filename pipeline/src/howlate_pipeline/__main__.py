@@ -68,15 +68,14 @@ from howlate_pipeline import (
 
 logger = logging.getLogger("howlate_pipeline")
 
-# Measured 2026-11-13 to 2026-11-16: the last bus report for a service day came
-# between 05:49 and 06:12 Pacific the next morning, because the timetable has
-# bus stops until 29:45 (05:45). Files reach the archive a median 17 s and at
-# most 36 s after their last record, and a vehicle's own timestamp can trail
-# the collector by about 610 s. The scheduled run at 08:00 therefore starts
-# about 1h45 after the last bus report. A manual run may start from 07:00, which
-# is still 47 minutes after the latest of those reports. Grading at 05:00 left
-# 283 and 472 bus arrivals ungraded on the two days compared (0.05 to 0.09
-# percent), and a saved report stops a day being graded again.
+# The last bus report for a service day comes around 06:00 Pacific the next
+# morning, 06:12 at the latest measured, because the timetable has bus stops
+# until 29:45 (05:45). Files reach the archive within a minute of their last
+# record, and a vehicle's own timestamp can trail the collector by about 10
+# minutes. The scheduled run at 08:00 therefore starts well over an hour after
+# the last bus report. A manual run may start from 07:00, which is still about 45
+# minutes after it. Grading at 05:00 left hundreds of bus arrivals ungraded, and
+# a saved report stops a day being graded again.
 DAY_COMPLETE_FROM = clock_time(7, 0)
 
 

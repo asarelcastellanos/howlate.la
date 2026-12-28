@@ -254,10 +254,10 @@ def analyse(con, trips: dict, routes: dict, coords: dict, base: int) -> tuple[li
 def mark_twins(runs: list[dict]) -> None:
     """Count the other vehicle ids that ran the same trip at the same time.
 
-    A rail vehicle id names a set of cars, such as "1095-1100-1110", and on
-    2026-11-13 route 801 had 83 ids for 229 trips. A twin is a run on the same
-    route and direction, fitted to the same trip, overlapping in time. It is one
-    train under two ids, or a fragment cut off by an id that changed.
+    A rail vehicle id names a set of cars, such as "1095-1100-1110", and can
+    change during the day. A twin is a run on the same route and direction,
+    fitted to the same trip, overlapping in time. It is one train under two
+    ids, or a fragment cut off by an id that changed.
     """
     groups = defaultdict(list)
     for run in runs:

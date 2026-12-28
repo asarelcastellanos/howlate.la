@@ -47,12 +47,12 @@ NEEDED = [
 
 # How much better, as a share of the trip_ids the vehicles reported, a copy
 # fetched during the service day must match before it replaces the copy in force
-# at the start of it. Even the best copy misses a few reported trips: on
-# 2026-10-14 the copy fetched at 05:24 matched 1,322 of 1,348 reported rail
-# trips and missed 26, all of them in its trips.txt under services that do not
-# run that day. A perfect match is not expected, and on a day where the copy in
-# force already matched, a different copy that matches a trip or two better
-# would change a day that graded correctly for no reason.
+# at the start of it. Even the best copy misses a few reported trips: the best
+# match for one measured day still missed 2% of its rail trips, all of them
+# listed under services that do not run that day. A perfect match is not
+# expected, and on a day where the copy in force already matched, a different
+# copy that matches a trip or two better would change a day that graded
+# correctly for no reason.
 MATCH_MARGIN = 0.005
 
 DOW = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -203,8 +203,8 @@ def active_services(directory: Path, service_date: str) -> set[str]:
     """The service_ids running on this date.
 
     calendar.txt gives the weekly pattern, calendar_dates.txt overrides it for
-    named dates. The overrides are not an edge case: 18 August 2026 removed 40
-    bus services, the school-day variants, because school was out.
+    named dates. The overrides are not an edge case: a single date can remove
+    dozens of bus services, such as the school-day variants when school is out.
     """
     weekday = DOW[datetime.strptime(service_date, "%Y%m%d").weekday()]
 
@@ -232,11 +232,11 @@ def later_start_services(directory: Path, service_date: str) -> set[str]:
     """The service_ids whose calendar.txt start_date is after this date.
 
     The one cause of an observed trip without a running service that has been
-    measured: 2026-11-07, 11-13 and 11-14 had rail trips listed only under
-    services starting later. An expired service, a wrong weekday and a
-    calendar_dates removal are not later-start. A service with no calendar.txt
-    row, such as one added only by calendar_dates, is not either, and neither is
-    a row whose start_date is not a date, so nothing here is guessed.
+    measured: on some days rail trips are listed only under services starting
+    later. An expired service, a wrong weekday and a calendar_dates removal are
+    not later-start. A service with no calendar.txt row, such as one added only
+    by calendar_dates, is not either, and neither is a row whose start_date is
+    not a date, so nothing here is guessed.
     """
     later: dict[str, bool] = {}
     with (directory / "calendar.txt").open(encoding="utf-8-sig") as handle:
@@ -300,19 +300,14 @@ def prepare(
     the trip_ids the vehicles reported, a copy fetched during the day replaces it
     when it matches clearly more of them. Time alone cannot decide this. The
     collector keeps a copy only when its content changes, so many days have no
-    copy of their own. Of the 64 rail copies in the archive, 63 were fetched
-    between 04:10 and 05:30 local, after the day began, and one, from
-    2026-08-18, was fetched at 21:28 on the evening of 2026-08-17. Over the 82
-    days from 2026-08-18 to 2026-11-07, the copy in force at midnight was dated
-    one calendar day earlier on 60 days, two days earlier on 11, and three days
-    earlier on 11.
+    copy of their own. Rail copies usually arrive between 04:00 and 05:30 local,
+    after the day has begun, so the copy in force at midnight is one to three
+    calendar days old.
 
-    Read from each day's full raw files, 2026-10-14 reported 1,348 distinct rail
-    trip_ids. The copy in force at midnight matched 26 of them (1.9%) and the
-    copy fetched at 05:24 matched 1,322 (98.1%). On 2026-09-10 the figures were
-    1,002 of 1,413 (70.9%) and 1,413 of 1,413. On 2026-11-05 and 2026-11-10 both
-    copies matched 100%, so a rule that always preferred the later copy would
-    change days that were right.
+    The difference can be large. On one measured day the copy in force at
+    midnight matched 2% of the reported rail trip_ids and the copy fetched that
+    morning matched 98%. On other days both match every trip, so a rule that
+    always preferred the later copy would change days that were right.
 
     A copy fetched during the day that cannot be read is skipped with a log
     line, so one bad file does not fail a day the copy in force can grade.
@@ -322,9 +317,9 @@ def prepare(
 
     `read`, when given, is filled with every copy that was compared, chosen or
     not, per agency. The chosen copy can miss trips that a copy fetched the same
-    day lists under a service not yet running, as the 2026-11-14 rail copies did:
-    both matched 998 of 1,336 reported trips, so the copy in force stayed, and
-    142 of the 338 trips that only the later copy lists were absent from it.
+    day lists under a service not yet running. When both match equally many
+    reported trips the copy in force stays, even if only the later copy lists
+    some of the rest.
 
     `feeds` limits the fetch to some of FEEDS, by feed name and agency.
     """
