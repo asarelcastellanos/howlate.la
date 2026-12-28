@@ -25,6 +25,11 @@ test('the footer credits the map and links to the credits',async({page,request})
   expect(text).toContain('Copyright (c) 2023 Zsolt Ero');
   // The highway shields are OSM Bright's, which carries a notice of its own.
   expect(text).toContain('Copyright (c) 2014, Mapbox.');
+  // The terms for reusing the published data, read without the line breaks.
+  const terms = text.replace(/\s+/g,' ');
+  expect(terms).toContain('license (CC BY-NC 4.0)');
+  expect(terms).toContain('https://creativecommons.org/licenses/by-nc/4.0/');
+  expect(terms).toContain('Reporting and research are welcome');
   expect(text.trimEnd()).toMatch(/\/licenses\.txt\.$/);
 });
 
