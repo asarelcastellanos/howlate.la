@@ -43,6 +43,26 @@ test('suppress stop-level GPS drift and smoothly blend heading around turns',()=
   expect(heading(west,36000)).toBeCloseTo(270,1);
 });
 
+test('a GPS correction at a stop neither turns nor moves a vehicle with a known direction',()=>{
+  const track=[[-118.3,34],[-118.28,34]];
+  const at=(meters:number)=>matchTrack([track],[-118.3+meters/92300,34])!;
+  let motion=advance(at(500),0,30000,undefined,30,true)!;
+  motion=advance(at(700),10000,40000,motion,30,true)!;
+  motion=advance(at(645),20000,50000,motion,30,true)!;
+  for (const now of [40000,45000,50000,80000]) {
+    expect(heading(motion,now)).toBeCloseTo(90,3);
+    expect((position(motion,now)[0]+118.3)*92300).toBeCloseTo(700,3);
+  }
+  // Reports catch up with the held point, then carry the vehicle on.
+  motion=advance(at(690),30000,60000,motion,30,true)!;
+  motion=advance(at(760),40000,70000,motion,30,true)!;
+  expect((position(motion,70000)[0]+118.3)*92300).toBeCloseTo(760,3);
+  // A longer correction moves it back, still facing the way it travels.
+  motion=advance(at(560),50000,80000,motion,30,true)!;
+  expect((position(motion,80000)[0]+118.3)*92300).toBeCloseTo(560,3);
+  expect(heading(motion,75000)).toBeCloseTo(90,3);
+});
+
 test('bridge short reports without predicting beyond the latest point',()=>{
   const paths=[[[0,0],[0.01,0]]];
   const first=advance(matchTrack(paths,[0,0])!,1000,1000)!;

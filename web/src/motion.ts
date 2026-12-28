@@ -3,7 +3,8 @@ const east = 92300, north = 110930;
 type Track = {points:number[][], distances:number[]};
 type Match = {track:Track, distance:number};
 type Sample = {time:number, distance:number};
-export type Motion = Match & {time:number, samples:Sample[]};
+// A directed track runs the way the feed says the vehicle travels.
+export type Motion = Match & {time:number, samples:Sample[], directed:boolean};
 export const playbackDelay = 30000;
 const index = new WeakMap<number[][], Track>();
 
@@ -82,7 +83,8 @@ function pointAt(track:Track, d:number) {
 }
 
 export function movingBackward(m:Motion,now:number) {
-  if (m.samples.length < 2) return false;
+  // A vehicle in service does not reverse. A backward step on its own track is a GPS correction.
+  if (m.directed || m.samples.length < 2) return false;
   const cursor = now-playbackDelay;
   for (let i=1;i<m.samples.length;i++) {
     const start = m.samples[i-1], end = m.samples[i];
@@ -116,7 +118,7 @@ export function position(m:Motion,now:number) {
   return pointAt(m.track,offset(m,now));
 }
 
-export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30):Motion|undefined {
+export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30,directed=false):Motion|undefined {
   const samples:Sample[] = [];
   let distance = match.distance;
   if (old && now-old.time<60000) {
@@ -139,11 +141,12 @@ export function advance(match:Match,time:number,now:number,old?:Motion,maxMeters
     if (!previous || previous.time!==old.time) return;
     const delta = match.distance-previous.distance;
     if (Math.abs(delta)>50+(time-old.time)*maxMetersPerSecond/1000) return;
-    // Hold steady through minor GPS drift (< 4 m) or slight backward noise (< 15 m) at stops.
-    if (Math.abs(delta)<4 || (delta<0 && delta>-15)) distance = previous.distance;
+    // Hold steady through minor GPS drift and backward corrections. Those reach about a train's
+    // length at stations. The vehicle waits until its reports pass the held point.
+    if (Math.abs(delta)<4 || (delta<0 && delta>-(directed ? 100 : 15))) distance = previous.distance;
   }
   samples.push({time,distance});
-  return {...match,distance,time,samples};
+  return {...match,distance,time,samples,directed};
 }
 
 export function opacity(age:number) {

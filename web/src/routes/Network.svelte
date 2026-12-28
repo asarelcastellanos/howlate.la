@@ -520,6 +520,7 @@
     let returnView = {zoom:15,pitch:56,bearing:0};
     const easeCamera = (t:number) => t*t*(3-2*t);
     let cameraFrame = false;
+    let lastSettled = 0;
     function followZoom(rail:boolean) {
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
@@ -1035,37 +1036,35 @@
           });
         }
       }
+      followFrame(sampleAt,now);
+    }
+
+    // Keeps the followed vehicle centered. The tilted view also turns with it.
+    function followFrame(sampleAt:number,now:number) {
+      if (!map || recentering || map.isMoving()) return;
+      const vehicle=chasing ? selected : fleet.find(v=>v.id===following);
+      if (!vehicle) return;
+      const [x,y]=rt.position(vehicle.motion,sampleAt);
+      let center:[number,number]=[x,y];
+      let turn=0;
       if (chasing) {
-        if (!selected) return;
-        const target=cameraTarget(selected,sampleAt);
-        if (!map.isMoving()) {
-          const offset=map.getCenter().distanceTo(originFor(target.center).toLngLat());
-          const turn=((target.bearing-map.getBearing()+540)%360)-180;
-          if (offset>0.015 || Math.abs(turn)>0.05) {
-            cameraFrame=true;
-            try {
-              map.jumpTo({center:target.center,bearing:map.getBearing()+turn},{chase:true});
-            } finally {
-              cameraFrame=false;
-            }
-          }
-        }
-        return;
+        const target=cameraTarget(vehicle,sampleAt);
+        center=target.center;
+        turn=((target.bearing-map.getBearing()+540)%360)-180;
+      } else {
+        // Glide back after a drag, a zoom or a long gap between reports.
+        const from=map.project(map.getCenter()),to=map.project(center);
+        if (Math.hypot(to.x-from.x,to.y-from.y)>24) return recenterOn(center);
       }
-      if (following && !recentering && !map.isMoving()) {
-        const target = fleet.find(v => v.id === following);
-        if (target) {
-          const [x, y] = rt.position(target.motion, sampleAt);
-          const pt = map.project([x, y]);
-          const width = canvas.clientWidth;
-          const height = canvas.clientHeight;
-          const marginX = Math.max(width * 0.22, 56);
-          const marginTop = Math.max(height * 0.22, 84);
-          const marginBottom = sheetPad ? sheetPad + Math.max((height - sheetPad) * 0.18, 48) : Math.max(height * 0.28, 170);
-          if (pt.x < marginX || pt.x > width - marginX || pt.y < marginTop || pt.y > height - marginBottom) {
-            recenterOn([x, y]);
-          }
-        }
+      if (map.getCenter().distanceTo(originFor(center).toLngLat())<=0.015 && Math.abs(turn)<=0.05) return;
+      // Stops and the vehicles in view are chosen again about once a second, not on every frame.
+      const settle=now-lastSettled>=1000;
+      if (settle) lastSettled=now;
+      cameraFrame=!settle;
+      try {
+        map.jumpTo({center,bearing:map.getBearing()+turn},settle ? undefined : {chase:true});
+      } finally {
+        cameraFrame=false;
       }
     }
 

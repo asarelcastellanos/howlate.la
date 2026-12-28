@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { unpackNetwork } from '../src/network';
 import { readFix } from '../src/live';
+import { matchTrack } from '../src/motion';
 
 test('readFix validates rows, timestamps, coordinates, direction and combined lines',()=>{
   const now = 1_798_280_000_000;
@@ -280,6 +281,45 @@ test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not be
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
   expect(scripts.length).toBe(before+1);
 });
+
+for (const pitch of [0,56]) {
+  test('following keeps a moving bus centered, also after a drag, at pitch '+pitch,async({page,request})=>{
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,'share',{value:undefined});
+      Object.defineProperty(navigator,'clipboard',{value:undefined});
+    });
+    const network=unpackNetwork(await (await request.get('/network.json')).json());
+    const path=network.features.find(f=>f.properties.line==='20')!.geometry.coordinates[0];
+    const meters=([x,y]:number[],[u,v]:number[])=>Math.hypot((x-u)*92300,(y-v)*110930);
+    const [x,y]=path[0];
+    const to=path.find(point=>meters(point,path[0])>250)!;
+    // Playback runs 30 seconds behind, so this bus is already on its way and drives for half a minute.
+    const now=Math.floor(Date.now()/1000);
+    await page.route('**/positions.json*',r=>r.fulfill({json:[[22,'20',now-32,x,y,undefined,'abc'],[22,'20',now+4,...to.slice(0,2),undefined,'abc']]}));
+    await page.goto(`/#map=20;v=${x},${y},15,${pitch},0,0;t=20,abc,${now},0`);
+    await expect(page.locator('.follow-pill')).toHaveText(pitch ? '3D follow' : 'Following');
+    const center=async()=>{
+      await page.getByLabel('Share map').click();
+      const value=await page.getByLabel('Copy map link').inputValue();
+      await page.getByLabel('Dismiss link').click();
+      return value.split(';v=')[1].split(',').slice(0,2).map(Number);
+    };
+    const first=await center();
+    await page.waitForTimeout(3000);
+    const second=await center();
+    expect(meters(first,second)).toBeGreaterThan(10);
+    const canvas=(await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+    await page.mouse.move(canvas.width*.6,canvas.height*.4);
+    await page.mouse.down();
+    await page.mouse.move(canvas.width*.6+200,canvas.height*.4,{steps:4});
+    await page.mouse.up();
+    await page.waitForTimeout(2500);
+    const last=await center();
+    // The bus is on its line, so a centered camera is too.
+    expect(matchTrack([path],last,20)).toBeTruthy();
+    expect(meters(last,second)).toBeGreaterThan(10);
+  });
+}
 
 test('leaving 3D while the camera is still tilting stays flat',async({page})=>{
   await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
