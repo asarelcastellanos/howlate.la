@@ -10,8 +10,8 @@
   import City from './City.svelte';
   import type { Vehicle } from '../live';
   import type { VehicleNetwork } from '../network';
-  import { firstPositions, hasLive } from '../positions';
-  import { ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
+  import { firstPositions, hasLive, portalDemo } from '../positions';
+  import { Layers, ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
 
   // The map code and MapLibre download when the map first opens, never with the homepage.
   type Runtime = typeof import('../mapRuntime');
@@ -36,6 +36,7 @@
   let locationWait = $state('');
   let locationError = $state('');
   let hasLocation = $state(false);
+  let level=$state<import('../infrastructure').Level>('All levels');
   let view3d = $state(false);
   let atNetworkLimit = $state(false);
   let waitingForFix = $state(false);
@@ -305,6 +306,7 @@
     let map: Map | undefined;
 
     let tracksReady=false;
+    let stopRefresh=()=>{};
     let sectionAt:ReturnType<Runtime['railSections']>|undefined;
     function routePaint(focus?:string) {
       if (!map) return;
@@ -313,8 +315,8 @@
       // They read as a single corridor, including when several lines are selected.
       map.setPaintProperty('routes','line-color',allEnabled && !focus ?
         ['case',['get','rail'],['get','color'],'#df9566'] : ['get','color']);
-      map.setPaintProperty('routes','line-opacity',['step',['zoom'],
-        ['case',['get','rail'],1,bus],16,['case',['get','rail'],tracksReady?0:1,bus]]);
+      map.setPaintProperty('routes','line-opacity',['case',['get','rail'],tracksReady?0:1,bus]);
+      map.setPaintProperty('street-halo','line-opacity',focus ? .12 : .86);
     }
     let fleet:Vehicle[] = [];
     let routePaths:Promise<VehicleNetwork>;
@@ -335,6 +337,22 @@
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
 
+    // Locate the portal along each carriage, in mesh-local metres.
+    function tunnelMask(line:string,point:number[],heading:number,scale:number):[number,number] {
+      const rad=heading*Math.PI/180;
+      const inside=(d:number)=>!!sectionAt?.(line,[point[0]+d*scale*Math.sin(rad)/92300,
+        point[1]+d*scale*Math.cos(rad)/110930])?.tunnel;
+      const back=inside(-9),front=inside(9);
+      if (back===front) return [0,back?1:-1];
+      let lo=-9,hi=9;
+      for(let i=0;i<7;i++) {
+        const mid=(lo+hi)/2;
+        if (inside(mid)===back) lo=mid; else hi=mid;
+      }
+      const sign=front?1:-1;
+      return [sign,-sign*(lo+hi)/2];
+    }
+
     function updateModel(vehicle:Vehicle, now:number) {
       const [x,y] = rt.position(vehicle.motion,now);
       const course = rt.heading(vehicle.motion,now);
@@ -343,7 +361,7 @@
         rail:vehicle.rail ? vehicle.color : undefined,
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
-        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading})) : undefined,
+        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:tunnelMask(vehicle.line,c.point,c.heading,scale)})) : undefined,
         alpha:rt.opacity(Date.now()-vehicle.time)};
     }
 
@@ -581,8 +599,9 @@
 
     // Compensate for foreshortening in the tilted overview.
     function iconSize(tilted:boolean):ExpressionSpecification {
-      return ['interpolate',['linear'],['zoom'],9,.42,12,tilted ? 1 : .8,
-        14,tilted ? 1.5 : 1.12,16,tilted ? 1.73 : 1.32,19,1.18];
+      if (tilted) return ['interpolate',['linear'],['zoom'],9,.42,12,1,14,1.5,16,1.73,19,1.18];
+      // Keep the overhead icons legible as the underlying streets shrink.
+      return ['interpolate',['linear'],['zoom'],9,.56,12,1.04,14,1.38,16,1.49,19,1.18];
     }
 
     function syncBuildingsVisibility(show: boolean) {
@@ -685,7 +704,12 @@
       // The selected mesh is drawn directly by WebGL. Rebuilding its GeoJSON
       // every frame forces MapLibre to re-tile and place symbols unnecessarily.
       if (refreshMarkers || !chasing || now-lastMarkers >= (lowPower ? 125 : 66)) {
-        const markers=chasing && mesh ? visibleFleet.filter(v=>v.id!==following) : visibleFleet;
+        const markers=visibleFleet.filter(v=>{
+          if (chasing && mesh && v.id===following) return false;
+          if (level==='All levels' || v.id===following) return true;
+          const underground=v.rail && !!sectionAt?.(v.line,rt.position(v.motion,sampleAt))?.tunnel;
+          return underground===(level==='Underground');
+        });
         lastMarkers=now;
         const values=new Float64Array(markers.length*4);
         markers.forEach((v,i)=>{
@@ -697,7 +721,7 @@
         });
         // Rebuilding the source makes MapLibre tile and place every marker again.
         // Skip it when no marker moved, turned, faded, joined or left.
-        const changed=markers.length!==sent.length || markers.some((v,i)=>v!==sent[i]) || values.some((value,i)=>value!==sentValues[i]);
+        const changed=sentValues.length!==values.length || markers.length!==sent.length || markers.some((v,i)=>v!==sent[i]) || values.some((value,i)=>value!==sentValues[i]);
         if (changed) {
           sent=markers;
           sentValues=values;
@@ -814,7 +838,7 @@
           fleet = values;
           if (chasing) selected=fleet.find(v=>v.id===following);
           updateDetails();
-          gps = label;
+          gps = portalDemo ? 'Sample train · Little Tokyo' : label;
           refresh();
         },routePaths,opening);
         unsubscribeLive = () => { early.abort(); end(); };
@@ -882,6 +906,12 @@
         paint:{'line-color':['get','color'],'line-width':['case',['get','rail'],4,1.5],
           'line-opacity':['case',['get','rail'],1,0.55]},
       };
+      const streetHalo = {
+        id:'street-halo',type:'line',source:'metro',
+        layout:{'line-join':'round','line-cap':'round'},
+        filter:['==',['get','rail'],false],
+        paint:{'line-color':'#fff','line-width':['interpolate',['linear'],['zoom'],11,1,14,4,18,7,21,10]},
+      };
       const buildings3dLayer = {
         id:'buildings-3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',
         minzoom:14,
@@ -895,7 +925,7 @@
       };
       const labelIndex = style.layers.findIndex((l: {type?:string}) => l.type === 'symbol');
       const insertAt = labelIndex >= 0 ? labelIndex : style.layers.length;
-      style.layers.splice(insertAt, 0, routesLayer, buildings3dLayer);
+      style.layers.splice(insertAt, 0, streetHalo, routesLayer, buildings3dLayer);
       style.layers.push(
         {id:'user-halo',source:'user-location',type:'circle',paint:{
           'circle-color':'#1a73e8','circle-opacity':0.18,'circle-radius':18}},
@@ -904,7 +934,7 @@
         {id:'vehicles-halo',source:'vehicles',type:'circle',filter:['==',['get','id'],''],paint:{
           'circle-color':['get','color'],'circle-opacity':0.24,
           'circle-stroke-color':['get','color'],'circle-stroke-width':2,
-          'circle-radius':['interpolate',['linear'],['zoom'],9,13,14,30,17,36]}},
+          'circle-radius':['interpolate',['linear'],['zoom'],9,16,14,34,17,36]}},
         {id:'vehicles',source:'vehicles',type:'symbol',layout:{
           'icon-image':['get','icon'],
           'icon-allow-overlap':true,
@@ -958,6 +988,10 @@
           view.getSource<GeoJSONSource>('trackwork')?.getData().then(data=>{
             if (signal.aborted) return;
             sectionAt=runtime.railSections(data);
+            sentValues=new Float64Array(0);
+            refresh();
+            stopRefresh();
+            view.triggerRepaint();
             updateDetails();
           });
           routePaint(chasing ? selected?.line : undefined);
@@ -970,7 +1004,10 @@
         runtime.registerVehicleIcons(view);
         status = '';
         ready = true;
-        const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,hint=>stopHint=hint);
+        const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,
+          ()=>level,stop=>stop.lines.some(line=>activeLines.has(line) &&
+            (line==='B' || line==='D' || sectionAt?.(line,stop.point,26)?.tunnel)),hint=>stopHint=hint);
+        stopRefresh=stopView.update;
         updateUserDot();
         updateFollowHalo();
         view.on('movestart', event => {
@@ -1014,7 +1051,11 @@
             if (full) handler.enable(); else handler.disable();
           }
           const single = activeLines.size === 1;
-          view.setFilter('routes', allEnabled ? null : ['in', ['get', 'line'], ['literal', [...activeLines]]]);
+          if (!full) level='All levels';
+          const selectedLines=['in',['get','line'],['literal',[...activeLines]]] as ExpressionSpecification;
+          view.setFilter('routes', level==='Underground' ? ['all',selectedLines,['==',['get','rail'],true]] : selectedLines);
+          view.setFilter('street-halo',['all',selectedLines,['==',['get','rail'],false]]);
+          view.setLayoutProperty('street-halo','visibility',level==='Underground'?'none':'visible');
           view.setPaintProperty('routes','line-width', single ? 5 : ['interpolate',['linear'],['zoom'],
             9,['case',['get','rail'],3,.7],14,['case',['get','rail'],4,2],
             18,['case',['get','rail'],5,4],21,6]);
@@ -1032,6 +1073,7 @@
               if (import.meta.env.DEV) {
                 const place=new URLSearchParams(location.search).get('place');
                 const views:Record<string,[number,number,number,number]>={
+                  ktown:[-118.29008,34.06236,16.1,0],
                   flower:[-118.26431,34.04268,19.4,38],
                   tokyo:[-118.23665,34.04884,19.4,-80],
                   airport:[-118.37869,33.94064,18.5,180],
@@ -1045,7 +1087,7 @@
                 };
                 if (place && Object.hasOwn(views,place)) {
                   const [x,y,zoom,bearing]=views[place];
-                  view3d=place!=='subway' && place!=='split' && place!=='shared';
+                  view3d=place!=='ktown' && place!=='subway' && place!=='split' && place!=='shared';
                   view.stop().jumpTo({center:[x,y],zoom:mobile && place!=='hill' ? zoom-1 : zoom,bearing,pitch:view3d?54:0});
                   syncBuildingsVisibility(view3d);
                   stopView.update();
@@ -1105,12 +1147,29 @@
             },undefined);
           }
           const marker=closest('vehicles');
-          const vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          let vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          // A live fix can arrive before MapLibre finishes placing its symbol.
+          // Keep taps on that vehicle from selecting the street underneath.
+          if (!vehicle) {
+            let distance=18;
+            for (let i=0;i<sent.length;i++) {
+              if (!sentValues[i*4+3]) continue;
+              const pos=view.project([sentValues[i*4],sentValues[i*4+1]]);
+              const gap=Math.hypot(pos.x-x,pos.y-y);
+              if (gap<distance) { vehicle=sent[i]; distance=gap; }
+            }
+          }
           const stop=closest('stops');
           if (vehicle && (!stop || inspected!==vehicle.id)) return followVehicle(vehicle);
           if (stop) return inspectStop(stopView.at(stop.properties.index));
           if (following || detail) return dismiss();
-          const line=hits.find(f=>f.layer.id==='routes')?.properties.line;
+          const tap=view.unproject(event.point);
+          const line=hits.find(f=>{
+            if(f.layer.id!=='routes') return false;
+            if(!f.properties.rail || level==='All levels') return true;
+            const section=sectionAt?.(f.properties.line,[tap.lng,tap.lat],26);
+            return section && section.tunnel===(level==='Underground');
+          })?.properties.line;
           if (line) soloLine(line);
         });
       });
@@ -1252,6 +1311,18 @@
           <button aria-pressed={angle==='Side'} onclick={()=>switchAngle('Side')}>Side</button>
           <button aria-pressed={angle==='Behind'} onclick={()=>switchAngle('Behind')}>Behind</button>
         </div>
+      {/if}
+      {#if !filtersOpen && !status}
+        <label class="map-level">
+          <Layers size={16}/>{level}<ChevronDown size={14}/>
+          <select aria-label="Map level" value={level} onchange={e=>{
+            dismiss();
+            level=e.currentTarget.value as typeof level;
+            applyFilter(false);
+          }}>
+            <option>All levels</option><option>Surface</option><option>Underground</option>
+          </select>
+        </label>
       {/if}
       <div class="map-controls">
         {#if Math.abs(bearing) > 2}

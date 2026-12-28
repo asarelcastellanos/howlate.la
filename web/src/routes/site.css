@@ -328,3 +328,17 @@ main > .preview { margin:0; width:100%; aspect-ratio:1000/580; border-radius:0 0
   .to-map svg { animation:map-invite 2.4s ease-in-out 2 }
 }
 @keyframes map-invite { 50% { transform:translateY(3px) } }
+
+.map-level {
+  position:absolute; z-index:4; right:14px; top:14px; display:flex; align-items:center;
+  gap:7px; padding:0 12px; height:42px; background:white; color:var(--ink);
+  font-size:13px; font-weight:600; border-radius:24px;
+  box-shadow:0 2px 10px #1c20252e, 0 0 0 1px #1c20250f;
+}
+.map-level select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer }
+.map-level:focus-within { outline:2px solid #0072bc }
+@media (max-width:420px) {
+  .map-level { right:9px; gap:4px; font-size:12px; padding:0 9px }
+  .map-level svg:first-child { display:none }
+  .map-top:has(~ .map-level) .map-bar { max-width:calc(100vw - 148px) }
+}

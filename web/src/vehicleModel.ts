@@ -10,7 +10,7 @@ export type VehiclePose = {
   scale: number;
   reduced: boolean;
   rail?: string;
-  cars?: {origin:MercatorCoordinate,heading:number}[];
+  cars?: {origin:MercatorCoordinate,heading:number,mask:[number,number]}[];
 };
 
 type Vec3 = [number,number,number];
@@ -534,6 +534,8 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
   let line='', shadowCount=0, bodyCount=0;
   const lift=suspension();
   let ride:WebGLUniformLocation|null;
+  let routeLoc:WebGLUniformLocation|null;
+  let maskLoc:WebGLUniformLocation|null;
   let dirLoc:WebGLUniformLocation|null;
   let matrix:WebGLUniformLocation|null, alpha:WebGLUniformLocation|null;
   return {
@@ -553,6 +555,8 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
         layout(location=1) in vec3 normal;
         layout(location=2) in vec4 color;
         layout(location=3) in vec2 meta;
+        uniform vec2 mask;
+        out float cover;
         uniform vec2 ride;
         uniform vec2 dir;
         uniform mat4 transform;
@@ -560,6 +564,7 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
         out vec4 vColor;
         out float vGloss;
         void main(){
+          cover=dot(mask,vec2(point.y,1.0));
           vec3 p=point;
           vec3 n=normal;
           float axle=meta.x;
@@ -586,6 +591,8 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
         in vec3 vNormal;
         in vec4 vColor;
         in float vGloss;
+        in float cover;
+        uniform vec3 route;
         uniform float alpha;
         out vec4 pixel;
         void main(){
@@ -606,10 +613,19 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
           vec3 halfVec=normalize(sun+viewDir);
           float spec=pow(max(dot(n,halfVec),0.0),28.0)*vGloss*0.28;
           lit=min(lit+vec3(spec),vec3(1.0));
-          pixel=vec4(lit*a,a);
+          float under=smoothstep(-.16,.16,cover);
+          float value=dot(lit,vec3(.21,.72,.07));
+          vec3 xray=mix(route*.33,route,value);
+          xray+=vec3(.13,.17,.19)*abs(n.z);
+          if(value>.78) xray=mix(xray,vec3(.95,1.,1.),.36);
+          if(max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b))>.32) xray=route;
+          a*=1.-.16*under;
+          pixel=vec4(mix(lit,xray,under)*a,a);
         }`);
       gl.linkProgram(program);
       if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'Vehicle shader failed');
+      routeLoc=gl.getUniformLocation(program,'route');
+      maskLoc=gl.getUniformLocation(program,'mask');
       ride=gl.getUniformLocation(program,'ride');
       dirLoc=gl.getUniformLocation(program,'dir');
       matrix=gl.getUniformLocation(program,'transform');
@@ -650,6 +666,7 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
       const d=vehicle.distance;
       gl.uniform2f(ride,d/.51,lift(d,!!vehicle.rail,vehicle.reduced,performance.now()));
       gl.uniform1f(alpha,vehicle.alpha);
+      if(vehicle.rail) gl.uniform3fv(routeLoc,rgbOf(parseInt(vehicle.rail.slice(1),16)));
       for(const car of vehicle.cars ?? [vehicle]) {
         // Combine the world translation in double precision before sending local vertices to WebGL.
         const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits()*vehicle.scale;
@@ -663,6 +680,8 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
         }
         gl.uniformMatrix4fv(matrix,false,transform);
         gl.uniform2f(dirLoc,ca,sa);
+        if ('mask' in car) gl.uniform2f(maskLoc,car.mask[0],car.mask[1]);
+        else gl.uniform2f(maskLoc,0,-1);
         if(shadowCount>0) {
           gl.depthMask(false);
           gl.drawArrays(gl.TRIANGLES,0,shadowCount);

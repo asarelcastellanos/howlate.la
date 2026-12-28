@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import osmium
-from shapely import LineString, Point, Polygon, STRtree, affinity, box
+from shapely import LineString, Point, Polygon, STRtree, affinity, box, unary_union
 
 pbf = sys.argv[1]
 members = defaultdict(set)
@@ -93,6 +93,7 @@ def add(shape, lines, kind, **props):
         return
     if shape.geom_type == "Polygon":
         coords = [[lnglat(x, y) for x, y in shape.exterior.coords]]
+        coords.extend([[lnglat(x, y) for x, y in hole.coords] for hole in shape.interiors])
     else:
         coords = [lnglat(x, y) for x, y in shape.coords]
     features.append(
@@ -108,51 +109,79 @@ for path, lines, underground in tracks:
     add(path, lines, "tunnel" if underground else "track")
 
 
-# A transition needs both a tunnel and open track at the same node. Pair
-# parallel tracks before drawing the headwall to avoid a post in the gauge.
+# Pair tracks at each transition, keeping the actual rail alignment intact.
 mouths = defaultdict(dict)
+bores = defaultdict(list)
 for path, lines, underground in tracks:
     for start, inside in [(0, 1), (-1, -2)]:
         mouths[path.coords[start]][underground] = (path.coords[inside], lines)
     if underground:
-        add(
-            path.simplify(0.15).buffer(1.95, cap_style="flat", join_style="mitre"),
-            lines,
-            "cutaway",
-            base=0,
-            height=5.6,
-            color="#6594ab",
-        )
+        bores[lines].append(path)
+
+# A continuous dark casing over both tracks. Close narrow seams between
+# adjacent bores, leaving widely separated subway alignments independent.
+for lines, paths in bores.items():
+    shell = unary_union([p.buffer(2.4, cap_style="flat") for p in paths])
+    shell = shell.buffer(1.6).buffer(-1.6).simplify(0.12)
+    add(shell, lines, "cutaway", base=0, height=5.9, color="#20374a")
 
 transitions = {p: ends[True] for p, ends in mouths.items() if len(ends) == 2}
+rails = STRtree([path for path, _, _ in tracks])
 
 
 def portal(point, direction, lines, half):
     x, y = point
-    lon, lat = lnglat(x, y)
-    # The airport trench and Expo/USC have short, intermittently covered spans.
+    lon, _ = lnglat(x, y)
     trench = lines == "CK" or (lines == "E" and -118.285 < lon < -118.279)
-    length = 5 if trench else 14 if lines == "K" else 10
-    depth = 1.4 if trench else 2.6
+    length = 4 if trench else 9
+    depth = 4 if trench else 9
+    # Measure actual curves on both sides of the opening, not just the
+    # spacing at the portal. Keep the supports beyond the full ballast bed.
+    near = rails.query(Point(point), predicate="dwithin", distance=16)
+    bounds = box(-length, -half - 3, depth, half + 3)
+    for i in near:
+        path, served, _ = tracks[i]
+        if not set(served).intersection(lines):
+            continue
+        local_path = affinity.rotate(
+            affinity.translate(path, -x, -y), -direction, origin=(0, 0), use_radians=True
+        ).intersection(bounds)
+        if not local_path.is_empty:
+            _, south, _, north = local_path.bounds
+            half = max(half, max(-south, north) + 2.65)
 
     def slab(x1, x2, y1, y2, base, height, color, kind="wall"):
-        shape = affinity.rotate(box(x1, y1, x2, y2), direction, origin=(0, 0), use_radians=True)
+        radius = min(0.22, abs(x2 - x1) * 0.46, abs(y2 - y1) * 0.46)
+        shape = box(x1, y1, x2, y2).buffer(-radius).buffer(radius, quad_segs=4)
+        shape = affinity.rotate(shape, direction, origin=(0, 0), use_radians=True)
         add(affinity.translate(shape, x, y), lines, kind, base=base, height=height, color=color)
 
     for sign in [-1, 1]:
         edge = half * sign
-        slab(0, depth, edge, edge + 0.55 * sign, 0, 5.9, "#8e999f")
-        for i in range(4):
-            h = 5.6 - i * 1.4
-            start = -length * (i + 1) / 4
-            end = -length * i / 4
-            slab(start, end, edge, edge + 0.42 * sign, 0, h, "#b3babc")
-            slab(start, end, edge - 0.04 * sign, edge + 0.46 * sign, h, h + 0.13, "#e3e6e3")
-        slab(0.12, depth, edge, edge - 0.12 * sign, 0, 5.68, "#344653")
-        slab(-0.1, 0.05, edge, edge + 0.42 * sign, 3.9, 4.14, "#ffce68")
-    slab(0, depth, -half - 0.58, half + 0.58, 5.6, 6.3, "#c5cbcc", "portal")
-    slab(-0.08, 0.02, -half, half, 5.52, 5.73, "#344653")
-    slab(-0.1, depth + 0.1, -half - 0.65, half + 0.65, 6.3, 6.46, "#eef0ed")
+        slab(-length, 0.3, edge, edge + 0.42 * sign, 0, 0.94, "#697f8a")
+        slab(-length, 0.3, edge - 0.05 * sign, edge + 0.47 * sign, 0.94, 1.07, "#dae2e3")
+        slab(0, depth, edge, edge + 0.62 * sign, 0, 4.48, "#465d6b")
+        slab(-0.46, 1.2, edge - 0.16 * sign, edge + 0.82 * sign, 0, 4.51, "#c7d2d6")
+        slab(-0.49, -0.44, edge + 0.06 * sign, edge + 0.58 * sign, 0.18, 4.48, "#233948")
+        slab(-0.53, -0.48, edge + 0.22 * sign, edge + 0.40 * sign, 0.45, 4.42, "#ffe1a0")
+    roof = affinity.rotate(
+        box(-0.62, -half - 0.8, depth, half + 0.8), direction, origin=(0, 0), use_radians=True
+    )
+    roof = affinity.translate(roof, x, y)
+    add(
+        roof,
+        lines,
+        "portal",
+        vault=[
+            *lnglat(roof.centroid.x, roof.centroid.y),
+            direction,
+            depth + 0.62,
+            2 * half + 1.6,
+            4.45,
+            2.35,
+            0.56,
+        ],
+    )
 
 
 while transitions:
@@ -171,8 +200,6 @@ while transitions:
         portal(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), angle, lines, 2.15 + math.dist(p, q) / 2)
     else:
         portal(p, angle, lines, 2.15)
-
-rails = STRtree([path for path, _, _ in tracks])
 
 
 def draw_platform(platform, lines, covered):
@@ -215,13 +242,23 @@ def draw_platform(platform, lines, covered):
         if not covered or width is None:
             continue
         for dx in (-4, 4):
-            add(footprint(x + dx, 0.35, 0.48), lines, "canopy", base=1, height=4.3, color="#384756")
-        for length, depth, base, height, color in [
-            (12, width, 4.3, 4.55, "#606f7b"),
-            (11.7, width - 0.25, 4.55, 4.68, "#e4e9ea"),
-            (11.7, 0.42, 4.68, 4.78, "#9eacb3"),
-        ]:
-            add(footprint(x, length, depth), lines, "canopy", base=base, height=height, color=color)
+            post = footprint(x + dx, 0.35, 0.48).buffer(-0.16).buffer(0.16, quad_segs=4)
+            add(post, lines, "canopy", base=1, height=4.62, color="#344c5c")
+            add(
+                footprint(x + dx, 0.24, width * 0.82),
+                lines,
+                "canopy",
+                base=4.12,
+                height=4.32,
+                color="#607986",
+            )
+        roof = footprint(x, 12, width)
+        add(
+            roof,
+            lines,
+            "station-roof",
+            vault=[*lnglat(roof.centroid.x, roof.centroid.y), angle, 12, width, 4.24, 0.33, 0.15],
+        )
 
 
 for platform, lines, covered in platforms:
@@ -262,9 +299,9 @@ for i, (key, point) in enumerate(points.items()):
     if (point.x - a.x) * -math.sin(angle) + (point.y - a.y) * math.cos(angle) < 0:
         angle += math.pi
     bearing = round(math.degrees(angle)) % 360
-    neighbors = poles.query(point, predicate="dwithin", distance=22)
-    if any(j in reserved and point.distance(points_list[j]) < 1.6 for j in neighbors) or len(
-        obstacles.query(point, predicate="dwithin", distance=0.8)
+    neighbors = poles.query(point, predicate="dwithin", distance=35)
+    if any(j in reserved and point.distance(points_list[j]) < 2.4 for j in neighbors) or len(
+        obstacles.query(point, predicate="dwithin", distance=1.2)
     ):
         amenities[key] = [bearing, 0, 0, 0]
         continue
@@ -272,9 +309,9 @@ for i, (key, point) in enumerate(points.items()):
     side = 1
     if shelter or bench:
         for side in (1, -1):
-            # Union of layouts at scales 1 through 1.65, with a safety margin.
-            end = 8.7 if shelter else 7.2
-            area = box(1.15, -0.25, end, 3.7)
+            # Union of layouts at scales 1 through 3, with a safety margin.
+            end = 16 if shelter else 12.2
+            area = box(1.15, -0.25, end, 6.25)
             area = affinity.scale(area, xfact=side, origin=(0, 0))
             area = affinity.translate(
                 affinity.rotate(area, bearing, origin=(0, 0)), point.x, point.y
@@ -284,7 +321,7 @@ for i, (key, point) in enumerate(points.items()):
             if any(
                 j != i
                 and (
-                    area.distance(points_list[j]) < 0.85
+                    area.distance(points_list[j]) < 1.15
                     or (j in reserved and area.intersects(reserved[j]))
                 )
                 for j in neighbors

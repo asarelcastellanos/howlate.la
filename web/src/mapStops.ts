@@ -1,4 +1,4 @@
-import { infrastructure } from './infrastructure';
+import { infrastructure, type Level } from './infrastructure';
 import type { Map as LibreMap, GeoJSONSource } from 'maplibre-gl';
 import type { Stop } from './details';
 import stations from './stations.json';
@@ -15,6 +15,8 @@ export function stopLayer(
   active:()=>boolean,
   hasLine:(line:string)=>boolean,
   allActive:()=>boolean,
+  level:()=>Level,
+  underground:(stop:Stop)=>boolean,
   hint:(hint:StopHint)=>void,
 ) {
   let bus:ReturnType<typeof unpackStops>|undefined;
@@ -30,7 +32,7 @@ export function stopLayer(
       19,['case',['get','rail'],5,3]],
     'circle-stroke-width':2,'circle-stroke-color':['case',['get','rail'],'#1c2025','#d84a09']
   }},'vehicles-halo');
-  const structures=infrastructure(map,signal,hasLine);
+  const structures=infrastructure(map,signal,hasLine,level);
   const at = (index:number):Stop => index<stations.length ? stations[index] : bus!.stop(index-stations.length);
 
   async function load() {
@@ -58,7 +60,7 @@ export function stopLayer(
   function update() {
     if (signal.aborted || !active()) return;
     const zoom = map.getZoom();
-    const wantBus = zoom>=busZoom;
+    const wantBus = zoom>=busZoom && level()!=='Underground';
     // On Data Saver or 2G the bus stop file waits for a tap. No zoom starts it, so following
     // a vehicle in close does not spend the rider's data.
     if (wantBus && !bus && !loading && !failed && (!lowData || asked)) void load();
@@ -70,7 +72,8 @@ export function stopLayer(
       const visible:number[] = [];
       if (zoom>=stationZoom) {
         stations.forEach(({point:[x,y],lines},i)=>{
-          if (x>=w && x<=e && y>=s && y<=n && (all || lines.some(hasLine))) visible.push(i);
+          if (x>=w && x<=e && y>=s && y<=n && (all || lines.some(hasLine)) &&
+              (level()==='All levels' || underground(at(i))===(level()==='Underground'))) visible.push(i);
         });
       }
       if (wantBus && bus) {
@@ -104,7 +107,7 @@ export function stopLayer(
             properties:{rail:index<stations.length,index}}))});
       }
     }
-    hint(!wantBus ? {text:'Zoom in for bus stops'} :
+    hint(level()==='Underground' ? {text:'Underground rail only'} : !wantBus ? {text:'Zoom in for bus stops'} :
       loading ? {text:'Loading bus stops…'} :
       failed ? {text:'Bus stops could not load',action:{label:'Retry',run:request}} :
       !bus ? {text:'Bus stops are off to save data',action:{label:'Load bus stops',run:request}} :

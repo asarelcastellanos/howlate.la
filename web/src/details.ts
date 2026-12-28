@@ -56,20 +56,30 @@ export function stopInfo(stop:Stop) {
 // Match the displayed position against the same ways used to draw the map.
 // A crossing in plan view does not imply shared track.
 export function railSections(data:import('geojson').GeoJSON) {
-  const byLine=new Map<string,number[][][]>();
+  // Bin short runs for per-frame carriage lookups at portal boundaries.
+  const cells=new Map<string,number[][][]>();
+  const cell=(n:number)=>Math.floor(n*400);
   const sections=new Map<number[][],{tunnel:boolean,lines:string}>();
   if (data.type==='FeatureCollection') for(const {geometry,properties} of data.features) {
     if (geometry.type!=='LineString' || !properties) continue;
-    const points=geometry.coordinates;
-    sections.set(points,{tunnel:properties.kind==='tunnel',lines:properties.lines});
-    for(const line of properties.lines) {
-      const paths=byLine.get(line) ?? [];
-      paths.push(points);
-      byLine.set(line,paths);
+    for (let i=1;i<geometry.coordinates.length;i++) {
+      const a=geometry.coordinates[i-1],b=geometry.coordinates[i];
+      const points=[a,b];
+      sections.set(points,{tunnel:properties.kind==='tunnel',lines:properties.lines});
+      for (let x=cell(Math.min(a[0],b[0])-.0003);x<=cell(Math.max(a[0],b[0])+.0003);x++) {
+        for (let y=cell(Math.min(a[1],b[1])-.0003);y<=cell(Math.max(a[1],b[1])+.0003);y++) {
+          for (const line of properties.lines) {
+            const key=line+x+','+y;
+            const paths=cells.get(key) ?? [];
+            paths.push(points);
+            cells.set(key,paths);
+          }
+        }
+      }
     }
   }
-  return (line:string,point:number[])=>{
-    const nearest=matchTrack(byLine.get(line) ?? [],point,3);
+  return (line:string,point:number[],radius=3)=>{
+    const nearest=matchTrack(cells.get(line+cell(point[0])+','+cell(point[1])) ?? [],point,radius);
     return nearest && sections.get(nearest.track.points);
   };
 }

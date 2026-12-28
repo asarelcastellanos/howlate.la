@@ -312,3 +312,17 @@ test('a D train reported on the Union Station timetable shape stays on the mappe
   await page.goto('/#map=D');
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
 });
+
+test('surface and underground views separate buses from trains without changing routes',async({page})=>{
+  await page.route('**/positions.json*',r=>r.fulfill({json:[
+    ...bus(),[8,'805',Math.floor(Date.now()/1000),-118.251259,34.049316,1]
+  ]}));
+  await page.goto('/#map');
+  const level=page.getByLabel('Map level');
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+  for (const name of ['Underground','Surface','All levels']) {
+    await level.selectOption(name);
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles',name==='All levels'?'2':'1');
+    await expect(page.locator('.filter-label')).toHaveText('All routes');
+  }
+});
