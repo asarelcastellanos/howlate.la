@@ -305,6 +305,7 @@
     let map: Map | undefined;
 
     let tracksReady=false;
+    let sectionAt:ReturnType<Runtime['railSections']>|undefined;
     function routePaint(focus?:string) {
       if (!map) return;
       const bus:number|ExpressionSpecification=focus ? ['case',['==',['get','line'],focus],.8,.08] : 1;
@@ -653,7 +654,7 @@
       followedRail = v.rail;
       signalNote = '';
       waitingForFix = Date.now()-v.time>=rt.playbackDelay;
-      detail = rt.vehicleInfo(v, clock());
+      detail = rt.vehicleInfo(v, clock(),sectionAt);
       updateFollowHalo();
       if (map && ready) {
         if (view3d) return beginChase(v);
@@ -772,7 +773,7 @@
       const ageSec = Math.max(0, Math.round((Date.now() - vehicle.time) / 1000));
       waitingForFix = Date.now()-vehicle.time>=rt.playbackDelay;
       signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · Waiting for Metro` : '';
-      const next = rt.vehicleInfo(vehicle,clock());
+      const next = rt.vehicleInfo(vehicle,clock(),sectionAt);
       if (next.description!==detail?.description || next.level!==detail.level) detail = next;
     }
     // Wakes the frame loop when a vehicle is due to move. It runs only while the map is open.
@@ -954,6 +955,11 @@
       view.on('sourcedata', event => {
         if (ready && !tracksReady && event.isSourceLoaded && event.sourceId==='trackwork') {
           tracksReady=true;
+          view.getSource<GeoJSONSource>('trackwork')?.getData().then(data=>{
+            if (signal.aborted) return;
+            sectionAt=runtime.railSections(data);
+            updateDetails();
+          });
           routePaint(chasing ? selected?.line : undefined);
         }
         if (basemapNote && event.sourceId === 'openmaptiles' && event.tile) basemapNote = '';
@@ -1026,6 +1032,11 @@
               if (import.meta.env.DEV) {
                 const place=new URLSearchParams(location.search).get('place');
                 const views:Record<string,[number,number,number,number]>={
+                  flower:[-118.26431,34.04268,19.4,38],
+                  tokyo:[-118.23665,34.04884,19.4,-80],
+                  airport:[-118.37869,33.94064,18.5,180],
+                  crenshaw:[-118.33099,34.00199,19.3,-17],
+                  shared:[-118.257,34.049,14.5,0],
                   pico:[-118.26616,34.04070,19.5,-38],
                   usc:[-118.28570,34.018235,19.3,12],
                   hill:[-118.25041,34.05044,21,128],
@@ -1034,7 +1045,7 @@
                 };
                 if (place && Object.hasOwn(views,place)) {
                   const [x,y,zoom,bearing]=views[place];
-                  view3d=place!=='subway' && place!=='split';
+                  view3d=place!=='subway' && place!=='split' && place!=='shared';
                   view.stop().jumpTo({center:[x,y],zoom:mobile && place!=='hill' ? zoom-1 : zoom,bearing,pitch:view3d?54:0});
                   syncBuildingsVisibility(view3d);
                   stopView.update();

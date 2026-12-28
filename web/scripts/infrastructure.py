@@ -107,6 +107,71 @@ def add(shape, lines, kind, **props):
 for path, lines, underground in tracks:
     add(path, lines, "tunnel" if underground else "track")
 
+
+# A transition needs both a tunnel and open track at the same node. Pair
+# parallel tracks before drawing the headwall to avoid a post in the gauge.
+mouths = defaultdict(dict)
+for path, lines, underground in tracks:
+    for start, inside in [(0, 1), (-1, -2)]:
+        mouths[path.coords[start]][underground] = (path.coords[inside], lines)
+    if underground:
+        add(
+            path.simplify(0.15).buffer(1.95, cap_style="flat", join_style="mitre"),
+            lines,
+            "cutaway",
+            base=0,
+            height=5.6,
+            color="#6594ab",
+        )
+
+transitions = {p: ends[True] for p, ends in mouths.items() if len(ends) == 2}
+
+
+def portal(point, direction, lines, half):
+    x, y = point
+    lon, lat = lnglat(x, y)
+    # The airport trench and Expo/USC have short, intermittently covered spans.
+    trench = lines == "CK" or (lines == "E" and -118.285 < lon < -118.279)
+    length = 5 if trench else 14 if lines == "K" else 10
+    depth = 1.4 if trench else 2.6
+
+    def slab(x1, x2, y1, y2, base, height, color, kind="wall"):
+        shape = affinity.rotate(box(x1, y1, x2, y2), direction, origin=(0, 0), use_radians=True)
+        add(affinity.translate(shape, x, y), lines, kind, base=base, height=height, color=color)
+
+    for sign in [-1, 1]:
+        edge = half * sign
+        slab(0, depth, edge, edge + 0.55 * sign, 0, 5.9, "#8e999f")
+        for i in range(4):
+            h = 5.6 - i * 1.4
+            start = -length * (i + 1) / 4
+            end = -length * i / 4
+            slab(start, end, edge, edge + 0.42 * sign, 0, h, "#b3babc")
+            slab(start, end, edge - 0.04 * sign, edge + 0.46 * sign, h, h + 0.13, "#e3e6e3")
+        slab(0.12, depth, edge, edge - 0.12 * sign, 0, 5.68, "#344653")
+        slab(-0.1, 0.05, edge, edge + 0.42 * sign, 3.9, 4.14, "#ffce68")
+    slab(0, depth, -half - 0.58, half + 0.58, 5.6, 6.3, "#c5cbcc", "portal")
+    slab(-0.08, 0.02, -half, half, 5.52, 5.73, "#344653")
+    slab(-0.1, depth + 0.1, -half - 0.65, half + 0.65, 6.3, 6.46, "#eef0ed")
+
+
+while transitions:
+    p, (inside, lines) = transitions.popitem()
+    angle = math.atan2(inside[1] - p[1], inside[0] - p[0])
+    candidates = [
+        q
+        for q, (r, other_lines) in transitions.items()
+        if other_lines == lines
+        and math.dist(p, q) < 9
+        and math.cos(angle - math.atan2(r[1] - q[1], r[0] - q[0])) > 0.95
+    ]
+    if candidates:
+        q = min(candidates, key=lambda q: math.dist(p, q))
+        transitions.pop(q)
+        portal(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), angle, lines, 2.15 + math.dist(p, q) / 2)
+    else:
+        portal(p, angle, lines, 2.15)
+
 rails = STRtree([path for path, _, _ in tracks])
 
 

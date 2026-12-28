@@ -185,3 +185,22 @@ test('Sunset buses split around the median and rejoin at both ends',()=>{
   expect(lanes[1][0]).toEqual(lanes[0].at(-1));
   expect(lanes[0].slice(1,-1).some(p=>lanes[1].some(q=>q[0]===p[0] && q[1]===p[1]))).toBe(false);
 });
+
+test('paired portals mark tunnel transitions and shared routes keep both services',async()=>{
+  const {railSections}=await import('../src/details');
+  const rail=read('rail-infrastructure.json');
+  const sectionAt=railSections(rail);
+  const mouths:Record<string,number>={};
+  const pairs=new Set<string>();
+  for (const {geometry,properties:{kind,lines}} of rail.features) {
+    if (kind==='portal') mouths[lines]=(mouths[lines] ?? 0)+1;
+    if (geometry.type!=='LineString' || lines.length<2) continue;
+    pairs.add(lines);
+    const [a,b]=geometry.coordinates;
+    const midpoint=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+    for (const line of lines) expect(sectionAt(line,midpoint)).toEqual({lines,tunnel:kind==='tunnel'});
+  }
+  expect(mouths).toEqual({A:9,AE:1,E:11,K:3,CK:6});
+  expect([...pairs].sort()).toEqual(['AE','BD','CK']);
+  expect(sectionAt('K',[-118.25,34.05])).toBeUndefined();
+});

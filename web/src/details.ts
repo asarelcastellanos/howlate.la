@@ -1,7 +1,7 @@
 import data from './mapData.json' with {type:'json'};
 import routes from './routes.json' with {type:'json'};
 import type { Vehicle } from './live';
-import { heading, position } from './motion';
+import { heading, position, matchTrack } from './motion';
 
 export type Stop = { point: number[]; name: string; lines: string[]; rail: boolean };
 
@@ -53,19 +53,44 @@ export function stopInfo(stop:Stop) {
     level:level(stop.lines,stop.point,stop.rail)};
 }
 
-export function vehicleInfo(v:Vehicle,now=Infinity) {
+// Match the displayed position against the same ways used to draw the map.
+// A crossing in plan view does not imply shared track.
+export function railSections(data:import('geojson').GeoJSON) {
+  const byLine=new Map<string,number[][][]>();
+  const sections=new Map<number[][],{tunnel:boolean,lines:string}>();
+  if (data.type==='FeatureCollection') for(const {geometry,properties} of data.features) {
+    if (geometry.type!=='LineString' || !properties) continue;
+    const points=geometry.coordinates;
+    sections.set(points,{tunnel:properties.kind==='tunnel',lines:properties.lines});
+    for(const line of properties.lines) {
+      const paths=byLine.get(line) ?? [];
+      paths.push(points);
+      byLine.set(line,paths);
+    }
+  }
+  return (line:string,point:number[])=>{
+    const nearest=matchTrack(byLine.get(line) ?? [],point,3);
+    return nearest && sections.get(nearest.track.points);
+  };
+}
+
+export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:ReturnType<typeof railSections>) {
   const degrees = heading(v.motion,now);
   const compass = ['North','Northeast','East','Southeast','South','Southwest','West','Northwest'];
   const direction = v.direction === undefined ? 'Direction unavailable' :
     compass[Math.round(degrees/45)%8]+'bound';
   if (v.rail) {
+    const point=position(v.motion,now);
+    const section=sectionAt?.(v.line,point);
+    const other=section?.lines.replace(v.line,'');
+    const where=section?.tunnel ? 'Underground' : level([v.line],point,true);
     const targets:Record<string,string> = data.targets;
     const key = v.line + v.direction;
     const target = v.direction === undefined ? undefined : (targets[key] ?? railFallbacks[key]);
     return {
       name: v.line + ' Line',
       description: direction + (target ? ' · Toward ' + target : ''),
-      level: level([v.line], position(v.motion, now), true),
+      level: other ? (where==='Level unverified' ? '' : where+' · ')+'Shares track with '+other+' Line' : where,
     };
   }
   const corridor = formatCorridor(v.line);

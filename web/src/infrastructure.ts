@@ -14,7 +14,6 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   let furniture:Record<string,[number,number,number,number]>|undefined;
   let loading=false;
   let visible:Stop[]=[];
-  const layers=['route-bed','ballast','ties','west-rail','east-rail','tunnels','platforms'];
   const structures = (id:string,source:string,minzoom:number)=>{
     const elevation=(key:string):ExpressionSpecification=>id==='platforms'
       ? ['interpolate',['linear'],['zoom'],15,['*',2,['get',key]],18,['get',key]]
@@ -26,39 +25,62 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   };
 
   function rails() {
-    if (map.getZoom()<15 && !map.getSource('trackwork')) return;
     const lines=['A','B','C','D','E','K'].filter(hasLine);
     if (!map.getSource('trackwork')) {
       if (!lines.length) return;
       map.addSource('trackwork',{type:'geojson',data:'/rail-infrastructure.json',maxzoom:20,tolerance:0});
+      // A single shared stroke prevents the last route drawn from winning.
+      for (const id of ['shared-base','shared-stripe','underground']) {
+        map.addLayer({id,type:'line',source:'trackwork',maxzoom:16,
+          paint:id==='underground' ? {'line-color':'#fff','line-width':1.6,'line-dasharray':[2,3]} :
+            {'line-color':'#697683','line-width':['interpolate',['linear'],['zoom'],9,4,14,6,16,7],
+              ...(id==='shared-stripe' ? {'line-dasharray':[1.8,1.8]} : {})}
+        },'stops');
+      }
       for(const [id,width,color,offset] of [
-        ['route-bed',3.8,'#666',0],
-        ['ballast',3.25,'#b4ada4',0],['ties',2.65,'#776f68',0],
+        ['route-bed',3.95,'#666',0],['second-bed',1.975,'#666',.9875],
+        ['ballast',2.75,'#b4ada4',0],['ties',2.65,'#776f68',0],
+        ['tunnel-floor',2.75,'#253b4c',0],['tunnel-ties',2.6,'#536b7c',0],
         ['west-rail',.19,'#343c44',-.7175],['east-rail',.19,'#343c44',.7175],
-        ['tunnels',1.3,'#777e89',0],
       ] as const) {
         map.addLayer({id,type:'line',source:'trackwork',minzoom:15,
-          paint:{'line-color':color,'line-width':metres(width),'line-offset':metres(offset),
-            ...(id==='ties' ? {'line-dasharray':[.1,.2]} : id==='tunnels' ? {'line-opacity':.68} : {})}
+          paint:{'line-color':id.endsWith('-rail') ?
+              ['case',['==',['get','kind'],'tunnel'],'#d1e7ed',color] : color,'line-width':metres(width),'line-offset':metres(offset),
+            ...(id.endsWith('ties') ? {'line-dasharray':[.1,.2]} : {})}
         },'stops');
       }
       structures('platforms','trackwork',15);
+      structures('portals','trackwork',16);
+      structures('tube','trackwork',16);
+      map.setPaintProperty('tube','fill-extrusion-opacity',.22);
     }
     if (railFilter===lines.join('')) return;
     railFilter=lines.join('');
     const served:FilterSpecification=['any',...lines.map((line):ExpressionSpecification=>['in',line,['get','lines']])];
-    for(const id of layers) {
-      if (id==='route-bed' || id==='tunnels') {
-        let color:string|ExpressionSpecification='#697683';
-        for (const route of routes) {
-          if (route.rail && hasLine(route.line)) color=['case',['in',route.line,['get','lines']],route.color,color];
-        }
-        map.setPaintProperty(id,'line-color',color);
+    const shared:FilterSpecification=['in',['get','lines'],['literal',
+      ['AE','BD','CK'].filter(pair=>[...pair].every(hasLine))]];
+    const active=routes.filter(route=>route.rail && hasLine(route.line));
+    function paint(order:typeof active) {
+      let color:string|ExpressionSpecification='#697683';
+      for (const route of order) {
+        color=['case',['in',route.line,['get','lines']],route.color,color];
       }
-      const kind:FilterSpecification=id==='platforms' ? ['==',['geometry-type'],'Polygon'] :
-        ['==',['get','kind'],id==='tunnels'?'tunnel':'track'];
-      map.setFilter(id,['all',served,kind]);
+      return color;
     }
+    const first=paint(active), second=paint([...active].reverse());
+    const line:FilterSpecification=['==',['geometry-type'],'LineString'];
+    const tunnel:FilterSpecification=['==',['get','kind'],'tunnel'];
+    for (const id of ['shared-base','shared-stripe','second-bed']) {
+      map.setFilter(id,['all',line,shared]);
+      map.setPaintProperty(id,'line-color',id==='shared-base'?first:second);
+    }
+    map.setPaintProperty('route-bed','line-color',first);
+    for(const id of ['route-bed','west-rail','east-rail']) map.setFilter(id,['all',served,line]);
+    for(const id of ['underground','tunnel-floor','tunnel-ties']) map.setFilter(id,['all',served,tunnel]);
+    for(const id of ['ballast','ties']) map.setFilter(id,['all',served,['==',['get','kind'],'track']]);
+    map.setFilter('platforms',['all',served,['in',['get','kind'],['literal',['deck','edge','canopy']]]]);
+    map.setFilter('portals',['all',served,['in',['get','kind'],['literal',['portal','wall']]]]);
+    map.setFilter('tube',['all',served,['==',['get','kind'],'cutaway']]);
   }
 
   // Only extrude the steel in street views. The same rails stay legible as

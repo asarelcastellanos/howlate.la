@@ -78,9 +78,13 @@ Use `--branch main` for production. Both share one bucket, and each needs the se
 
 Routes and live vehicles share an ordered street and track graph. Every trip keeps its Metro direction index. Shared streets use one centerline and divided roads use separate one-way paths. The bus matcher prefers streets on the route's OpenStreetMap relation and searches connected roads near each Metro shape. It retains timetable geometry across unmatched gaps. Rail directions follow the ordered ways in Metro Rail relations. The map uses the original timetable shapes if the graph cannot load.
 
-Zoom 15 adds track beds, platform footprints and tunnels. Zoom 16.5 adds stop signs and mapped benches and shelters. Zoom 18 adds raised rails. Nearby markers share screen space, with rail stations taking priority. Zoom in to separate them.
+On shared track, A/E, B/D and C/K alternate colors in the overview and use opposite edges at street level. White dashes mark underground segments in the overview. Zoom 15 adds track beds and platform footprints. Zoom 16 adds translucent tunnel covers and entrances at mapped transitions between open and covered track. Zoom 16.5 adds stop signs and mapped benches and shelters. Zoom 18 adds raised rails. Nearby markers share screen space, with rail stations taking priority. Zoom in to separate them.
 
 The map enlarges vehicles and stop furniture at wider zooms. Followed vehicles return to model scale at zoom 19. The generator uses the nearest road to orient signs and seats, reserves space around the largest furniture footprints and fits canopy bays inside platform edges. Dimensions and placement are illustrative. The map does not model bridge heights.
+
+The generator pairs nearby, parallel tunnel mouths into a single entrance. The track geometry comes from OpenStreetMap. The walls and covers illustrate the [Regional Connector portals](https://libraryarchives.metro.net/dpgtl/StatusReports/2015-january-regional-connector-transit-corridor.pdf), [Expo trench](https://libraryarchives.metro.net/dpgtl/employeenews/mymetro/20080800-mta-report-august-2008.pdf) and [Crenshaw/LAX segments](https://boardarchives.metro.net/Items/2014/05_May/20140522rbmitem36.pdf). The map keeps the train at map elevation so it stays visible. A selected train reports its mapped tunnel and shared service from the nearest track on its own line.
+
+Review the shared downtown tracks at `/?place=shared#map` and entrances at `/?place=flower#map`, `/?place=tokyo#map`, `/?place=crenshaw#map` and `/?place=airport#map`.
 
 For local reviews use `/?place=split#map` for the Sunset Boulevard median, `/?place=subway#map` for the B and D tunnels, or `/?place=pico#map`, `/?place=usc#map` and `/?place=hill#map` for station details. These views use the configured feed. They do not inject vehicles.
 
