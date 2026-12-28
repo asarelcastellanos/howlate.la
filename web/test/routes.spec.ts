@@ -8,13 +8,16 @@ for (const width of [390, 1440]) {
     page.on('console', msg => { if(['warning','error'].includes(msg.type())) errors.push(msg.text()); });
     await page.setViewportSize({width,height:900});
     await page.goto('/');
+    const badges = page.locator('.shortcuts .group:nth-child(2) button');
+    await expect(badges).toHaveCount(114);
+    expect((await badges.allTextContents()).slice(0,11)).toEqual(['A','B','C','D','E','K','G','J','720','754','761']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.endsWith('/network.json')))).toBe(false);
     const search = page.getByLabel('Find a line');
     await search.fill('99999');
     await search.press('Enter');
     await expect(page.getByText(/No matching/)).toBeVisible();
-    await search.fill('A'); await page.getByRole('option').first().click();
+    await page.getByRole('button',{name:'A Line', exact:true}).click();
     await expect(search).toHaveValue('A Line');
     await expect(page.locator('canvas')).toBeVisible();
     await expect(page.locator('dialog .map-status')).toHaveCount(0,{timeout:15000});
@@ -79,16 +82,20 @@ test('Search by street with the keyboard', async ({page}) => {
   await expect(input).toBeFocused();
 });
 
-test('Bus suggestions open the map, including "Bus 720" queries', async ({page}) => {
+test('Shortcuts stay in place while typing and bus suggestions open the map, including "Bus 720" queries', async ({page}) => {
   await page.goto('/');
+  const shortcuts = page.locator('.shortcuts .group:nth-child(2) button');
+  const positions = () => shortcuts.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().left));
   const combobox = page.getByRole('combobox');
   await combobox.fill('Bus 720');
   await expect(page.getByRole('option', {name:/Line 720/})).toBeVisible();
   await combobox.fill('Wilshire');
+  const initial = await positions();
   const rapid = page.getByRole('option', {name:/Line 720/});
   const local = page.getByRole('option', {name:/Line 20 /});
   await expect(local.locator('b')).toHaveCSS('background-color','rgb(232, 119, 34)');
   await expect(rapid.locator('b')).toHaveCSS('background-color','rgb(191, 13, 62)');
+  expect(await positions()).toEqual(initial);
   await rapid.click();
   await expect(page).toHaveURL(/#map=720$/);
 });
@@ -109,20 +116,58 @@ test('Tap a combined line at narrow phone width and toggle mobile menu', async (
   await page.close();
 });
 
-test('Header disabled links, footer links, and preview navigation', async ({page}) => {
+test('Header links are disabled and the preview makes no live requests', async ({page}) => {
   let liveRequests = 0;
   await page.route('**/positions.json*', r => { liveRequests++; return r.fulfill({json:[]}); });
   await page.goto('/');
   await expect(page.locator('.gps')).toHaveText('Downtown LA · Preview',{useInnerText:true});
   expect(liveRequests).toBe(0);
   await expect(page.locator('header nav a[aria-disabled="true"]').first()).toHaveCSS('cursor','default');
-  const links = page.locator('footer a[href]');
-  await expect(links).toHaveCount(7);
-  for (const link of await links.all()) {
-    await expect(link).toHaveAttribute('target', '_blank');
-    await expect(link).toHaveAttribute('rel', 'noopener');
+});
+
+test('Carousel advances, pauses and wraps through both ends while dragging', async ({page}) => {
+  await page.goto('/');
+  const strip = page.locator('.shortcuts');
+  const left = () => strip.evaluate(el => el.scrollLeft);
+  const cycle = await strip.locator('.group').first().evaluate(el => Math.round(el.getBoundingClientRect().width));
+  const initial = await left();
+  await expect.poll(left).toBeGreaterThan(initial + 3);
+  await page.getByLabel(/Pause transit animation/).click();
+  const paused = await left();
+  await page.waitForTimeout(250);
+  expect(await left()).toBe(paused);
+  const box = (await strip.boundingBox())!;
+  for (const direction of [1,-1]) {
+    const start = Math.round(cycle * (1 - direction * .5)) + direction * 40;
+    await strip.evaluate((el,x) => el.scrollLeft=x,start);
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x+120,y);
+    await page.mouse.down();
+    await page.mouse.move(box.x+120+direction*90,y,{steps:8});
+    await page.mouse.up();
+    expect(await left()).toBeCloseTo(start+direction*(cycle-90),0);
+    await expect(page.locator('dialog.full')).toHaveCount(0);
   }
+});
+
+test('Reduced motion keeps the carousel still and arrow keys browse a single tab stop', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  const strip = page.locator('.shortcuts');
+  const left = () => strip.evaluate(el => el.scrollLeft);
+  await expect.poll(left).toBeGreaterThan(0);
+  const initial = await left();
+  const inset = await strip.evaluate(el => el.children[1].children[0].getBoundingClientRect().left - el.getBoundingClientRect().left);
+  expect(inset).toBeGreaterThanOrEqual(14);
+  expect(inset).toBeLessThan(18);
+  await page.waitForTimeout(350);
+  expect(await left()).toBe(initial);
   await page.getByRole('combobox').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('button',{name:'Line 690',exact:true})).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('button',{name:'A Line',exact:true})).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.locator('.to-map')).toBeFocused();
 });

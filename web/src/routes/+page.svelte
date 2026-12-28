@@ -1,19 +1,106 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Transit from "./Transit.svelte";
   import { ArrowDown } from '@lucide/svelte';
   import routes from '../routes.json';
   import Network from './Network.svelte';
+  import colors from '../busColors.json';
   import './site.css';
 
   const summary = 'An independent record of how LA Metro buses and trains keep to their schedules. Find your line and see it live on the map.';
+  const shortcuts = [
+    ...routes.filter(r => r.rail).sort((a,b) => a.line.localeCompare(b.line)),
+    ...routes.filter(r => r.line in colors.busways),
+    ...routes.filter(r => colors.rapidLines.includes(r.line)),
+    ...routes.filter(r => !r.rail && !(r.line in colors.busways) && !colors.rapidLines.includes(r.line)),
+  ];
+  let typing = $state(false);
+  let current = $state(0);
+
+  function moveFocus(event: KeyboardEvent, index: number) {
+    if (!scroller || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    current = (index + (event.key === 'ArrowRight' ? 1 : -1) + shortcuts.length) % shortcuts.length;
+    const button = scroller.querySelectorAll<HTMLButtonElement>('.group:not([aria-hidden="true"]) button')[current];
+    button.focus({preventScroll:true});
+    button.scrollIntoView({block:'nearest', inline:'nearest'});
+  }
+
   let width = $state(1440);
   let query = $state('');
   let input: HTMLInputElement;
   let menu = $state(false);
   let paused = $state(false);
+  let hovering = $state(false);
+  let focused = $state(false);
+  let touching = $state(false);
+  let dragging = $state(false);
   let reduced = $state(false);
+  let scroller = $state<HTMLDivElement>();
+  let timer: ReturnType<typeof setTimeout>;
+  let drag: { id: number; startX: number; startScroll: number; moved: boolean } | null = null;
+  let suppressClick = false;
+  let pos = 0;
+
+  function resume() {
+    clearTimeout(timer);
+    timer = setTimeout(() => touching = false, 1200);
+  }
   let network: Network;
   let mapOpen = $state(false);
+  let carouselInView = $state(false);
+  function groupWidth(el: HTMLElement) {
+    return el.querySelector<HTMLElement>('.group')?.offsetWidth ?? 0;
+  }
+
+  function wrapPosition(el: HTMLElement, target: number) {
+    const w = groupWidth(el);
+    if (w <= 0 || el.scrollWidth <= w * 2) return { x: target, shift: 0 };
+    let x = target;
+    let shift = 0;
+    while (x < w * 0.5) { x += w; shift += w; }
+    while (x >= w * 1.5) { x -= w; shift -= w; }
+    return { x, shift };
+  }
+
+  function syncWrap(el: HTMLElement) {
+    const { x, shift } = wrapPosition(el, el.scrollLeft);
+    if (shift !== 0) el.scrollLeft = x;
+    pos = el.scrollLeft;
+  }
+
+  function startDrag(event: PointerEvent) {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || !scroller) return;
+    event.preventDefault();
+    drag = { id: event.pointerId, startX: event.clientX, startScroll: scroller.scrollLeft, moved: false };
+  }
+
+  function moveDrag(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.id || !scroller) return;
+    const dx = event.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) <= 4) return;
+      drag.moved = true;
+      dragging = true;
+      scroller.setPointerCapture(event.pointerId);
+    }
+    const { x, shift } = wrapPosition(scroller, drag.startScroll - dx);
+    drag.startScroll += shift;
+    scroller.scrollLeft = x;
+    pos = x;
+  }
+
+  function endDrag(event: PointerEvent) {
+    if (!drag || event.pointerId !== drag.id || !scroller) return;
+    if (drag.moved) {
+      suppressClick = true;
+      requestAnimationFrame(() => suppressClick = false);
+      if (scroller.hasPointerCapture(event.pointerId)) scroller.releasePointerCapture(event.pointerId);
+    }
+    drag = null;
+    dragging = false;
+  }
+
   $effect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => reduced = media.matches;
@@ -22,6 +109,53 @@
     return () => media.removeEventListener('change', update);
   });
 
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    // Wait for the full track to replace the initial HTML before measuring it.
+    tick().then(() => {
+      pos = groupWidth(el) - 8;
+      el.scrollLeft = pos;
+    });
+    const resize = new ResizeObserver(() => {
+      const w = groupWidth(el);
+      if (w > 0 && el.scrollWidth > w * 2) syncWrap(el);
+    });
+    resize.observe(el);
+
+    const watcher = new IntersectionObserver(([entry]) => carouselInView = entry.isIntersecting);
+    watcher.observe(el);
+    return () => {
+      clearTimeout(timer);
+      resize.disconnect();
+      watcher.disconnect();
+    };
+  });
+
+  // The carousel asks for frames only while it can be seen moving. Scrolled away,
+  // paused, or behind the full map, it does no work.
+  const rolling = $derived(!typing && !paused && !hovering && !focused && !touching && !dragging && !reduced && carouselInView && !mapOpen);
+  $effect(() => {
+    const el = scroller;
+    if (!el || !rolling) return;
+    let frame = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const w = groupWidth(el);
+      if (w > 0 && el.scrollWidth > w * 2) {
+        if (Math.abs(el.scrollLeft - pos) > 1.5) pos = el.scrollLeft;
+        pos += 18 * dt;
+        const { x } = wrapPosition(el, pos);
+        pos = x;
+        el.scrollLeft = pos;
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  });
 
   let invalid = $state(false);
   let suggesting = $state(false);
@@ -117,7 +251,7 @@
         aria-invalid={noMatch} aria-describedby="line-error"
         aria-autocomplete="list" aria-expanded={expanded} aria-controls="routes"
         aria-activedescendant={expanded && active >= 0 ? 'option-' + active : undefined}
-        onclick={() => suggesting = true} onkeydown={navigate} onblur={dismiss} oninput={() => { invalid = false; suggesting = true; active = -1; }}/>
+        onclick={() => suggesting = true} onkeydown={navigate} onfocus={() => typing = true} onblur={() => { typing = false; dismiss(); }} oninput={() => { invalid = false; suggesting = true; active = -1; }}/>
       <div id="routes" role="listbox" aria-label="Suggested routes" hidden={!expanded}>
         {#each matches as r, i}
           <button type="button" role="option" id={'option-' + i} aria-selected={active === i}
@@ -129,6 +263,30 @@
       </div>
     </form>
     <div id="line-error" role="status">{noMatch ? 'No matching route. Try 720 or A.' : ''}</div>
+    <div bind:this={scroller} class="shortcuts" role="group" aria-label="Rail and bus lines"
+        onpointerenter={e => hovering = e.pointerType === "mouse"}
+        onpointerleave={() => hovering = false}
+        onfocusin={() => focused = true}
+        onfocusout={e => { if (!scroller?.contains(e.relatedTarget as Node | null)) focused = false; }}
+        ontouchstart={() => { clearTimeout(timer); touching = true; }}
+        ontouchend={resume}
+        ontouchcancel={resume}
+        onpointerdown={startDrag}
+        onpointermove={moveDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onclickcapture={e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }}
+        onscroll={() => { if (scroller && !dragging && !rolling && !scroller.querySelector(":focus-visible")) syncWrap(scroller); }}>
+      <!-- Only the opening badges need to ship in the initial HTML. -->
+      {#each scroller ? [0,1,2] : [1] as copy}
+        <div class="group" aria-hidden={copy !== 1}>
+          {#each scroller ? shortcuts : shortcuts.slice(0, 10) as r, i}
+            <button type="button" aria-label={label(r.line)} tabindex={copy === 1 && current === i ? 0 : -1}
+              onkeydown={event => moveFocus(event,i)} onclick={() => choose(r.line)}>{@render badge(r)}</button>
+          {/each}
+        </div>
+      {/each}
+    </div>
     </div>
     <button class="to-map" onclick={() => network.showPreview(reduced)}>
       View map preview <ArrowDown size={17}/>
@@ -153,14 +311,14 @@
     </div>
     <div class="foot-col">
       <h2>Resources</h2>
-      <a target="_blank" rel="noopener" href="https://www.metro.net/riding/schedules-2/">LA Metro Schedules ↗</a>
-      <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
-      <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a>
-      <a target="_blank" rel="noopener" href="/credits.txt">Credits and licenses</a>
+      <a href="https://www.metro.net/riding/schedules-2/">LA Metro Schedules ↗</a>
+      <a href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
+      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a>
+      <a href="/credits.txt">Credits and licenses</a>
     </div>
   </div>
   <div class="foot-bar">
     <span>Route data from LA Metro, December 2026. Official line icons and route names belong to LA Metro.</span>
-    <span>Map <a target="_blank" rel="noopener" href="https://openfreemap.org">OpenFreeMap</a> <a target="_blank" rel="noopener" href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
+    <span>Map <a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
   </div>
 </footer>

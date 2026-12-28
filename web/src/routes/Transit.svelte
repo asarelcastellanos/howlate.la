@@ -519,7 +519,7 @@
     </g>
   </svg>
   {#if !reduced}
-    <button aria-label={paused ? 'Resume transit animation' : 'Pause transit animation'} onclick={() => (paused = !paused)}>
+    <button aria-label={paused ? 'Resume transit animation and line carousel' : 'Pause transit animation and line carousel'} onclick={() => (paused = !paused)}>
       {#if paused}<Play size={16}/>{:else}<Pause size={16}/>{/if}
     </button>
   {/if}
