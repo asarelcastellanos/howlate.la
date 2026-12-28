@@ -1,0 +1,136 @@
+HowLate.LA credits and licenses
+
+HowLate.LA is independent of LA Metro. It is not affiliated with or endorsed by
+LA Metro.
+
+
+Transit data
+
+Routes, stops and timetables are provided by LA Metro (Los Angeles County
+Metropolitan Transportation Authority). Line names, letters and colors belong
+to LA Metro.
+https://developer.metro.net/
+
+
+HowLate.LA's data
+
+The measurements and statistics HowLate.LA publishes at https://data.howlate.la
+are under the Creative Commons Attribution 4.0 International license
+(CC BY 4.0). Anyone may copy, share and adapt them for any purpose, including
+commercially. News organizations, researchers and businesses are all welcome.
+The license's condition is attribution: credit "HowLate.LA" as the source.
+https://creativecommons.org/licenses/by/4.0/
+
+The license covers HowLate.LA's own work only. LA Metro's information in the
+data, such as line names and stop names and locations, remains LA Metro's under
+its terms.
+https://developer.metro.net/terms-conditions/
+
+Live vehicle positions on the map are not covered and are not offered for
+reuse.
+
+The data is provided as is, with no warranty that it is accurate, complete or
+current.
+
+
+Map
+
+Map data: (c) OpenStreetMap contributors, under the Open Database License.
+https://www.openstreetmap.org/copyright
+
+Map tiles: OpenFreeMap, built on the OpenMapTiles schema. (c) OpenMapTiles.
+https://openfreemap.org/
+https://openmaptiles.org/
+
+The drawing of Downtown LA on the homepage is made from the same tiles and
+from LA Metro's rail shapes.
+
+Map labels are set in Noto Sans, under the SIL Open Font License 1.1.
+OpenFreeMap serves the font and the map's icons. The airport icon and the dots
+beside place names come from the Maki set, under CC0 1.0. The highway shields
+come from the OSM Bright GL Style, under the same two licenses as the map
+style below.
+https://github.com/mapbox/maki
+https://github.com/openmaptiles/osm-bright-gl-style
+
+Map style: Positron, changed for this site. It starts from OpenFreeMap's
+version of the Positron GL Style, which OpenFreeMap changed from the original.
+HowLate.LA then changed the background, park and water colors, added a light,
+removed an unused shaded relief source, and made the three highway shield
+filters skip roads with no reference length.
+
+The style's design is under the Creative Commons Attribution 4.0 International
+license. Its code is under the BSD 3-Clause License, and OpenFreeMap's changes
+are under the MIT License. Both follow.
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/openmaptiles/positron-gl-style
+https://github.com/hyperknot/openfreemap-styles
+
+Positron GL Style:
+Copyright (c) 2024, MapTiler.com & OpenMapTiles contributors.
+Copyright (c) 2015, CartoDB Inc.
+All rights reserved.
+
+Derived from "CartoDB Basemaps" (https://github.com/CartoDB/CartoDB-basemaps)
+designed by Stamen and Paul Norman for CartoDB Inc., licensed under CC-BY 3.0.
+
+OSM Bright GL Style:
+Copyright (c) 2024, MapTiler.com & OpenMapTiles contributors.
+Copyright (c) 2014, Mapbox.
+All rights reserved.
+
+Modifications by MapTiler.com & OpenMapTiles contributors.
+Derived from "Mapbox Open Styles" https://github.com/mapbox/mapbox-gl-styles
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+OpenFreeMap styles: Copyright (c) 2023 Zsolt Ero
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Code
+
+HowLate.LA's own code is under the MIT License.
+https://github.com/asarelcastellanos/howlate.la
+
+The licenses of the libraries bundled into the site are in /licenses.txt.
