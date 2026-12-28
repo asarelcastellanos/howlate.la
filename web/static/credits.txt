@@ -128,6 +128,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+Street-level transit layers
+
+Streets and tracks © OpenStreetMap contributors, via Geofabrik.
+The derived database aligned-network.json is available under the Open Database License 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+https://download.geofabrik.de/north-america/us/california/socal.html
+Metro supplies the scheduled shapes used to match trips to streets.
+
+
 Code
 
 HowLate.LA's own code is under the MIT License.
