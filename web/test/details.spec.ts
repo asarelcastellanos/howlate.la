@@ -16,7 +16,7 @@ for (const width of [375,1280]) {
     await expect(page.locator('dialog [role=status]')).toBeEmpty({timeout:15000});
     await expect(page.locator('.map-detail')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Downtown LA',exact:true})).toHaveCount(0);
-    await expect(page.getByRole('button',{name:'My location'})).toHaveClass(/active/);
+    await expect(page.getByRole('button',{name:'Near me'})).toHaveClass(/active/);
     await expect(page.locator('.map')).toHaveAttribute('data-bus-stops','loaded',{timeout:10000});
     await page.waitForTimeout(850);
     const canvas=page.locator('canvas.maplibregl-canvas');

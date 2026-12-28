@@ -8,6 +8,7 @@
     ride,
     following = false,
     chasing = false,
+    view3d = false,
     waitingForFix = false,
     signalNote = '',
     wholeLine = $bindable(false),
@@ -16,11 +17,13 @@
     onShare,
     onSelectStop,
     onResumeFollow,
+    onToggle3d,
     onHeight,
   }: {
     ride: RideView;
     following?: boolean;
     chasing?: boolean;
+    view3d?: boolean;
     waitingForFix?: boolean;
     signalNote?: string;
     wholeLine?: boolean;
@@ -29,6 +32,7 @@
     onShare: () => void;
     onSelectStop: (point: [number, number]) => void;
     onResumeFollow?: () => void;
+    onToggle3d?: () => void;
     onHeight?: (height: number) => void;
   } = $props();
 
@@ -111,10 +115,21 @@
       <div class="ride-sub">{ride.subtitle}</div>
     </div>
     <div class="ride-head-actions">
-      <button type="button" class="ride-icon-btn share-trip" aria-label="Share vehicle" onclick={onShare}>
+      {#if onToggle3d}
+        <button
+          type="button"
+          class={['ride-icon-btn', 'ride-3d-btn', { active: view3d }]}
+          aria-label="Toggle 3D view"
+          aria-pressed={view3d}
+          onclick={onToggle3d}
+        >
+          {view3d ? '2D' : '3D'}
+        </button>
+      {/if}
+      <button type="button" class="ride-icon-btn share-trip" aria-label="Share vehicle" title="Share vehicle" onclick={onShare}>
         <Share2 size={16} />
       </button>
-      <button type="button" class="ride-icon-btn ride-close" aria-label="Dismiss details" onclick={onDismiss}>
+      <button type="button" class="ride-icon-btn ride-close" aria-label="Dismiss details" title="Dismiss details" onclick={onDismiss}>
         <X size={18} />
       </button>
     </div>
