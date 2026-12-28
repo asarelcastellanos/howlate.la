@@ -6,3 +6,4 @@ export { heading, opacity, playing, position, modelScale, trainCars, offset, pla
 export { subscribe } from './live';
 export { mapNetwork } from './network';
 export { explore } from './explore';
+export { readView, shareHash, sendLink } from './mapLink';

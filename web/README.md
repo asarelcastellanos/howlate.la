@@ -51,7 +51,7 @@ Trains and stations read "Underground" or "Above ground" from the mapped track i
 
 ## Snapshot configuration
 
-The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. The site ignores the trip ID.
+The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. Shared vehicle links use the trip ID and line because the feed can reuse temporary vehicle numbers.
 
 To exercise stale-data rejection using a browser fixture, run:
 
@@ -102,3 +102,15 @@ The aligned paths, rail geometry and furniture data use [OpenStreetMap contribut
 ## Vehicle camera
 
 Tap a vehicle in the tilted view to follow it. From overhead, tap a vehicle and choose 3D. The camera eases into the side view over 500 ms. Side and Behind changes take 420 ms. Both aim along the same buffered trip as the vehicle, looking along a longer stretch of the route to soften turns. Buildings fade to 18% opacity during follow. Return to 2D to keep following from overhead, or dismiss the vehicle to stop following. Reduced motion skips camera and building transitions.
+
+## Explore
+
+Explore chooses a vehicle on the selected lines and level after two recent reports show movement. It favors a train for the first view, then alternates trains and buses where possible and favors new lines and locations. Tap, drag, scroll or press any key to stop at the current view. Reduced motion and Data Saver use still views. Switching tabs pauses the tour.
+
+## Share
+
+Share opens the system share sheet or copies a link. If neither is available, select the displayed link to copy it. The map and the vehicle card share the same view. Within 150 metres of an enabled location, Share rounds the camera center to three decimal places (about 100 metres). The link omits the location marker and page query parameters.
+
+The map accepts `#map` for all lines, `#map=A,B` for a selection, `#map=none` for no lines and `#map=!A` for all lines except A. Share appends `;v=` with longitude, latitude, zoom, pitch, bearing and level (0 for all, 1 for surface, 2 for underground). Pitch above 8 degrees shows the 3D models. Panning leaves the address unchanged.
+
+When a trip ID is available, `;t=` adds the line, trip ID, report time in Unix seconds and camera angle (0 for Side, 1 for Behind). A link can resume following within four hours of the report. If the trip has ended or stopped reporting, the map keeps the saved view.

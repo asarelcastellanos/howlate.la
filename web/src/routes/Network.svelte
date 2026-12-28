@@ -11,7 +11,7 @@
   import type { Vehicle } from '../live';
   import type { VehicleNetwork } from '../network';
   import { firstPositions, hasLive, portalDemo } from '../positions';
-  import { Layers, ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
+  import { Share2, Layers, ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
 
   // The map code and MapLibre download when the map first opens, never with the homepage.
   type Runtime = typeof import('../mapRuntime');
@@ -44,6 +44,9 @@
   let tour = $state<{line:string,rail:boolean,color:string,text:string}>();
   let exploreButton=$state<HTMLButtonElement>();
   let startExplore=()=>{};
+  let shareMap=async()=>{};
+  let manualLink=$state('');
+  let linkField=$state<HTMLInputElement>();
   let notice=$state('');
   let noticeTimer=0;
   function notify(message:string) {
@@ -193,7 +196,7 @@
   function syncMapHash() {
     hashWork = hashWork.then(async () => {
       const hash = mapHash();
-      const current = location.hash === '#map' || location.hash.startsWith('#map=') ? location.hash : '';
+      const current = location.hash === '#map' || location.hash.startsWith('#map;') || location.hash.startsWith('#map=') ? location.hash : '';
       if (hash !== current) await goto(location.pathname + location.search + hash, {shallow:true, replace:true});
     }).catch(() => {
       // A newer navigation replaced this one. The next change writes the address again.
@@ -210,9 +213,10 @@
 
   function readMapHash(): { open: boolean; lines: Set<string> } {
     if (typeof location === 'undefined') return { open: false, lines: new Set(allRouteIds) };
-    if (location.hash === '#map') return { open: true, lines: new Set(allRouteIds) };
-    if (location.hash.startsWith('#map=')) {
-      const raw = location.hash.slice(5);
+    const [hash]=location.hash.split(';');
+    if (hash === '#map') return { open: true, lines: new Set(allRouteIds) };
+    if (hash.startsWith('#map=')) {
+      const raw = hash.slice(5);
       if (raw === 'none') return { open: true, lines: new Set() };
       if (raw.startsWith('!')) {
         const off = new Set(hashLines(raw.slice(1)));
@@ -267,6 +271,8 @@
   async function close() {
     if (!full || closing) return;
     closing = true;
+    manualLink='';
+    notice='';
     openingMap = false;
     locationRequest++;
     locating = false;
@@ -337,6 +343,45 @@
     let visibleFleet:Vehicle[] = [];
     let unsubscribeLive = () => {};
     let userCoords: [number, number] | null = null;
+
+    // GTFS trip IDs can repeat on another service day.
+    const tripWindow=4*60*60*1000;
+    let shared:ReturnType<Runtime['readView']>;
+    function restoreTrip() {
+      if (!shared?.follow || !ready || openingMap || !map) return;
+      const {line,trip,time}=shared.follow;
+      if (!fleet.length && !liveDown && hasLive && Date.now()-time<tripWindow) return;
+      const vehicle=fleet.find(v=>v.line===line && v.trip===trip && Math.abs(v.time-time)<tripWindow);
+      const behind=shared.behind;
+      shared=undefined;
+      if (!vehicle) return notify('This trip has finished or stopped reporting.');
+      followVehicle(vehicle,true);
+      if (chasing) angle=behind?'Behind':'Side';
+    }
+
+    shareMap=async()=>{
+      if (!map || !ready) return;
+      manualLink='';
+      const vehicle=fleet.find(v=>v.id===following);
+      const center=map.getCenter();
+      // A location request may have put the camera directly on the rider.
+      const distance=userCoords ? center.distanceTo(originFor(userCoords).toLngLat()) : Infinity;
+      const hash=rt.shareHash(activeLines,allRouteIds,{
+        center: [center.lng,center.lat],
+        zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),level,
+        follow:vehicle?.trip ? {trip:vehicle.trip,line:vehicle.line,time:vehicle.time} : undefined,
+        behind:chasing && angle==='Behind',
+      },distance);
+      const url=location.origin+location.pathname+hash;
+      const result=await rt.sendLink(url);
+      if (!full || result==='cancelled') return;
+      if (result==='manual') {
+        manualLink=url;
+        await tick();
+        linkField?.select();
+      } else if (vehicle && !hash.includes(';t=')) notify('Shared the view. This vehicle has no trip ID.');
+      else if (result==='copied') notify('Link copied');
+    };
 
     let recentering = false;
     let followTimer = 0;
@@ -447,10 +492,12 @@
     }
     startExplore=()=>{
       if (!map || !ready || stopTour) return;
+      shared=undefined;
       stopTour=rt.explore(map,()=>fleet,v=>v.reported!==false && activeLines.has(v.line) && onLevel(v,clock(),false),
         ()=>reduced.matches || lowPower, value=>{
           if (!tour) {
             dismiss();
+            manualLink='';
             locationRequest++;
             locating=false;
             view3d=true;
@@ -749,7 +796,7 @@
       followTimer = window.setTimeout(() => { recentering = false; }, ms + 60);
     }
 
-    function followVehicle(v: Vehicle) {
+    function followVehicle(v: Vehicle, restore=false) {
       inspected = v.id;
       following = v.id;
       followedRail = v.rail;
@@ -758,6 +805,16 @@
       detail = rt.vehicleInfo(v, clock(),sectionAt);
       updateFollowHalo();
       if (map && ready) {
+        if (restore) {
+          if (view3d) {
+            returnView={zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};
+            selected=v;
+            chasing=true;
+            routePaint(v.line);
+            syncBuildingsVisibility(true);
+          }
+          return kickAnimation();
+        }
         if (view3d) return beginChase(v);
         const [x, y] = rt.position(v.motion, clock());
         recenterOn([x, y], Math.max(map.getZoom(), 14));
@@ -909,6 +966,7 @@
           if (chasing) selected=fleet.find(v=>v.id===following);
           updateDetails();
           gps = portalDemo ? 'Sample train · Little Tokyo' : label;
+          restoreTrip();
           refresh();
         },routePaths,opening);
         unsubscribeLive = () => { early.abort(); end(); };
@@ -921,6 +979,7 @@
     };
     stopLive = () => {
       exitExplore();
+      shared=undefined;
       liveSession++;
       clearInterval(liveTimer);
       cancelAnimationFrame(rafId);
@@ -1086,6 +1145,7 @@
         updateFollowHalo();
         view.on('movestart', event => {
           if (event.originalEvent) {
+            shared=undefined;
             locationRequest++;
             locating = false;
           }
@@ -1117,6 +1177,11 @@
         view.on('mouseleave', 'stops', () => { view.getCanvas().style.cursor = ''; });
 
         applyFilter = (fit = false) => {
+          if (openingMap) {
+            shared=runtime.readView(location.hash,activeLines,Date.now());
+            if (shared && !view.getMaxBounds()?.contains(shared.center)) shared=undefined;
+            if (shared) level=shared.level;
+          }
           if (inspected) {
             const v = fleet.find(item => item.id === inspected);
             if (v && !activeLines.has(v.line)) dismiss();
@@ -1145,6 +1210,15 @@
           }
           if (openingMap) {
             openingMap = false;
+            if (shared) {
+              const {center,zoom,pitch,bearing}=shared;
+              view3d=pitch>8;
+              view.stop().jumpTo({center,zoom,pitch,bearing});
+              syncBuildingsVisibility(view3d);
+              stopView.update();
+              restoreTrip();
+              return;
+            }
             if (allEnabled) {
               if (import.meta.env.DEV) {
                 const place=new URLSearchParams(location.search).get('place');
@@ -1298,7 +1372,8 @@
 <div class="preview" bind:this={slot}>
   <dialog open bind:this={shell} class={{full,exploring:!!tour}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
-    if (filtersOpen) filtersOpen = false;
+    if (manualLink) manualLink='';
+    else if (filtersOpen) filtersOpen = false;
     else if (detail) dismiss();
     else close();
   }}>
@@ -1400,6 +1475,13 @@
       {#if ready && !filtersOpen}
         <div class="map-actions">
           {#if hasLive}<button bind:this={exploreButton} onclick={()=>startExplore()}><Compass size={17}/>Explore</button>{/if}
+          <button aria-label="Share map" onclick={()=>shareMap()}><Share2 size={17}/>Share</button>
+        </div>
+      {/if}
+      {#if manualLink}
+        <div class="manual-link">
+          <input aria-label="Copy map link" readonly value={manualLink} bind:this={linkField} onclick={()=>linkField?.select()}/>
+          <button aria-label="Dismiss link" onclick={()=>manualLink=''}><X size={16}/></button>
         </div>
       {/if}
       {#if tour}
@@ -1408,7 +1490,7 @@
           {tour.text}
         </div>
       {/if}
-      <div role="status" class="map-notice">{notice}</div>
+      <div aria-live="polite" class="map-notice">{notice}</div>
       <div class="map-controls">
         {#if Math.abs(bearing) > 2}
           <button class="map-fab" aria-label="Reset north" onclick={() => resetNorth()}>
@@ -1431,6 +1513,7 @@
         <div class="detail-head">
           <strong>{detail.name}</strong>
           {#if following && following === inspected}
+            <button class="share-trip" aria-label="Share vehicle" onclick={()=>shareMap()}><Share2 size={16}/></button>
             <span class="follow-pill"><i aria-hidden="true"></i>{chasing ? '3D follow' : 'Following'}</span>
           {/if}
         </div>
