@@ -17,7 +17,7 @@ for (const width of [375,1280]) {
     await expect(page.locator('.map-detail')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Downtown LA',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'Near me'})).toHaveClass(/active/);
-    await expect(page.locator('.full .stop-hint')).toContainText('Bus stops',{timeout:10000});
+    await expect(page.locator('.map')).toHaveAttribute('data-bus-stops','loaded',{timeout:10000});
     await page.waitForTimeout(850);
     const canvas=page.locator('canvas.maplibregl-canvas');
     const box=(await canvas.boundingBox())!;
@@ -68,7 +68,7 @@ for (const width of [375,1280]) {
       await expect(page.locator('.map-detail')).toContainText('Bus 20',{timeout:600});
     }).toPass({timeout:5000});
     await expect(page.locator('.map-detail')).toContainText('Wilshire Blvd');
-    await expect(page.locator('.map-detail')).toContainText('Road service');
+    await expect(page.locator('.map-detail')).not.toContainText('Road service');
     await expect(page.locator('.follow-pill')).toHaveText('Following');
     await page.waitForTimeout(550);
     await checkCamera();
@@ -83,6 +83,7 @@ for (const width of [375,1280]) {
       await expect(page.locator('.map-detail')).toContainText('5th / Main',{timeout:600});
     }).toPass({timeout:4000});
     await expect(page.locator('.map-detail')).toContainText('Bus stop');
+    await expect(page.locator('.map-detail')).not.toContainText('Road service');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(page.locator('.city')).toBeVisible();
@@ -113,9 +114,10 @@ test('consistent descriptions across every bus and rail route',async()=>{
   const {advance,matchTrack}=await import('../src/motion');
   const {default:allRoutes}=await import('../src/routes.json',{with:{type:'json'}});
   const pico={name:'Pico',point:[-118.266118,34.040735],rail:true,lines:['A','E']};
-  expect(stopInfo({name:'5th / Main',point:[-118.248,34.046],rail:false,lines:['20']}).level).toBe('Road service');
+  expect(stopInfo({name:'5th / Main',point:[-118.248,34.046],rail:false,lines:['20']}).level).toBe('');
   const motion=advance(matchTrack([[pico.point,[-118.266,34.041]]],pico.point)!,1000,1000)!;
   const v={id:'1',line:'A',rail:true,point:pico.point,color:'',time:1000,motion};
+  expect(vehicleInfo({...v,line:'20',rail:false,direction:0}).level).toBe('');
   expect(vehicleInfo({...v,direction:0}).description).toContain('Toward Pomona / APU');
   expect(vehicleInfo({...v,line:'C',direction:0}).description).toContain('Toward LAX / Aviation');
   expect(vehicleInfo(v).description).toBe('Direction unavailable');

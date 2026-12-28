@@ -99,7 +99,7 @@ test('buildRideView exposes scheduled time only when expected differs by a minut
     time,
     motion,
   };
-  const view = buildRideView(vehicle, { name: 'Bus 20', description: 'Westbound · Wilshire Blvd', level: 'Road service' }, busTable, false, time);
+  const view = buildRideView(vehicle, { name: 'Bus 20', description: 'Westbound · Wilshire Blvd', level: '' }, busTable, false, time);
   expect(view.lateness).toEqual({ text: '3 min late', tone: 'late' });
   expect(view.title).toBe('To Wilshire / Alvarado');
   // Passed stops show only their scheduled time, never an estimated time or strikethrough.
@@ -237,7 +237,8 @@ test.describe('ride panel in browser', () => {
     const panel = page.locator('.ride-panel');
     await expect(panel).toBeVisible({ timeout: 10000 });
     await expect(panel).toContainText('Stop times are not available for this trip.');
-    await expect(panel).toContainText('Road service');
+    await expect(panel).not.toContainText('Road service');
+    await expect(panel.locator('.ride-meta')).toHaveCount(0);
     await expect(panel.locator('.ride-stops')).toHaveCount(0);
   });
 

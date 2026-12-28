@@ -44,7 +44,7 @@ const levelName = (tunnel:boolean) => tunnel ? 'Underground' : 'Above ground';
 
 export function stopInfo(stop:Stop,sectionAt?:SectionAt) {
   const info = {name:stop.name,description:(stop.rail?'Rail station':'Bus stop')+' · '+stop.lines.join(', '),
-    level:stop.rail ? '' : 'Road service'};
+    level:''};
   if (!stop.rail) return info;
   const levels = new Map<string,string[]>();
   for (const line of stop.lines) {
@@ -112,6 +112,6 @@ export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:SectionAt) {
   return {
     name: v.line === 'G' || v.line === 'J' ? v.line + ' Line' : 'Bus ' + v.line,
     description: corridor ? direction + ' · ' + corridor : direction,
-    level: 'Road service',
+    level: '',
   };
 }

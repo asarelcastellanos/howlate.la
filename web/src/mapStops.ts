@@ -139,12 +139,14 @@ export function stopLayer(
           })});
       }
     }
-    hint(level()==='Underground' ? {text:'Underground rail only'} : !wantBus ? {text:'Zoom in for bus stops'} :
+    map.getContainer().dataset.busStops = bus ? 'loaded' : '';
+    hint(
+      !wantBus ? {text:''} :
       loading ? {text:'Loading bus stops…'} :
       failed ? {text:'Bus stops could not load',action:{label:'Retry',run:request}} :
       !bus ? {text:'Bus stops are off to save data',action:{label:'Load bus stops',run:request}} :
-      !shown.length ? {text:'No stops in view'} :
-      {text:allActive() ? 'Bus stops and rail stations · Tap for details' : 'Tap a stop or vehicle for details'});
+      {text:''},
+    );
   }
   map.on('moveend',e=>{ if (!('chase' in e)) update(); });
   return {update,at,stations:()=>shown.filter(i=>i<stations.length).map(at)};
