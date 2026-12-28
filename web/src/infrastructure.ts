@@ -17,7 +17,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   const layers=['route-bed','ballast','ties','west-rail','east-rail','tunnels','platforms'];
   const structures = (id:string,source:string,minzoom:number)=>{
     const elevation=(key:string):ExpressionSpecification=>id==='platforms'
-      ? ['interpolate',['linear'],['zoom'],15,['*',1.8,['get',key]],18,['get',key]]
+      ? ['interpolate',['linear'],['zoom'],15,['*',2,['get',key]],18,['get',key]]
       : ['get',key];
     map.addLayer({id,source,type:'fill-extrusion',minzoom,paint:{
       'fill-extrusion-color':['get','color'],'fill-extrusion-base':elevation('base'),
@@ -101,7 +101,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   function streetStops() {
     if (signal.aborted || map.getZoom()<16.5) return;
     const features:Solid[]=[];
-    const scale=Math.min(1.55,2**Math.max(0,18-map.getZoom()));
+    const scale=Math.min(1.65,2**(1.12*Math.max(0,18-map.getZoom())));
     for (const {point:[x,y],rail} of visible) {
       if (rail) continue;
       const [angle,shelter,bench,side]=furniture?.[[Math.round(x*1e5),Math.round(y*1e5)].join(',')] ?? [0,0,0,1];

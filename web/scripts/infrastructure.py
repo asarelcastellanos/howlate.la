@@ -207,7 +207,7 @@ for i, (key, point) in enumerate(points.items()):
     side = 1
     if shelter or bench:
         for side in (1, -1):
-            # Union of layouts at scales 1 through 1.55, with a safety margin.
+            # Union of layouts at scales 1 through 1.65, with a safety margin.
             end = 8.7 if shelter else 7.2
             area = box(1.15, -0.25, end, 3.7)
             area = affinity.scale(area, xfact=side, origin=(0, 0))

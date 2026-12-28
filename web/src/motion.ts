@@ -153,7 +153,9 @@ export function opacity(age:number) {
 // Ease the loss of screen size below street level. Long trains need
 // a tighter cap so the cars can still follow bends and station approaches.
 export function modelScale(zoom:number,rail:boolean) {
-  return Math.min(rail ? 1.8 : 3.5, 2**(Math.max(0,19-zoom)*.73));
+  const distance=Math.max(0,19-zoom);
+  const boost=1+.12*Math.min(1,distance);
+  return boost*Math.min(rail ? 1.8 : 3.5, 2**(distance*.73));
 }
 
 // The feed supplies one fix per train. Treat it as the joint between two

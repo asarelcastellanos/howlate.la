@@ -580,8 +580,8 @@
 
     // Compensate for foreshortening in the tilted overview.
     function iconSize(tilted:boolean):ExpressionSpecification {
-      return ['interpolate',['linear'],['zoom'],9,.42,12,tilted ? .9 : .8,
-        14,tilted?1.34:1.12,16,tilted?1.55:1.32,19,1.18];
+      return ['interpolate',['linear'],['zoom'],9,.42,12,tilted ? 1 : .8,
+        14,tilted ? 1.5 : 1.12,16,tilted ? 1.73 : 1.32,19,1.18];
     }
 
     function syncBuildingsVisibility(show: boolean) {
