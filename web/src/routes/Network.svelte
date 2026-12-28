@@ -77,6 +77,7 @@
   let resumeFollow = () => {};
   let returnFocusToMap = () => {};
   let cancelRideLoad = () => {};
+  let syncSheetPadding = (_height: number) => {};
   let locationRequest = 0;
   let openingMap = false;
 
@@ -366,6 +367,22 @@
     returnFocusToMap = () => {
       map?.getCanvas().focus({preventScroll:true});
     };
+    let sheetPad = 0;
+    syncSheetPadding = (height: number) => {
+      if (!map || !ready) { sheetPad = 0; return; }
+      const mobileSheet = height > 0 && canvas.clientWidth <= 800;
+      const nextPad = mobileSheet ? Math.min(Math.round(height + 12), Math.floor(canvas.clientHeight * 0.6)) : 0;
+      if (nextPad === sheetPad) return;
+      sheetPad = nextPad;
+      map.setPadding({ top: mobileSheet ? 56 : 0, right: 0, bottom: nextPad, left: 0 });
+      if (following && !chasing && !map.isMoving()) {
+        const vehicle = fleet.find(v => v.id === following);
+        if (vehicle) {
+          const [x, y] = rt.position(vehicle.motion, clock());
+          map.jumpTo({ center: [x, y] });
+        }
+      }
+    };
     focusStopPoint = (point:[number,number]) => {
       if (!map || !ready) return;
       endChase();
@@ -615,9 +632,15 @@
       map.stop();
       routePaint();
       syncBuildingsVisibility(view3d);
-      if (full && !closing) map.easeTo({center:[x,y],zoom:returnView.zoom,
-        pitch:view3d ? returnView.pitch || 56 : 0,bearing:view3d ? returnView.bearing : 0,
-        easing:easeCamera,duration:duration()});
+      if (full && !closing) {
+        const ms = duration();
+        recentering = ms > 0;
+        clearTimeout(followTimer);
+        if (ms > 0) followTimer = window.setTimeout(() => { recentering = false; }, ms + 60);
+        map.easeTo({center:[x,y],zoom:returnView.zoom,
+          pitch:view3d ? returnView.pitch || 56 : 0,bearing:view3d ? returnView.bearing : 0,
+          easing:easeCamera,duration:ms});
+      }
     };
     const connection = (navigator as Navigator & {connection?:{saveData:boolean;effectiveType:string}}).connection;
     const lowPower = Boolean(connection?.saveData || connection?.effectiveType?.includes('2g'));
@@ -961,7 +984,7 @@
           const height = canvas.clientHeight;
           const marginX = Math.max(width * 0.22, 56);
           const marginTop = Math.max(height * 0.22, 84);
-          const marginBottom = Math.max(height * 0.28, 170);
+          const marginBottom = sheetPad ? sheetPad + Math.max((height - sheetPad) * 0.18, 48) : Math.max(height * 0.28, 170);
           if (pt.x < marginX || pt.x > width - marginX || pt.y < marginTop || pt.y > height - marginBottom) {
             recenterOn([x, y]);
           }
@@ -1468,7 +1491,7 @@
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} class={{full,exploring:!!tour,'has-ride':!!rideView}} aria-label="Metro route explorer" oncancel={e => {
+  <dialog open bind:this={shell} class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded)}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
     if (manualLink) manualLink='';
     else if (filtersOpen) filtersOpen = false;
@@ -1619,6 +1642,7 @@
         onShare={() => shareMap()}
         onSelectStop={point => focusStopPoint(point)}
         onResumeFollow={() => resumeFollow()}
+        onHeight={height => syncSheetPadding(height)}
       />
     {:else if detail}
       <div class="map-detail" aria-live="polite">

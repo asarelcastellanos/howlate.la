@@ -102,6 +102,14 @@ test('buildRideView exposes scheduled time only when expected differs by a minut
   const view = buildRideView(vehicle, { name: 'Bus 20', description: 'Westbound · Wilshire Blvd', level: 'Road service' }, busTable, false, time);
   expect(view.lateness).toEqual({ text: '3 min late', tone: 'late' });
   expect(view.title).toBe('To Wilshire / Alvarado');
+  // Passed stops show only their scheduled time, never an estimated time or strikethrough.
+  expect(view.calls[0].passed).toBe(true);
+  expect(view.calls[0].expectedText).toBe('8:00 AM');
+  expect(view.calls[0].showScheduled).toBe(false);
+  expect(view.calls[1].passed).toBe(true);
+  expect(view.calls[1].expectedText).toBe('8:10 AM');
+  expect(view.calls[1].showScheduled).toBe(false);
+  // Upcoming stops show expected time and quieter scheduled time when differing by >= 1 min.
   expect(view.calls[2].showScheduled).toBe(true);
   expect(view.calls[2].expectedText).toBe('8:23 AM');
   expect(view.calls[2].scheduledText).toBe('8:20 AM');
@@ -157,12 +165,18 @@ test.describe('ride panel in browser', () => {
     await expect(panel.locator('.ride-stops li')).toHaveCount(3);
     expect(tripRequests).toEqual(['/trips/20.json']);
 
-    // Whole line expands to all 6 stops with passed stops quiet, then collapses back.
+    // Whole line expands to all 6 stops with passed stops quiet, showing scheduled time only.
     const wholeBtn = panel.getByRole('button', { name: 'Whole line' });
     await wholeBtn.click();
     await expect(wholeBtn).toHaveAttribute('aria-expanded', 'true');
     await expect(panel.locator('.ride-stops li')).toHaveCount(6);
-    await expect(panel.locator('.ride-stops li.passed')).toHaveCount(2);
+    const passedItems = panel.locator('.ride-stops li.passed');
+    await expect(passedItems).toHaveCount(2);
+    await expect(passedItems.nth(0)).toContainText('8:00 AM');
+    await expect(passedItems.nth(0)).not.toContainText('8:03 AM');
+    await expect(passedItems.nth(0).locator('.ride-scheduled')).toHaveCount(0);
+    await expect(passedItems.nth(1)).toContainText('8:10 AM');
+    await expect(passedItems.nth(1).locator('.ride-scheduled')).toHaveCount(0);
     await wholeBtn.click();
     await expect(wholeBtn).toHaveAttribute('aria-expanded', 'false');
     await expect(panel.locator('.ride-stops li')).toHaveCount(3);

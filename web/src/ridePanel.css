@@ -141,12 +141,13 @@ button.ride-stop-btn:hover { background:#f4f6f8 }
 @media(max-width:800px) {
   dialog.full.has-ride .gps { opacity:0; pointer-events:none }
   dialog.full.has-ride .map-controls { top:126px; bottom:auto; right:10px }
+  dialog.full.has-ride-expanded .map-controls { opacity:0; visibility:hidden; pointer-events:none }
   .map-detail.ride-panel,.map-detail.ride-panel.chasing {
     left:8px; right:8px; bottom:8px; top:auto; z-index:6;
     width:auto; max-width:none; border-radius:18px;
-    padding:0 14px 12px; max-height:min(44dvh, 360px); gap:8px;
+    padding:0 14px 12px; max-height:min(42dvh, 344px); gap:8px;
   }
-  .map-detail.ride-panel.expanded { max-height:76dvh }
+  .map-detail.ride-panel.expanded { max-height:min(56dvh, 456px) }
   .ride-handle {
     display:flex; align-items:center; justify-content:center;
     width:100%; min-height:44px; flex-shrink:0; margin-bottom:-14px;

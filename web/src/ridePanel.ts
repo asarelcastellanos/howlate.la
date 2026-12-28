@@ -161,17 +161,21 @@ export function buildRideView(
 
   const points = status && table && vehicle.trip ? stopPoints(table, vehicle.trip) : undefined;
   const calls: RideCall[] = status
-    ? status.calls.map((call, index) => ({
-        index,
-        name: call.name,
-        expectedText: formatLaTime(call.expected),
-        scheduledText: formatLaTime(call.scheduled),
-        showScheduled: !status.waiting && Math.abs(call.expected - call.scheduled) >= 60000,
-        countdown: index === status.next ? formatCountdown(call.expected, nowMs) : '',
-        passed: index < status.next,
-        isNext: index === status.next,
-        point: points?.[index],
-      }))
+    ? status.calls.map((call, index) => {
+        const passed = index < status.next;
+        const scheduledText = formatLaTime(call.scheduled);
+        return {
+          index,
+          name: call.name,
+          expectedText: passed ? scheduledText : formatLaTime(call.expected),
+          scheduledText,
+          showScheduled: !passed && !status.waiting && Math.abs(call.expected - call.scheduled) >= 60000,
+          countdown: index === status.next ? formatCountdown(call.expected, nowMs) : '',
+          passed,
+          isNext: index === status.next,
+          point: points?.[index],
+        };
+      })
     : [];
 
   let leg: RideView['leg'];

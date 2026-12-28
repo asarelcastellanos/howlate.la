@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ChevronDown, Share2, X } from '@lucide/svelte';
   import type { RideView } from '../ridePanel';
 
@@ -15,6 +15,7 @@
     onShare,
     onSelectStop,
     onResumeFollow,
+    onHeight,
   }: {
     ride: RideView;
     following?: boolean;
@@ -27,10 +28,24 @@
     onShare: () => void;
     onSelectStop: (point: [number, number]) => void;
     onResumeFollow?: () => void;
+    onHeight?: (height: number) => void;
   } = $props();
 
   let panelEl = $state<HTMLElement>();
   let bodyEl = $state<HTMLDivElement>();
+
+  $effect(() => {
+    const el = panelEl;
+    if (!el) return;
+    const report = () => untrack(() => onHeight?.(el.getBoundingClientRect().height));
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      untrack(() => onHeight?.(0));
+    };
+  });
 
   export function focusPanel() {
     panelEl?.focus({ preventScroll: true });
