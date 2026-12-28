@@ -9,9 +9,12 @@ to Cloud Storage; upload.py picks up from the spool directory on its own.
 
 Three tasks run side by side: one per feed holding Metro's websocket open, plus
 a rotator holding the clock. With a Swiftly key set there is a fourth and fifth,
-one per feed, which poll Swiftly for the same vehicles. Swiftly is then what
-gets recorded, and a feed's websocket is recorded only while Swiftly is
-delivering nothing new for it.
+one per feed, which poll Swiftly for the same vehicles. Both sources are then
+recorded, and a report both deliver is written once, from whichever delivers it
+first. Neither holds everything. Across 24 hours from 00:17 UTC on 27 December
+2026, of the reports either source delivered, Swiftly had 99.4% of the buses'
+and the websocket 98.8%. Of the trains', Swiftly had 47.2% and the websocket
+94.5%.
 Rotation is a separate task rather than something the feeds do between messages,
 because a file must keep closing on schedule even while a connection is down. A
 feed that cannot reconnect must not be able to strand the data the other feed is
@@ -21,7 +24,8 @@ Everything here judges a feed by what it delivers, never by whether it is
 connected. A socket that is open and quiet is treated as broken and replaced,
 and silence from both feeds at once raises the alarm on its own rather than
 waiting for a file that will never be written. Both rules exist because the
-opposite was assumed once and cost a day of collection.
+opposite was assumed once and cost a day of collection. A source is judged the
+same way, by the reports it delivers that it had not delivered before.
 
 The thing worth knowing about this process is that it is the only part of
 HowLate where a failure costs something permanent. Everything downstream reads
@@ -84,12 +88,6 @@ HEARTBEAT_URL = os.environ.get("HOWLATE_HEARTBEAT_URL", "")
 # records the websocket alone.
 SWIFTLY_API_KEY = os.environ.get("HOWLATE_SWIFTLY_API_KEY", "")
 
-# How long Swiftly may deliver nothing new for a feed before that feed's
-# websocket is recorded in its place. Far shorter than STALE_SECONDS because
-# being wrong here costs a few duplicate records, where waiting costs minutes
-# nobody can get back.
-WEBSOCKET_AFTER_SECONDS: float = 60
-
 # Swiftly allows 180 requests per 15 minutes, counted across both feeds and
 # every endpoint together. Four are left unspent, because a request that waits
 # for room here is only late, and one Swiftly has to refuse should not be sent.
@@ -116,10 +114,11 @@ SWIFTLY_RECHECK_SECONDS = {routes.BUS_AGENCY: 2.5}
 SWIFTLY_RECHECKS = 10
 
 # How many of a vehicle's reports are remembered, to tell a new report from one
-# already written. One would do if Swiftly answered as a single server. It has
-# counted requests as several, and one of those falling behind would hand back
-# older reports in turn with the newer.
-SWIFTLY_REMEMBERED = 8
+# already delivered or already written. One would do if Swiftly answered as a
+# single server and Metro sent each report once. Swiftly has counted requests
+# as several, and one of those falling behind would hand back older reports in
+# turn with the newer. Metro repeats a report after sending newer ones.
+REMEMBERED = 8
 
 # How long every feed stays away from Swiftly after it refuses one request.
 SWIFTLY_REFUSED_SECONDS: float = 60
@@ -164,19 +163,52 @@ class SpoolWriteError(OSError):
     """
 
 
+def known_by(entity: dict) -> tuple[str, str]:
+    """The vehicle and timestamp a report is known by, whichever source sent it.
+
+    A vehicle is known by the id it carries, which is the one the pipeline
+    reads, and by the entity's id only when it carries none.
+    """
+    vehicle = entity.get("vehicle") or {}
+    named = (vehicle.get("vehicle") or {}).get("id") or entity["id"]
+    return str(named), str(vehicle.get("timestamp"))
+
+
+class Seen:
+    """The last few reports of each vehicle, to tell a new report from a repeat."""
+
+    def __init__(self) -> None:
+        self._stamps: defaultdict[str, deque[str]] = defaultdict(lambda: deque(maxlen=REMEMBERED))
+
+    def add(self, vehicle: str, stamp: str) -> bool:
+        """Remember a report, and say whether it was new."""
+        stamps = self._stamps[vehicle]
+        if stamp in stamps:
+            return False
+        stamps.append(stamp)
+        return True
+
+
 async def feed(
     agency: str,
     codes: list[str],
     spool: RotatingFile,
     stopping: asyncio.Event,
-    delivered: dict[str, float],
+    written: Seen,
+    fresh: Counter[str],
 ) -> None:
-    """Keep one feed connected and delivering, and write what Swiftly is not covering.
+    """Keep one feed's websocket connected and delivering, and write each report once.
 
-    `delivered` holds when Swiftly last delivered something new for each feed.
-    While that is recent the websocket stands by: still connected and still
-    watched, so it is ready the moment Swiftly stops, but not written, because
-    it carries the same reports and would double the archive.
+    Metro sends a report more than once, 3.07 times for a bus and 2.06 for a
+    train on average over 24 hours from 00:17 UTC on 27 December 2026, and
+    Swiftly brings most of them too. A report this websocket has already sent
+    is passed over. One it has
+    not sent is counted in `fresh`, which is how the rotator knows this source
+    is working, and is written unless `written` shows Swiftly got it to the
+    archive first. `written` is shared with this feed's Swiftly task.
+
+    A message that cannot be read as a report is written as it arrived. The
+    archive is better off holding a line nothing can name than missing it.
 
     One of these per feed, each holding its own backoff, so a rail connection
     that is flapping never delays the buses reconnecting.
@@ -191,7 +223,7 @@ async def feed(
     """
     url = routes.feed_url(agency, codes)
     backoff = 1.0
-    standing_by = False
+    delivered = Seen()
 
     # Connections drop: Metro restarts, a socket goes idle at 4am. Any of those
     # would otherwise be the end of a month-long collection.
@@ -228,18 +260,16 @@ async def feed(
                     # it at once, and starting over on each connection had both
                     # feeds asking about 2,500 times an hour between them.
                     backoff = 1.0
-                    covered = last_message - delivered[agency] < WEBSOCKET_AFTER_SECONDS
-                    if covered != standing_by:
-                        standing_by = covered
-                        if covered:
-                            logger.info("[%s] Swiftly delivering, websocket standing by", agency)
-                        else:
-                            logger.warning(
-                                "[%s] Swiftly is not delivering, recording from the websocket",
-                                agency,
-                            )
-                    if covered:
-                        continue
+                    try:
+                        report = known_by(json.loads(message))
+                    except ValueError, KeyError, TypeError, AttributeError:
+                        report = None
+                    if report is not None:
+                        if not delivered.add(*report):
+                            continue
+                        fresh[f"{agency} websocket"] += 1
+                        if not written.add(*report):
+                            continue
                     try:
                         spool.write(agency, message)
                     except OSError as error:
@@ -397,9 +427,7 @@ class SwiftlyBudget:
 def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
     """One poll of Swiftly: every vehicle on a trip, by vehicle.
 
-    Each is the report's timestamp and the message to write. A vehicle is known
-    by the id it carries, which is the one the pipeline reads, and by the
-    entity's id only when it carries none.
+    Each is the report's timestamp and the message to write.
 
     Swiftly answers with the whole fleet at once, where the websocket sends one
     vehicle per message. Splitting it here gives the archive the same line per
@@ -434,9 +462,8 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
         route = trip.get("routeId")
         if route:
             entity["route_code"] = route.split("-")[0]
-        named = (vehicle.get("vehicle") or {}).get("id") or entity["id"]
-        message = json.dumps(entity, separators=(",", ":"))
-        reports[named] = (str(vehicle.get("timestamp")), message)
+        named, stamp = known_by(entity)
+        reports[named] = (stamp, json.dumps(entity, separators=(",", ":")))
     return reports
 
 
@@ -444,18 +471,21 @@ async def swiftly(
     agency: str,
     spool: RotatingFile,
     stopping: asyncio.Event,
-    delivered: dict[str, float],
+    written: Seen,
+    fresh: Counter[str],
     budget: SwiftlyBudget,
 ) -> None:
     """Record one feed from Swiftly, each report once.
 
     A poll returns every vehicle's newest report, so a vehicle that has not
-    reported since the poll before comes back unchanged. Only a report not
-    already written is written. That keeps repeats out of the archive, and it
-    means a Swiftly that answers with nothing new writes nothing: `delivered`
-    goes stale, feed() starts writing the websocket, and if that is down too the
-    rotator sees the silence. Written regardless, a frozen Swiftly would look
-    like a working recorder for as long as it stayed frozen.
+    reported since the poll before comes back unchanged. Only a report Swiftly
+    has not delivered before is counted in `fresh`, and it is written unless
+    `written` shows the websocket got it to the archive first. `written` is
+    shared with this feed's websocket task. That keeps repeats out of the
+    archive, and it means a Swiftly that answers with nothing new counts for
+    nothing: the rotator sees a source that has stopped, and if the websocket
+    is down too it sees the silence. Counted regardless, a frozen Swiftly would
+    look like a working one for as long as it stayed frozen.
 
     A report is known by its vehicle and timestamp. Across 82 five-minute files
     from 08:00 to 12:59 UTC on 21 and 22 December 2026, no two lines with the
@@ -466,7 +496,7 @@ async def swiftly(
     place one in time, and a fleet of them should look like the fault it is.
     """
     url = routes.swiftly_url(agency)
-    written: defaultdict[str, deque[str]] = defaultdict(lambda: deque(maxlen=SWIFTLY_REMEMBERED))
+    delivered = Seen()
 
     def interval(now: float) -> float:
         return SWIFTLY_POLL_SECONDS[agency] * (2 if budget.slowed(now) else 1)
@@ -495,10 +525,6 @@ async def swiftly(
             refused = time.monotonic()
             stay = budget.refused(refused)
             if stay:
-                # Nothing more is coming from Swiftly for either feed, so the
-                # websocket is written now rather than after it notices.
-                for feed_agency in delivered:
-                    delivered[feed_agency] = float("-inf")
                 budget.remember(refused)
                 logger.error("Swiftly refused a request (429), staying away for %.0fs", stay)
                 await heartbeat("/fail", f"Swiftly refused a request (429), away {stay:.0f}s")
@@ -507,28 +533,24 @@ async def swiftly(
             logger.warning("[%s] Swiftly poll failed (%s: %s)", agency, type(error).__name__, error)
             continue
 
-        new = [
-            (vehicle, stamp, message)
-            for vehicle, (stamp, message) in reports.items()
-            if stamp not in written[vehicle]
-        ]
+        new = 0
         try:
-            for vehicle, stamp, message in new:
-                spool.write(agency, message, source="swiftly")
-                written[vehicle].append(stamp)
+            for vehicle, (stamp, message) in reports.items():
+                if not delivered.add(vehicle, stamp):
+                    continue
+                new += 1
+                if written.add(vehicle, stamp):
+                    spool.write(agency, message, source="swiftly")
         except OSError as error:
             raise SpoolWriteError(error.errno, f"spool write failed: {error}") from error
-        # Not while staying away: this answer was already on its way when the
-        # other feed was refused, and no more will follow it.
-        if new and not budget.away(time.monotonic()):
-            delivered[agency] = time.monotonic()
+        fresh[f"{agency} Swiftly"] += new
 
         recheck = SWIFTLY_RECHECK_SECONDS.get(agency)
-        if recheck and len(new) * 2 < len(reports) and budget.recheck(time.monotonic()):
+        if recheck and new * 2 < len(reports) and budget.recheck(time.monotonic()):
             due = now + recheck
 
 
-def stalled_feeds(silent: Counter[str], counted: Counter[str], agencies: list[str]) -> list[str]:
+def stalled_feeds(silent: Counter[str], counted: Counter[str], names: list[str]) -> list[str]:
     """Tally one finished file against the silence counters, naming any feed now stalled.
 
     Only ever called for a file that had something in it, so at least one feed
@@ -537,14 +559,17 @@ def stalled_feeds(silent: Counter[str], counted: Counter[str], agencies: list[st
     hour. Both feeds silent together is a different fault, and the rotator
     catches that one, because no file is produced at all for it to appear in.
 
+    The rotator asks the same of each source of a feed, by the reports it
+    delivered that it had not delivered before.
+
     Mutates `silent`, which is the caller's memory across files.
     """
-    for agency in agencies:
-        silent[agency] = 0 if counted.get(agency) else silent[agency] + 1
-    return [agency for agency in agencies if silent[agency] >= SILENT_FILES]
+    for name in names:
+        silent[name] = 0 if counted.get(name) else silent[name] + 1
+    return [name for name in names if silent[name] >= SILENT_FILES]
 
 
-async def rotator(spool: RotatingFile, stopping: asyncio.Event) -> None:
+async def rotator(spool: RotatingFile, stopping: asyncio.Event, fresh: Counter[str]) -> None:
     """Close, compress and hand over the open file every ROTATE_SECONDS.
 
     Also the only thing that notices total silence. The spool opens a file on
@@ -552,9 +577,15 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event) -> None:
     is no file, nothing ever falls due, and every line below is skipped. That is
     what made sixteen missing hours look exactly like a working recorder with
     nothing to say.
+
+    `fresh` is how many reports each source has delivered since the last file
+    that it had not delivered before. It is emptied here with each file.
     """
     agencies = list(routes.FEEDS)
+    recorded = ("websocket", "Swiftly") if SWIFTLY_API_KEY else ("websocket",)
+    sources = [f"{agency} {source}" for agency in agencies for source in recorded]
     silent: Counter[str] = Counter()
+    alarmed: set[str] = set()
     last_delivery = time.monotonic()
 
     while not stopping.is_set():
@@ -578,29 +609,40 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event) -> None:
         last_delivery = time.monotonic()
         if finished is None:
             continue
+        # Taken with the file, before anything is awaited, so that both count
+        # the same five minutes.
+        delivered = Counter(fresh)
+        fresh.clear()
 
         # In a thread because compressing fifty megabytes takes a couple of
         # seconds, and doing it here would stall both feeds for that long.
         shipped = await asyncio.to_thread(compress, finished)
         tally = ", ".join(f"{name}={count}" for name, count in sorted(counted.items()))
-        logger.info("finished %s (%s)", shipped.name, tally)
+        new = ", ".join(f"{source}={delivered[source]}" for source in sources)
+        logger.info("finished %s (%s), new reports: %s", shipped.name, tally, new)
 
         stalled = stalled_feeds(silent, counted, agencies)
-        if stalled:
+        quiet = stalled_feeds(silent, delivered, sources)
+        for source in sorted(alarmed.difference(quiet)):
+            logger.info("%s is delivering again", source)
+        unannounced = [source for source in quiet if source not in alarmed]
+        alarmed = set(quiet)
+        # A feed with nothing written is reported with every file. A source
+        # that has stopped while the other still records its feed is reported
+        # once: the watcher then goes back to up, so the other source failing
+        # later raises an alarm of its own instead of adding to one already up.
+        if stalled or unannounced:
             # Deliberately not gating the ordinary heartbeat on both feeds being
             # healthy: a thirty-second rail reconnect would then raise an alarm.
-            logger.error(
-                "nothing from %s in %d files, raising the alarm",
-                ", ".join(stalled),
-                SILENT_FILES,
-            )
-            await heartbeat("/fail", f"stalled feeds ({SILENT_FILES} files): {', '.join(stalled)}")
+            names = ", ".join(stalled + quiet)
+            logger.error("nothing new from %s in %d files, raising the alarm", names, SILENT_FILES)
+            await heartbeat("/fail", f"stalled ({SILENT_FILES} files): {names}")
         else:
             # After compressing, not before, so a heartbeat means the whole
             # chain worked rather than just the socket. A compressor that had
             # started failing would otherwise stay invisible until the disk
             # filled.
-            await heartbeat()
+            await heartbeat(body=f"still nothing new from {', '.join(quiet)}" if quiet else "")
 
 
 async def record() -> None:
@@ -622,8 +664,10 @@ async def record() -> None:
     if not SWIFTLY_API_KEY:
         logger.warning("no HOWLATE_SWIFTLY_API_KEY, a websocket outage will go unrecorded")
 
-    # Swiftly has delivered nothing yet, so the websocket is recorded until it does.
-    delivered = dict.fromkeys(routes.FEEDS, float("-inf"))
+    # What has been written for each feed, shared by its two sources so that a
+    # report both deliver is written once.
+    written = {agency: Seen() for agency in routes.FEEDS}
+    fresh: Counter[str] = Counter()
     budget = SwiftlyBudget(time.monotonic())
 
     try:
@@ -633,10 +677,12 @@ async def record() -> None:
         # half-connected, quietly recording half the network, is not.
         async with asyncio.TaskGroup() as group:
             for agency, (codes, _) in routes.FEEDS.items():
-                group.create_task(feed(agency, codes, spool, stopping, delivered))
+                group.create_task(feed(agency, codes, spool, stopping, written[agency], fresh))
                 if SWIFTLY_API_KEY:
-                    group.create_task(swiftly(agency, spool, stopping, delivered, budget))
-            group.create_task(rotator(spool, stopping))
+                    group.create_task(
+                        swiftly(agency, spool, stopping, written[agency], fresh, budget)
+                    )
+            group.create_task(rotator(spool, stopping, fresh))
     except BaseException as error:
         if not isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
             logger.critical("recorder aborted: %s", error)

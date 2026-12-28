@@ -60,10 +60,15 @@ Healthy recorder output names both feeds and finishes a compressed file every 5
 minutes:
 
 ```
-2026-12-14T05:57:49.455174Z INFO    [record] [LACMTA_Rail] connected
-2026-12-14T05:57:49.458550Z INFO    [record] [LACMTA] connected
-2026-12-14T06:02:49.123456Z INFO    [record] finished vehicle_positions-20261214T055749Z.jsonl.gz (LACMTA=45018, LACMTA_Rail=4333)
+2026-12-27T05:57:49.455174Z INFO    [record] [LACMTA_Rail] connected
+2026-12-27T05:57:49.458550Z INFO    [record] [LACMTA] connected
+2026-12-27T06:02:49.123456Z INFO    [record] finished vehicle_positions-20261227T055749Z.jsonl.gz (LACMTA=15260, LACMTA_Rail=2021), new reports: LACMTA websocket=15072, LACMTA Swiftly=15175, LACMTA_Rail websocket=1909, LACMTA_Rail Swiftly=955
 ```
+
+The first two counts are the lines written for each feed. The rest are the
+reports each source delivered that it had not delivered before, whichever
+source wrote them. The counts shown are about what an average 5 minutes held
+over 24 hours from 00:17 UTC on 27 December 2026.
 
 ## Troubleshooting
 
@@ -74,25 +79,36 @@ minutes:
 - **`howlate-timetable` failed, exit 1:** Transient download error; retries on
   the next 6-hour timer tick.
 - **Recorder heartbeat `/fail`:** Either both feeds were silent for 10 minutes,
-  one feed missed 3 consecutive 5-minute files, Swiftly refused a request, or a
-  local disk write failed (`SpoolWriteError`). Check
-  `journalctl -u howlate-record`.
+  one feed missed 3 consecutive 5-minute files, one source of a feed delivered
+  nothing new in 3 consecutive files, Swiftly refused a request, or a local
+  disk write failed (`SpoolWriteError`). Check `journalctl -u howlate-record`.
 - **Recorder heartbeat went silent:** The VM or `howlate-record` is down.
-- **`Swiftly is not delivering, recording from the websocket`:** Swiftly has
-  delivered nothing new for that feed in 60 seconds, or has just refused a
-  request, and the recorder is writing Metro's websocket for it until Swiftly
-  delivers again. Swiftly answering every poll with reports already written
-  counts as delivering nothing. Lines from Swiftly carry `"source":"swiftly"`
-  in the archive and lines from the websocket carry no `source`. The recorder
-  remembers the last 8 reports it wrote from Swiftly for each vehicle and does
-  not write those again. Websocket messages are written as they arrive, and a
-  restart or a change of source can write a report a second time. Without
-  `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an outage of it
-  goes unrecorded.
+- **`nothing new from ... in 3 files, raising the alarm`:** The names are feeds
+  (`LACMTA_Rail`) and sources (`LACMTA_Rail websocket`, `LACMTA_Rail Swiftly`).
+  A feed is named when nothing was written for it, and the heartbeat reports
+  `/fail` with every file until it returns. A source is named when it has
+  delivered no report it had not delivered before while the feed's other source
+  still records it. Swiftly answering every poll with reports it has already
+  delivered counts as delivering nothing. That is reported `/fail` once. The
+  heartbeats after it succeed and carry `still nothing new from ...` in their
+  body, so the check goes back to up while the source is still away, and the
+  other source failing later raises an alarm of its own. `... is delivering
+  again` in the log marks the return. While the websocket is away the archive
+  holds what Swiftly delivers, which was 47.2% of train reports and 99.4% of bus
+  reports over 24 hours from 00:17 UTC on 27 December 2026. While Swiftly is
+  away it holds what the websocket delivers, 94.5% and 98.8%.
+- **How the two sources are recorded:** Both are written, each report once,
+  from whichever source delivers it first. Lines from Swiftly carry
+  `"source":"swiftly"` in the archive and lines from the websocket carry no
+  `source`. The recorder remembers the last 8 reports of each vehicle, so a
+  report that arrives again after 8 newer ones, or after a restart, can be
+  written a second time. A websocket message that names no vehicle is written
+  as it arrives. Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is
+  recorded, and an outage of it goes unrecorded.
 - **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted
   more requests than it allows, and the recorder heartbeat reports `/fail`.
-  Both feeds stop polling for the time named and the websocket is written at
-  once if it is delivering. Polling then runs at half speed for 15 minutes.
+  Both feeds stop polling for the time named, and the websocket keeps being
+  recorded. Polling then runs at half speed for 15 minutes.
   Each further refusal in that time doubles the stay, up to 15 minutes. The
   refusal is kept in `data/swiftly-refused` and survives a restart. Check that
   nothing else is using the key.

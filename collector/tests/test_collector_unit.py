@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -477,10 +478,16 @@ class RecordErrorHandlingTests(unittest.TestCase):
 
         async def run() -> None:
             stopping = asyncio.Event()
-            delivered = {"LACMTA": float("-inf")}
             with patch.object(record.websockets, "connect", return_value=FakeSocket()):
                 await asyncio.wait_for(
-                    record.feed("LACMTA", ["720"], BrokenSpool(), stopping, delivered),  # type: ignore[arg-type]
+                    record.feed(
+                        "LACMTA",
+                        ["720"],
+                        BrokenSpool(),  # type: ignore[arg-type]
+                        stopping,
+                        record.Seen(),
+                        Counter(),
+                    ),
                     timeout=5,
                 )
 

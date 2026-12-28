@@ -11,7 +11,7 @@ transitions in `/var/lib/howlate/data/`:
 
 | Module | Schedule | Role |
 | --- | --- | --- |
-| `record.py` | Continuous | Polls Swiftly for bus (`LACMTA`) and rail (`LACMTA_Rail`) under one shared request budget, does not write a report it has already written (the last 8 per vehicle are remembered), and stays away after a 429; holds both WebSockets open and detects silent sockets (5 min); records a feed's WebSocket while Swiftly delivers nothing new for it (60 s), rotates and gzips every 5 min with `fsync()` + `os.replace()`. |
+| `record.py` | Continuous | Polls Swiftly for bus (`LACMTA`) and rail (`LACMTA_Rail`) under one shared request budget and stays away after a 429; holds both WebSockets open and detects silent sockets (5 min); writes each report once, from whichever source delivers it first (the last 8 per vehicle are remembered); alarms once when a source delivers nothing new in 3 files; rotates and gzips every 5 min with `fsync()` + `os.replace()`. |
 | `upload.py` | Continuous | Streams finished `*.jsonl.gz` files oldest-first to `gs://howlate-raw`, unlinking locally only after GCS confirms. Circuit-breaks and backs off on outages; alerts on failures or disk >= 80%. |
 | `timetable.py` | Every 6h | Conditional `GET` (`If-None-Match` + SHA-256 fallback) of Metro's bus/rail GTFS zips, validates with `testzip()`, saves new revisions, and exits `2` on route drift against `routes.py`. |
 | `live.py` | Every 10s | Reads the spool, never writes to it, and sends every vehicle's newest position from the last minute to the live map. Makes no request to Swiftly or Metro. Does nothing until `HOWLATE_LIVE_URL` and `HOWLATE_LIVE_TOKEN` are set. |
