@@ -16,15 +16,21 @@ HowLate.LA's data
 
 The measurements and statistics HowLate.LA publishes at https://data.howlate.la
 are under the Creative Commons Attribution-NonCommercial 4.0 International
-license (CC BY-NC 4.0). Credit "HowLate.LA" as the source. Reporting and
-research are welcome, including by news organizations.
+license (CC BY-NC 4.0). Credit "HowLate.LA" as the source.
 https://creativecommons.org/licenses/by-nc/4.0/
 
-The license covers HowLate.LA's own work only. LA Metro's information in the
-data, such as line names and stop names and locations, remains LA Metro's under
-its terms. Live vehicle positions on the map are not covered and are not
-offered for reuse.
+Reporting and research are welcome. Separately from that license, HowLate.LA
+permits news organizations and researchers, commercial ones included, to use
+this data in reporting and research and to publish what they make from it,
+with the same credit. Selling the data itself is not permitted.
+
+The license and this permission cover HowLate.LA's own work only. LA Metro's
+information in the data, such as line names and stop names and locations,
+remains LA Metro's under its terms.
 https://developer.metro.net/terms-conditions/
+
+Live vehicle positions on the map are not covered and are not offered for
+reuse.
 
 The data is provided as is, with no warranty that it is accurate, complete or
 current.
