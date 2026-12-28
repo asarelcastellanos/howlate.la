@@ -62,13 +62,14 @@ minutes:
 ```
 2026-12-27T05:57:49.455174Z INFO    [record] [LACMTA_Rail] connected
 2026-12-27T05:57:49.458550Z INFO    [record] [LACMTA] connected
-2026-12-27T06:02:49.123456Z INFO    [record] finished vehicle_positions-20261227T055749Z.jsonl.gz (LACMTA=15260, LACMTA_Rail=2021), new reports: LACMTA websocket=15072, LACMTA Swiftly=15175, LACMTA_Rail websocket=1909, LACMTA_Rail Swiftly=955
+2026-12-27T06:02:49.123456Z INFO    [record] finished vehicle_positions-20261227T055749Z.jsonl.gz (LACMTA=15263, LACMTA_Rail=2022), new reports: LACMTA websocket=15074, LACMTA Swiftly=15175, LACMTA_Rail websocket=1910, LACMTA_Rail Swiftly=955
 ```
 
 The first two counts are the lines written for each feed. The rest are the
 reports each source delivered that it had not delivered before, whichever
-source wrote them. The counts shown are about what an average 5 minutes held
-over 24 hours from 00:17 UTC on 27 December 2026.
+source wrote them. The counts shown are what an average 5 minutes held when
+the 24 hours from 00:17 UTC on 27 December 2026 were run through the recorder's
+filter.
 
 ## Troubleshooting
 
@@ -107,11 +108,13 @@ over 24 hours from 00:17 UTC on 27 December 2026.
   `"source":"swiftly"` in the archive and lines from the websocket carry no
   `source`. The recorder remembers the last 8 reports of each vehicle, so a
   report that arrives again after 8 newer ones, or after a restart, can be
-  written a second time. A websocket message that names no vehicle is written
-  as it arrives. One that no line can hold, because it is not UTF-8 or has line
-  breaks and is not JSON, is passed over, and the log says `passing over
-  messages no line can hold` once for that connection. A vehicle Swiftly sends
-  with no id is left out, and the log says `left out N vehicles with no id`.
+  written a second time. Run through the same filter, the 24 hours from 00:17
+  UTC on 27 December 2026 had no report written twice and none missed. A
+  websocket message that names no vehicle is written as it arrives. One that
+  no line can hold, because it is not UTF-8 or has line breaks and is not JSON,
+  is passed over, and the log says `passing over messages no line can hold`
+  once for that connection. A vehicle Swiftly sends with no id is left out, and
+  the log says `left out N vehicles with no id`.
   Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an
   outage of it goes unrecorded.
 - **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted
