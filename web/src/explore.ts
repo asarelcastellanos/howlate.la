@@ -1,22 +1,22 @@
 import type { Map } from 'maplibre-gl';
 import type { Vehicle } from './live';
 import { heading, position } from './motion';
-import { formatCorridor } from './details';
 import stations from './stations.json' with {type:'json'};
 
 const distance = ([x,y]:number[],[a,b]:number[]) => Math.hypot((x-a)*92300,(y-b)*110930);
 
 function caption(v:Vehicle, center:number[]) {
-  let nearest = 900;
+  let nearest = Infinity;
   let place = '';
   for (const station of stations) {
+    if (v.rail && !station.lines.includes(v.line)) continue;
     const d = distance(center,station.point);
     if (d < nearest) {
       nearest = d;
       place = station.name.replace(/ Station$/,'');
     }
   }
-  const where = place ? 'near '+place : formatCorridor(v.line);
+  const where = nearest<900 ? 'near '+place : (nearest/1609.344).toFixed(1)+' mi from '+place;
   return {line:v.line,rail:v.rail,color:v.color,text:(v.rail?'Train':'Bus')+' · '+where};
 }
 

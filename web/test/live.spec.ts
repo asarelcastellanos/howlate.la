@@ -367,7 +367,7 @@ for (const reducedMotion of ['reduce','no-preference'] as const) {
     const explore=page.getByRole('button',{name:'Explore',exact:true});
     await explore.focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('.tour-caption')).toContainText('Bus');
+    await expect(page.locator('.tour-caption')).toHaveText(/Bus · (near |[0-9.]+ mi from ).+/);
     await expect(page.locator('.map-controls')).toBeHidden();
     await expect(page.locator('.maplibregl-ctrl-attrib')).toBeVisible();
     if (reducedMotion==='reduce') {
