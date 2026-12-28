@@ -1,4 +1,10 @@
 // Everything the full map runs besides MapLibre itself. The homepage never loads it.
+import rideStyles from './ridePanel.css?inline';
+if (typeof document !== 'undefined') {
+  const sheet = document.createElement('style');
+  sheet.textContent = rideStyles;
+  document.head.append(sheet);
+}
 export { vehicleInfo, stopInfo, railSections } from './details';
 export { stopLayer } from './mapStops';
 export { registerVehicleIcons, vehicleIconName, vehicleSize } from './mapVehicles';

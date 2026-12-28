@@ -181,7 +181,7 @@
                   <span class="ride-expected">{call.expectedText}</span>
                   {#if call.showScheduled}
                     <span class="ride-scheduled">
-                      <span class="sr-only">Scheduled </span>{call.scheduledText}
+                      <span class="sr-only">Scheduled</span>{' '}{call.scheduledText}
                     </span>
                   {/if}
                 </span>
@@ -196,7 +196,7 @@
                   <span class="ride-expected">{call.expectedText}</span>
                   {#if call.showScheduled}
                     <span class="ride-scheduled">
-                      <span class="sr-only">Scheduled </span>{call.scheduledText}
+                      <span class="sr-only">Scheduled</span>{' '}{call.scheduledText}
                     </span>
                   {/if}
                 </span>
