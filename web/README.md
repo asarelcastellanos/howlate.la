@@ -15,7 +15,7 @@ The full map draws OpenFreeMap's tiles with `static/map-style.json`. It is OpenF
 
 Every build writes `licenses.txt`. Vite lists the packages whose files it bundles. `scripts/licenses.ts` adds what Vite cannot see: the libraries compiled into `maplibre-gl`, which its source maps name, and Vite's own loader.
 
-The hero and preview share a vector drawing of Downtown LA. `node scripts/build-dtla-map.mjs` generates it from OpenFreeMap street data (© OpenStreetMap contributors) and LA Metro GTFS rail shapes. It writes the street geometry to `src/dtla-basemap.svg` and the frame, tracks, bus corridors and stations to `src/downtownMap.ts`. Commit both together: the bus corridors follow the streets of the same run. The build gives the street file a hashed name. `City.svelte` draws its shapes by reference, so the streets download once, stay cached, and are in neither the page's HTML nor its scripts. Its trains and buses are animated, not live. They pause while scrolled out of view or covered by the full map. Opening the map loads MapLibre and a December 2026 snapshot of LA Metro scheduled route shapes. The homepage downloads neither: the map code, MapLibre's stylesheet and worker, and the 3D vehicle model each load on first use. The map includes both directions and service variants, so a selected line may branch.
+The hero and preview share a vector drawing of Downtown LA. `node scripts/build-dtla-map.mjs` generates it from OpenFreeMap street data (© OpenStreetMap contributors) and LA Metro GTFS rail shapes. It writes the street geometry to `src/dtla-basemap.svg` and the frame, tracks, bus corridors and stations to `src/downtownMap.ts`. Commit both together: the bus corridors follow the streets of the same run. The build gives the street file a hashed name. `City.svelte` draws its shapes by reference, so the streets download once, stay cached, and are in neither the page's HTML nor its scripts. Its trains and buses are animated, not live. They pause while scrolled out of view or covered by the full map. Opening the map loads MapLibre and a saved copy of LA Metro's scheduled route shapes. The homepage downloads neither: the map code, MapLibre's stylesheet and worker, and the 3D vehicle model each load on first use. The map includes both directions and service variants, so a selected line may branch.
 
 To refresh, download the [rail](https://gitlab.com/LACMTA/gtfs_rail/-/raw/master/gtfs_rail.zip) and [bus](https://gitlab.com/LACMTA/gtfs_bus/-/raw/master/gtfs_bus.zip) schedules. With Python 3 and Shapely 2 installed, run:
 
@@ -27,7 +27,7 @@ The generator writes `src/routes.json`, `src/stations.json`, `src/mapData.json`,
 
 Review the generated route list and geometry together. The generator keeps rail coordinates at feed precision in the full map. It orders bus points by GTFS sequence and simplifies them at 0.00008 degrees before rounding to five decimal places. It includes numbered bus lines plus G and J, excluding unnamed event shuttles. Rail colors come from Metro's GTFS feed; bus colors come from `src/busColors.json`.
 
-Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service for v1. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
+Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
 ## Live vehicles
 
@@ -51,7 +51,7 @@ Level labels describe infrastructure. Metro documents the [B and D subways and R
 
 ## Snapshot configuration
 
-The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. The site ignores the trip ID for now.
+The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. The site ignores the trip ID.
 
 To exercise stale-data rejection using a browser fixture, run:
 

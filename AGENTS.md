@@ -51,6 +51,9 @@ VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 - **Shipping:** Use conventional branch names (`feat/`, `fix/`, `chore/`,
   `docs/`, `refactor/`, `test/`), open a PR to `main`, and merge only with
   owner approval. Project review rules are in `REVIEW.md`.
+- **Public docs:** Anyone can read this repository. Write docs for an outside
+  reader: explain how things work, keep figures approximate, and leave out
+  one-day measurements, dated status, and project history.
 
 ## Sketch design handoff
 

@@ -7,9 +7,9 @@ Cloudflare R2).
 ## Commands
 
 ```bash
-python -m howlate_pipeline arrivals --service-date 2026-08-18
+python -m howlate_pipeline arrivals --service-date YYYY-MM-DD
 python -m howlate_pipeline aggregate --from-bucket
-python -m howlate_pipeline backfill --from 2026-08-18 --to 2026-11-07
+python -m howlate_pipeline backfill --from YYYY-MM-DD --to YYYY-MM-DD
 python -m howlate_pipeline daily
 python -m howlate_pipeline publish-r2 [--run <run-id>]
 ```
@@ -54,9 +54,9 @@ Run archive backfills or one-off analysis scripts in-region on a temporary Spot
 VM (free GCS reads, Python 3.14, hashed `requirements.lock`):
 
 ```bash
-bash pipeline/deploy/backfill-vm.sh <git-ref> 2026-11-01 2026-11-07
+bash pipeline/deploy/backfill-vm.sh <git-ref> <first-day> <last-day>
 bash pipeline/deploy/backfill-vm.sh --script pipeline/scripts/count_positions.py \
-  <git-ref> 2026-11-20 2026-11-20
+  <git-ref> <first-day> <last-day>
 ```
 
 Delete the powered-off VM after each run so its disk does not keep billing:
@@ -77,9 +77,8 @@ gcloud compute instances delete howlate-backfill --zone us-west1-b
   `coverage`, `explained_pct`, `explained_lines`, `rail_misfit_pct`, `feeds`,
   `silent_lines`, `absurd_pct`). Binding check failures exit `2` while still
   saving the day; `health.json` publishes the newest 14 days.
-- Position-based rail matching (`railmatch.py`)
-  ships switched off (`railmatch.ENABLED = False`), so `rail_misfit_pct` is
-  currently advisory.
+- Position-based rail matching (`railmatch.py`) is switched off
+  (`railmatch.ENABLED = False`), so `rail_misfit_pct` is advisory.
 
 ## Data contract and commute slices
 

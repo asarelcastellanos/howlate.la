@@ -48,17 +48,20 @@ gs://howlate-derived -> Cloudflare R2 (data.howlate.la) + live HTTP probe
    to Cloudflare R2, and probes the live public URL for freshness.
 4. **Show (`web/`):** A static SvelteKit site on Cloudflare Pages. Its map draws
    the newest positions the collector sent. A Pages function serves them only to
-   the site's own pages. The site does not read the published datasets yet.
+   the site's own pages.
 
 ## By the numbers
 
+Approximate, and they vary with Metro's schedule.
+
 | Metric | Value |
 | --- | --- |
-| Lines watched | 120 (114 bus routes, 6 rail lines), since 18 August 2026 |
-| Ingestion rate | ~5.0M reports in 24 hours, ~58/sec on average (from 00:17 UTC on 27 December 2026, a weekend) |
-| Archive growth | ~0.25 GB gzipped on 26 December 2026, a Saturday, from Swiftly alone. Recording both sources adds ~7% more reports |
-| Daily grading | ~881,000 scheduled stops/day across ~14,600 trips |
-| Running cost | ~$1.50/month (mostly GCS storage; VM sits in GCP free tier) |
+| Lines watched | 120 (114 bus routes, 6 rail lines) |
+| Recording since | August 2026 |
+| Position reports | About 5 million a day |
+| Archive growth | Under 0.5 GB a day, compressed |
+| Scheduled stops graded | About 800,000 a day |
+| Running cost | A few dollars a month, mostly storage |
 
 ## Repository layout
 
