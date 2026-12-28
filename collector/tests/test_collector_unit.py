@@ -300,6 +300,21 @@ class RoutesAndTimetableTests(unittest.TestCase):
         self.assertEqual(bucket.blobs, {})
         self.assertEqual(get_mock.call_args.kwargs["headers"], {"If-None-Match": '"etag123"'})
 
+    def test_snapshot_304_does_not_repeat_the_alarm_for_a_line_that_left(self) -> None:
+        bucket = FakeBucket(
+            [
+                FakeBlob(
+                    "gtfs/gtfs_bus-2026-12-13-aaa.zip",
+                    metadata={"source_etag": "etag123", "route_codes": "2,4"},
+                )
+            ]
+        )
+        resp = MagicMock(status_code=304, headers={})
+        with patch.object(timetable, "_get_with_retry", return_value=resp):
+            self.assertFalse(
+                timetable.snapshot(bucket, "gtfs_bus", "https://example/bus.zip", ["2", "4", "9"])
+            )
+
     def test_snapshot_uploads_and_detects_drift_and_dedups_by_sha256(self) -> None:
         archive = _make_zip({"routes.txt": "route_id\n801-1\n802-1\n"})
         resp = MagicMock(status_code=200, headers={}, content=archive)

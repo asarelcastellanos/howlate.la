@@ -140,13 +140,16 @@ def report_drift(feed: str, published: list[str], recorded: list[str]) -> bool:
 
 
 def _saved_drift(feed: str, prev_meta: dict[str, str], recorded: list[str]) -> bool:
-    """Re-check route drift against the saved timetable's metadata when unchanged.
+    """Re-check for unrecorded lines in the saved timetable when it is unchanged.
 
-    Without this, an unaddressed route change would clear on the next 304 six
-    hours later and leave the new line unrecorded until Metro published again.
+    Without this, the alarm for a new line would clear on the next 304 six hours
+    later and leave the line unrecorded until Metro published again. A line that
+    left the timetable is reported once, when it leaves. Nothing goes unrecorded
+    by it, and an event-only line such as 9 or 22 can come back.
     """
     saved_codes = [c for c in prev_meta.get("route_codes", "").split(",") if c]
-    if not saved_codes:
+    added, _ = routes.drift(saved_codes, recorded)
+    if not added:
         return False
     return report_drift(feed, saved_codes, recorded)
 
@@ -202,9 +205,6 @@ def snapshot(bucket: Any, feed: str, source: str, recorded: list[str]) -> bool:
 
     logger.info("%s: saved gs://%s/%s (%.1f MB)", feed, BUCKET, name, len(content) / 1e6)
 
-    # Only worth checking when a new timetable actually arrived: lines cannot
-    # change without the timetable changing, so this costs nothing on the runs
-    # that find nothing new.
     return report_drift(feed, published, recorded)
 
 
