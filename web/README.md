@@ -27,6 +27,14 @@ The generator writes `src/routes.json`, `src/stations.json`, `src/mapData.json`,
 
 Review the generated route list and geometry together. The generator keeps rail coordinates at feed precision in the full map. It orders bus points by GTFS sequence and simplifies them at 0.00008 degrees before rounding to five decimal places. It includes numbered bus lines plus G and J, excluding unnamed event shuttles. Rail colors come from Metro's GTFS feed; bus colors come from `src/busColors.json`.
 
+Trip timetables are separate, because Metro replaces its rail schedule every week or two. Refresh them from the same two files:
+
+```sh
+python3 scripts/trips.py gtfs_rail.zip gtfs_bus.zip
+```
+
+This writes one file per line to `static/trips/`. `src/arrivals.ts` matches a live vehicle's trip ID and position to that file to find its next stops and how late it runs. A vehicle standing at its first stop before departure counts as waiting, not early. A trip missing from the file, or a report far from its route or times, has no status. Selecting a vehicle on the map loads its line's timetable on demand, once per line per visit, and opens a ride panel showing its destination, lateness or departure wait, progress between stops, upcoming stop times in Los Angeles time, and an expandable whole-line list. Passed stops show their scheduled times only.
+
 Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
 ## Live vehicles

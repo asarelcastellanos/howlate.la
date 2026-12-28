@@ -218,8 +218,8 @@ input::placeholder { color:#626970 }
 }
 .follow-pill i { width:6px; height:6px; border-radius:50%; background:#1a73e8; display:inline-block }
 .map-detail small,.stop-hint { font-size:12px; color:#535b64; font-weight:500 }
-.map-detail button { position:absolute; right:4px; top:4px; font-size:22px; width:34px; height:34px; border-radius:50% }
-.map-detail button:hover { background:#f1f3f4 }
+.map-detail:not(.ride-panel) button { position:absolute; right:4px; top:4px; font-size:22px; width:34px; height:34px; border-radius:50% }
+.map-detail:not(.ride-panel) button:hover { background:#f1f3f4 }
 .stop-hint { margin-top:4px }
 @media(max-width:800px) {
   .full .gps { max-width:calc(100% - 82px) }
@@ -372,7 +372,6 @@ dialog.full.exploring > :is(.map-actions,.map-controls,.map-level,.map-top,.gps,
     transition:opacity .2s,visibility .2s;
   }
 }
-.map-detail .share-trip { top:40px; display:grid; place-items:center }
 .manual-link {
   position:absolute; right:14px; top:122px; z-index:5; display:flex; align-items:center;
   width:min(420px,calc(100% - 28px)); padding:6px; background:white;

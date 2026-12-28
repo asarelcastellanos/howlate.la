@@ -50,10 +50,12 @@ for (const width of [375,1280]) {
       await expect(page.locator('.map-detail')).toContainText('Wilshire / La Cienega',{timeout:600});
     }).toPass({timeout:6000});
     await expect(page.locator('.follow-pill')).toHaveText('Following');
-    // Wait for follow easeTo to center on the D Line train, then click center to reveal Pershing Square underneath and stop following.
+    // Wait for follow easeTo to center on the D Line train, then click its visible center to reveal Pershing Square underneath and stop following.
     await page.waitForTimeout(550);
     await checkCamera();
-    await canvas.click({position:{x:box.width/2,y:box.height/2}});
+    const sheetBox = width <= 800 ? await page.locator('.ride-panel').boundingBox() : null;
+    const trainY = sheetBox ? (56 + (box.height - Math.round(sheetBox.height + 12))) / 2 : box.height / 2;
+    await canvas.click({position:{x:box.width/2,y:trainY}});
     await expect(page.locator('.map-detail')).toContainText('Pershing Square Station');
     await expect(page.locator('.follow-pill')).toHaveCount(0);
     await page.keyboard.press('Escape');
