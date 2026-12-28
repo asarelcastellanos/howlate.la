@@ -111,10 +111,10 @@ filter.
   written a second time. Run through the same filter, the 24 hours from 00:17
   UTC on 27 December 2026 had no report written twice and none missed. A
   websocket message that names no vehicle is written as it arrives. One that
-  no line can hold, because it is not UTF-8 or has line breaks and is not JSON,
-  is passed over, and the log says `passing over messages no line can hold`
-  once for that connection. A vehicle Swiftly sends with no id is left out, and
-  the log says `left out N vehicles with no id`.
+  no line can hold, because it is not UTF-8 or not JSON, is passed over, and the
+  log says `passing over messages no line can hold` once for that connection. A
+  vehicle Swiftly sends with no id is left out, and the log says `left out N
+  vehicles with no id`.
   Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an
   outage of it goes unrecorded.
 - **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted

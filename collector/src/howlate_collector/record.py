@@ -216,10 +216,11 @@ async def feed(
     train on average over 24 hours from 00:17 UTC on 27 December 2026, and
     Swiftly brings most of them too. A report this websocket has already sent
     is passed over. One it has not sent is counted in `fresh`, which is how the
-    rotator knows this source is working, and is written unless `written` shows Swiftly got it to the
-    archive first. `written` is shared with this feed's Swiftly task.
+    rotator knows this source is working, and is written unless `written` shows
+    Swiftly got it to the archive first. `written` is shared with this feed's
+    Swiftly task.
 
-    A message that cannot be read as a report, or that names no vehicle, is
+    A JSON message that cannot be read as a report, or that names no vehicle, is
     written as it arrived. The archive is better off holding a line nothing can
     name than missing it. A message no line can hold is passed over, and the
     connection kept for the reports that follow it. A report is read from the
