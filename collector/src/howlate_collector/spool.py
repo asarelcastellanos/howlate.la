@@ -16,9 +16,10 @@ There is no lock and no shared state, only renames, which are atomic within a
 directory. A file is therefore never visible in a half-finished condition, and
 either process can be killed at any instant without confusing the other.
 
-Compression happens here rather than in the uploader because the network puts out
-about 15 GB of raw text a day against 26 GB of free disk. Uncompressed, a Cloud
-Storage outage fills the disk in under two days; compressed, in about three weeks.
+Compression happens here rather than in the uploader because raw JSONL is
+roughly ten times larger than gzipped JSONL against 26 GB of free disk.
+Compressing every five-minute file stretches an outage's local spool buffer
+from days to months.
 """
 
 import gzip
@@ -69,7 +70,7 @@ def compress(raw: Path) -> Path:
     place. Any crash then leaves either a source to redo or a finished result,
     never neither. The obvious order loses five minutes of already-safe data.
 
-    Streamed rather than read whole: 50 MB files, 1 GB machine.
+    Streamed rather than read whole: multi-megabyte files on a 1 GB machine.
     """
     building = raw.with_suffix(".gz.partial")
     finished = raw.with_suffix(".gz")
@@ -170,7 +171,7 @@ class RotatingFile:
             f'{{"received_at":"{stamp(utc_now())}","agency":"{agency}",{origin}"payload":{payload}}}\n'
         )
         # Per line, so a hard kill loses nothing already accepted. Cheap enough
-        # to be worth it: 400 messages a second is about 200 KB/s.
+        # to be worth it at ~60 reports a second on average.
         self._file.flush()
         self._lines += 1
         self._by_agency[agency] += 1
@@ -223,6 +224,7 @@ def recover_orphans(directory: Path) -> None:
             path.unlink()
             continue
         os.replace(path, path.with_suffix(".raw"))
+        _fsync_dir(directory)
         logger.warning("recovered %s from an unclean shutdown", path.name)
 
     # A compression that never finished. Its source is still on disk, because

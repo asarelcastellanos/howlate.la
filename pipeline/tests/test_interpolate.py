@@ -252,6 +252,27 @@ def test_rail_is_left_alone(con):
     assert stop(con, "R1", 3)["source"] == "none"
 
 
+def test_rail_trip_sharing_bus_trip_id_is_not_interpolated(tmp_path):
+    # Regression: UPDATE arrivals in interpolate() must filter by BUS_AGENCY so a
+    # rail row with the same (trip_id, stop_sequence) as a bus trip is untouched.
+    con = graded(tmp_path)
+    con.execute(
+        "INSERT INTO arrivals BY NAME SELECT 'LACMTA_Rail' AS agency, * EXCLUDE (agency) "
+        "FROM arrivals WHERE agency = 'LACMTA' AND trip_id = 'T1' AND stop_sequence = 3"
+    )
+    con.execute(
+        "UPDATE arrivals SET source = 'none', actual_time = NULL, delay_seconds = NULL, "
+        "vehicle_id = NULL WHERE trip_id = 'T1' AND stop_sequence = 3"
+    )
+    arrivals.interpolate(con)
+    sources = dict(
+        con.sql(
+            "SELECT agency, source FROM arrivals WHERE trip_id = 'T1' AND stop_sequence = 3"
+        ).fetchall()
+    )
+    assert sources == {"LACMTA": "interpolated", "LACMTA_Rail": "none"}
+
+
 def test_a_rerun_gives_the_same_rows(tmp_path, con):
     again = graded(tmp_path)
     query = (

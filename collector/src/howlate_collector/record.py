@@ -11,14 +11,12 @@ Three tasks run side by side: one per feed holding Metro's websocket open, plus
 a rotator holding the clock. With a Swiftly key set there is a fourth and fifth,
 one per feed, which poll Swiftly for the same vehicles. Both sources are then
 recorded, and a report both deliver is written once, from whichever delivers it
-first. Neither holds everything. Across 24 hours from 00:17 UTC on 27 December
-2026, of the reports either source delivered, Swiftly had 99.4% of the buses'
-and the websocket 98.8%. Of the trains', Swiftly had 47.2% and the websocket
-94.5%.
-Rotation is a separate task rather than something the feeds do between messages,
-because a file must keep closing on schedule even while a connection is down. A
-feed that cannot reconnect must not be able to strand the data the other feed is
-still writing.
+first. Neither holds everything: each delivers nearly every bus report, but
+Swiftly only about half of the trains' and the websocket about 95%. Rotation is
+a separate task rather than something the feeds do between messages, because a
+file must keep closing on schedule even while a connection is down. A feed that
+cannot reconnect must not be able to strand the data the other feed is still
+writing.
 
 Everything here judges a feed by what it delivers, never by whether it is
 connected. A socket that is open and quiet is treated as broken and replaced,
@@ -94,13 +92,12 @@ SWIFTLY_API_KEY = os.environ.get("HOWLATE_SWIFTLY_API_KEY", "")
 SWIFTLY_WINDOW_SECONDS: float = 15 * 60
 SWIFTLY_BUDGET = 176
 
-# Seconds between polls of each feed, measured against 15 minutes of every
-# rebuild Swiftly published on 24 December 2026. Buses report as one batch every
-# 10 to 11 seconds, so 10 seconds with the recheck below, repeated until a poll
-# found the batch, kept 98.9% of their reports in 98 requests. Trains report one
-# at a time about every 5 seconds, so no interval the budget affords keeps them
-# all: 13 seconds kept 47.7% of their reports and 99.4% of their stops in 69
-# requests.
+# Seconds between polls of each feed, measured against every rebuild Swiftly
+# published. Buses report as one batch every 10 to 11 seconds, so 10 seconds with
+# the recheck below, repeated until a poll found the batch, keeps about 99% of
+# their reports. Trains report one at a time about every 5 seconds, so no
+# interval the budget affords keeps them all: 13 seconds keeps about half of
+# their reports and 99% of their stops.
 SWIFTLY_POLL_SECONDS: dict[str, float] = {routes.BUS_AGENCY: 10, routes.RAIL_AGENCY: 13}
 
 # How soon to look again when a poll shows under half the fleet has reported
@@ -115,13 +112,11 @@ SWIFTLY_RECHECKS = 10
 
 # How many of a vehicle's reports are remembered, to tell a new report from one
 # already delivered or already written. One would do if Swiftly answered as a
-# single server and Metro sent each report once. Swiftly has counted requests
-# as several, and one of those falling behind would hand back older reports in
-# turn with the newer. Metro repeats a report after sending newer ones: run
-# through `known_by` and `Seen` with 2 remembered, the 24 hours from 00:17 UTC
-# on 27 December 2026 had 177 bus reports and 721 train reports written twice.
-# With 4, 8 or 16 none was written twice and none was missed, so 8 is twice
-# what that day needed.
+# single server and Metro sent each report once. Swiftly has counted requests as
+# several, and one of those falling behind would hand back older reports in turn
+# with the newer. Metro repeats a report after sending newer ones: in a 24-hour
+# replay, remembering 2 wrote hundreds of reports twice, and remembering 4 or
+# more wrote none twice and missed none. 8 is twice what was needed.
 REMEMBERED = 8
 
 # How long every feed stays away from Swiftly after it refuses one request.
@@ -212,15 +207,14 @@ async def feed(
 ) -> None:
     """Keep one feed's websocket connected and delivering, and write each report once.
 
-    Metro sends a report more than once, 3.07 times for a bus and 2.06 for a
-    train on average over 24 hours from 00:17 UTC on 27 December 2026, and
-    Swiftly brings most of them too. A report this websocket has already sent
-    is passed over. One it has
-    not sent is counted in `fresh`, which is how the rotator knows this source
-    is working, and is written unless `written` shows Swiftly got it to the
-    archive first. `written` is shared with this feed's Swiftly task.
+    Metro sends a report more than once, about three times for a bus and twice
+    for a train, and Swiftly brings most of them too. A report this websocket
+    has already sent is passed over. One it has not sent is counted in `fresh`,
+    which is how the rotator knows this source is working, and is written
+    unless `written` shows Swiftly got it to the archive first. `written` is
+    shared with this feed's Swiftly task.
 
-    A message that cannot be read as a report, or that names no vehicle, is
+    A JSON message that cannot be read as a report, or that names no vehicle, is
     written as it arrived. The archive is better off holding a line nothing can
     name than missing it. A message no line can hold is passed over, and the
     connection kept for the reports that follow it. A report is read from the
@@ -230,8 +224,8 @@ async def feed(
     One of these per feed, each holding its own backoff, so a rail connection
     that is flapping never delays the buses reconnecting.
 
-    Connected is not the same as working, and the difference cost a day. On 21
-    August 2026 Metro's server errored, came back a minute later, accepted both
+    Connected is not the same as working, and the difference once cost a day.
+    Metro's server errored, came back a minute later, accepted both
     subscriptions and then sent nothing for sixteen hours without ever closing
     the socket. Every layer below this one was satisfied: the TCP connection was
     open, and the server answered each keepalive ping, so the library had no
@@ -273,10 +267,10 @@ async def feed(
                         break
 
                     last_message = time.monotonic()
-                    # Only a message shows the server is working again. From 24
-                    # December 2026 Metro accepted every connection and closed
-                    # it at once, and starting over on each connection had both
-                    # feeds asking about 2,500 times an hour between them.
+                    # Only a message shows the server is working again. Metro can
+                    # accept every connection and close it at once, and starting
+                    # over on each connection would then have both feeds asking
+                    # about 2,500 times an hour between them.
                     backoff = 1.0
                     try:
                         line = one_line(message)
@@ -292,8 +286,21 @@ async def feed(
                             passed_over = True
                         continue
                     try:
-                        report = known_by(json.loads(line))
-                    except ValueError, KeyError, TypeError, AttributeError:
+                        decoded = json.loads(line)
+                    except ValueError as error:
+                        # A single-line non-JSON frame (e.g. a proxy error or
+                        # empty string) would produce a corrupt JSONL record.
+                        if not passed_over:
+                            logger.warning(
+                                "[%s] passing over messages no line can hold (%s)",
+                                agency,
+                                type(error).__name__,
+                            )
+                            passed_over = True
+                        continue
+                    try:
+                        report = known_by(decoded)
+                    except KeyError, TypeError, AttributeError:
                         report = None
                     if report is not None:
                         if not delivered.add(*report):
@@ -339,9 +346,8 @@ class SwiftlyRefused(Exception):
 class SwiftlyBudget:
     """The one count of requests to Swiftly, shared by both feeds.
 
-    Shared because Swiftly counts them together: on 24 December 2026 requests
-    for the rail feed alone ran over the limit, and the requests it refused were
-    for the bus feed.
+    Shared because Swiftly counts them together: requests for one feed can run
+    over the limit and get the other feed's requests refused.
 
     A refusal means Swiftly's count and this one disagree, and Swiftly's is the
     one that matters. So every feed stays away for SWIFTLY_REFUSED_SECONDS, and
@@ -471,8 +477,7 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
     A vehicle with no id is left out and logged. A poll returns every vehicle
     whether or not it has reported again, so with no name to tell its new
     report from its last, the same line would be written with every poll. Not
-    one of the 4,645,345 lines recorded from Swiftly over 24 hours from 00:17
-    UTC on 27 December 2026 lacked an id.
+    one line in a full day of recording from Swiftly lacked an id.
     """
     # The status is read before the body, so a refusal cut off part way is still
     # a refusal. No redirect is followed, because each one is a request to
@@ -488,7 +493,7 @@ def fetch_swiftly(url: str) -> dict[str, tuple[str, str]]:
             raise SwiftlyRefused
         if response.status_code != 200:
             raise requests.HTTPError(f"{response.status_code} from Swiftly")
-        entities = response.json().get("entity", [])
+        entities = response.json().get("entity") or []
 
     reports: dict[str, tuple[str, str]] = {}
     unnamed = 0
@@ -531,13 +536,13 @@ async def swiftly(
     is down too it sees the silence. Counted regardless, a frozen Swiftly would
     look like a working one for as long as it stayed frozen.
 
-    A report is known by its vehicle and timestamp. Across 82 five-minute files
-    from 08:00 to 12:59 UTC on 21 and 22 December 2026, no two lines with the
-    same vehicle and timestamp differed, and the quietest file still held 39
-    distinct rail reports and 1,871 distinct bus reports. So nothing is lost by
-    it, and an ordinary night is not mistaken for a frozen feed. A report with
-    no timestamp is written the first time and not again: the pipeline cannot
-    place one in time, and a fleet of them should look like the fault it is.
+    A report is known by its vehicle and timestamp. In the recordings checked, no
+    two lines with the same vehicle and timestamp differed, and even the quietest
+    five-minute file held dozens of rail reports and over a thousand bus reports.
+    So nothing is lost by it, and an ordinary night is not mistaken for a frozen
+    feed. A report with no timestamp is written the first time and not again: the
+    pipeline cannot place one in time, and a fleet of them should look like the
+    fault it is.
     """
     url = routes.swiftly_url(agency)
     delivered = Seen()
@@ -658,8 +663,8 @@ async def rotator(spool: RotatingFile, stopping: asyncio.Event, fresh: Counter[s
         delivered = Counter(fresh)
         fresh.clear()
 
-        # In a thread because compressing fifty megabytes takes a couple of
-        # seconds, and doing it here would stall both feeds for that long.
+        # In a thread because compressing a five-minute file can stall the loop
+        # if run inline while both feeds are reading.
         shipped = await asyncio.to_thread(compress, finished)
         tally = ", ".join(f"{name}={count}" for name, count in sorted(counted.items()))
         new = ", ".join(f"{source}={delivered[source]}" for source in sources)
@@ -715,7 +720,7 @@ async def record() -> None:
     # report both deliver is written once.
     written = {agency: Seen() for agency in routes.FEEDS}
     fresh: Counter[str] = Counter()
-    budget = SwiftlyBudget(time.monotonic())
+    budget = SwiftlyBudget(time.monotonic()) if SWIFTLY_API_KEY else None
 
     try:
         # Each feed swallows its own network errors, so anything reaching here
@@ -725,15 +730,16 @@ async def record() -> None:
         async with asyncio.TaskGroup() as group:
             for agency, (codes, _) in routes.FEEDS.items():
                 group.create_task(feed(agency, codes, spool, stopping, written[agency], fresh))
-                if SWIFTLY_API_KEY:
+                if budget is not None:
                     group.create_task(
                         swiftly(agency, spool, stopping, written[agency], fresh, budget)
                     )
             group.create_task(rotator(spool, stopping, fresh))
     except BaseException as error:
         if not isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
-            logger.critical("recorder aborted: %s", error)
-            await heartbeat("/fail", f"recorder crashed: {type(error).__name__}: {error}")
+            cause = error.exceptions[0] if isinstance(error, BaseExceptionGroup) else error
+            logger.critical("recorder aborted: %s: %s", type(cause).__name__, cause)
+            await heartbeat("/fail", f"recorder crashed: {type(cause).__name__}: {cause}")
         raise
     finally:
         # Runs on a stop signal and on any error, so the file in progress is

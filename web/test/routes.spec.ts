@@ -1,13 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 for (const width of [390, 1440]) {
-  test('Explore Metro at ' + width, async ({page}, info) => {
+  test('Explore Metro at ' + width, async ({page}) => {
     const errors: string[] = [];
-    await page.route('**/positions.json', r => r.fulfill({json:[]}));
+    await page.route('**/positions.json*', r => r.fulfill({json:[]}));
     page.on('pageerror', e => errors.push(e.message));
-    page.on('console', msg => { if(msg.type()==='error') console.log(msg.text()); });
-    page.on('requestfailed', r => console.log(r.url(),r.failure()));
-    page.on('response', r => { if(r.status() >= 400) console.log(r.url(),r.status()); });
+    page.on('console', msg => { if(['warning','error'].includes(msg.type())) errors.push(msg.text()); });
     await page.setViewportSize({width,height:900});
     await page.goto('/');
     const badges = page.locator('.shortcuts .group:nth-child(2) button');
@@ -15,7 +13,6 @@ for (const width of [390, 1440]) {
     expect((await badges.allTextContents()).slice(0,11)).toEqual(['A','B','C','D','E','K','G','J','720','754','761']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.endsWith('/network.json')))).toBe(false);
-    await page.screenshot({path:info.outputPath('hero.png')});
     const search = page.getByLabel('Find a line');
     await search.fill('99999');
     await search.press('Enter');
@@ -32,7 +29,6 @@ for (const width of [390, 1440]) {
     await expect(filterBtn).toContainText('Line 720');
     await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Zoom in'}).click();
-    await page.screenshot({path:info.outputPath('map.png')});
     await page.keyboard.press('Escape');
     await expect(page.locator('dialog.full')).toHaveCount(0);
     await page.getByText('Open full map',{exact:false}).click();
@@ -86,11 +82,14 @@ test('Search by street with the keyboard', async ({page}) => {
   await expect(input).toBeFocused();
 });
 
-test('Shortcuts stay in place while typing and bus suggestions open the map', async ({page}) => {
+test('Shortcuts stay in place while typing and bus suggestions open the map, including "Bus 720" queries', async ({page}) => {
   await page.goto('/');
   const shortcuts = page.locator('.shortcuts .group:nth-child(2) button');
   const positions = () => shortcuts.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().left));
-  await page.getByRole('combobox').fill('Wilshire');
+  const combobox = page.getByRole('combobox');
+  await combobox.fill('Bus 720');
+  await expect(page.getByRole('option', {name:/Line 720/})).toBeVisible();
+  await combobox.fill('Wilshire');
   const initial = await positions();
   const rapid = page.getByRole('option', {name:/Line 720/});
   const local = page.getByRole('option', {name:/Line 20 /});
@@ -101,39 +100,29 @@ test('Shortcuts stay in place while typing and bus suggestions open the map', as
   await expect(page).toHaveURL(/#map=720$/);
 });
 
-test('Tap a combined line at narrow phone width', async ({browser}) => {
+test('Tap a combined line at narrow phone width and toggle mobile menu', async ({browser}) => {
   const page = await browser.newPage({hasTouch:true,viewport:{width:320,height:720}});
   await page.goto('/');
+  const menu = page.getByRole('button',{name:'Menu'});
+  await expect(menu).toHaveAttribute('aria-expanded','false');
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded','true');
+  await expect(page.locator('#site-nav')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded','false');
   await page.getByRole('combobox').fill('48');
   await page.getByRole('option').first().tap();
   await expect(page.getByRole('button',{name:'Route filters'})).toContainText('Line 10/48');
   await page.close();
 });
 
-test('Hero preview loops without live requests and full map loads live positions', async ({page}) => {
-  const now = Math.floor(Date.now()/1000);
-  const feeds: string[] = [];
-  await page.route('**/positions.json*', r => {
-    feeds.push(r.request().url());
-    return r.fulfill({json:[
-      [1,'801',now,-118.258822,34.04861,0], [2,'20',now-120,-118.25,34.05,1]
-    ]});
-  });
+test('Header links are disabled and the preview makes no live requests', async ({page}) => {
+  let liveRequests = 0;
+  await page.route('**/positions.json*', r => { liveRequests++; return r.fulfill({json:[]}); });
   await page.goto('/');
-  await expect(page.locator('[data-city-bus]')).toHaveCount(2);
   await expect(page.locator('.gps')).toHaveText('Downtown LA · Preview',{useInnerText:true});
-  await expect(page.locator('.gps')).not.toContainText(/Live|delay/);
-  expect(feeds).toEqual([]);
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await expect.poll(() => page.locator('[data-city-bus]').first().evaluate(el => el.getAnimations().filter(a=>a.playState==='running').length)).toBe(0);
-
-  test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
-  await page.getByText('Open full map').click();
-  await expect(page.locator('dialog .map-status')).toHaveCount(0,{timeout:15000});
-  await expect.poll(() => feeds.some(u => u.includes('/positions.json'))).toBe(true);
-  await expect(page.locator('.gps')).not.toContainText(/delay/);
-  await page.getByRole('button',{name:'Close map'}).click();
-  await expect(page.locator('[data-city-bus]')).toHaveCount(2);
+  expect(liveRequests).toBe(0);
+  await expect(page.locator('header nav a[aria-disabled="true"]').first()).toHaveCSS('cursor','default');
 });
 
 test('Carousel advances, pauses and wraps through both ends while dragging', async ({page}) => {

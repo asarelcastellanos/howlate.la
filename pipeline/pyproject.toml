@@ -1,13 +1,13 @@
 # The pipeline, packaged on its own so that it can be deployed on its own.
 #
-# Deliberately separate from ../collector. The collector machine holds two
-# sockets open and nothing else; the libraries needed to read 40 million records
-# and write Parquet have no business on it. That split is stated in
+# Deliberately separate from ../collector. The collector runs on a 1 GB e2-micro
+# VM; the libraries needed to grade millions of records in DuckDB and write
+# Parquet have no business on it. That split is stated in
 # ../collector/pyproject.toml too, from the other side.
 
 [project]
 name = "howlate-pipeline"
-version = "0.6.0"
+version = "1.0.0"
 description = "Turns the raw archive into how late each LA Metro vehicle actually was"
 requires-python = ">=3.14"
 

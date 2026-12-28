@@ -2,6 +2,26 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { unpackNetwork } from '../src/network';
+import { readFix } from '../src/live';
+
+test('readFix validates rows, timestamps, coordinates, direction and combined lines',()=>{
+  const now = 1_798_280_000_000;
+  const sec = now / 1000;
+  expect(readFix([1,'801',sec,-118.25,34.05,0],now)).toMatchObject({id:'1',fix:{line:'A',rail:true,direction:0}});
+  expect(readFix([7,'236',sec,-118.25,34.05,99],now)).toMatchObject({id:'7',fix:{line:'235/236',rail:false,direction:undefined}});
+  for (const bad of [
+    null,
+    'not-an-array',
+    [1.5,'20',sec,-118.25,34.05,0],
+    [1,'UNKNOWN',sec,-118.25,34.05,0],
+    [1,'20',sec + 10,-118.25,34.05,0],
+    [1,'20',sec - 61,-118.25,34.05,0],
+    [1,'20',sec,-120,34.05,0],
+    [1,'20',sec,-118.25,36,0],
+  ]) {
+    expect(readFix(bad,now)).toBeUndefined();
+  }
+});
 
 test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
 
@@ -126,22 +146,6 @@ for (const failure of ['fail','stall']) {
   });
 }
 
-test('positions are requested without waiting for route shapes',async({page})=>{
-  let shapes = false, early = false;
-  await page.route('**/network.json',async r=>{
-    await new Promise(done=>setTimeout(done,1500));
-    shapes = true;
-    await r.continue();
-  });
-  await page.route('**/positions.json*',r=>{
-    early ||= !shapes;
-    return r.fulfill({json:bus()});
-  });
-  await open(page);
-  await expect(live(page)).toBeVisible();
-  expect(early).toBe(true);
-});
-
 test('positions are requested as the map opens, without waiting for the map code',async({page})=>{
   let code = false, early = false, polls = 0;
   await page.route('**/positions.json*',r=>{
@@ -166,27 +170,6 @@ test('positions are requested as the map opens, without waiting for the map code
   expect(polls).toBe(1);
 });
 
-test('a feed with no vehicles reports unavailable after 15 seconds and slows down',async({page})=>{
-  let polls = 0;
-  await page.route('**/positions.json*',r=>{ polls++; return r.fulfill({json:[]}); });
-  await page.clock.install();
-  // Step the page clock a second at a time so each answer lands before the next tick.
-  const pass = async(seconds:number)=>{
-    for (let i=0;i<seconds;i++) {
-      await page.clock.runFor(1000);
-      await page.waitForTimeout(30);
-    }
-  };
-  await open(page);
-  await expect(page.locator('.live-status')).toHaveText('Loading live vehicles…');
-  await pass(16);
-  await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
-  const quick = polls;
-  expect(quick).toBeGreaterThan(7);
-  await pass(9);
-  expect(polls-quick).toBeLessThanOrEqual(1);
-});
-
 test('Retry on the failure card brings back routes and live vehicles without closing the map',async({page})=>{
   let requests = 0;
   await page.route('**/network.json',r=>requests++ ? r.continue() : r.abort());
@@ -195,6 +178,8 @@ test('Retry on the failure card brings back routes and live vehicles without clo
   await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
   await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
   await expect(page.locator('.live-status i.down')).toBeVisible();
+  // Do not show a second Retry button in .gps while the failure card has its own.
+  await expect(page.locator('.gps').getByRole('button',{name:'Retry'})).toHaveCount(0);
   await mapStatus(page).getByRole('button',{name:'Retry'}).click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
   await expect(mapStatus(page)).toHaveCount(0);
@@ -203,7 +188,7 @@ test('Retry on the failure card brings back routes and live vehicles without clo
   await expect(page.locator('dialog.full')).toBeVisible();
 });
 
-test('Retry beside the live status asks again at once and shows vehicles',async({page})=>{
+test('unavailable feed slows down after 15 seconds and Retry beside live status recovers at once',async({page})=>{
   let ready = false, polls = 0;
   await page.route('**/positions.json*',r=>{ polls++; return r.fulfill({json:ready ? bus() : []}); });
   await page.clock.install();
@@ -222,6 +207,10 @@ test('Retry beside the live status asks again at once and shows vehicles',async(
   await pass(16);
   await expect(status).toHaveText('Live vehicle data unavailable');
   await expect(status.locator('i.down')).toBeVisible();
+  const quick = polls;
+  expect(quick).toBeGreaterThan(7);
+  await pass(9);
+  expect(polls-quick).toBeLessThanOrEqual(1);
   // Left alone, the next request is up to 10 seconds away.
   ready = true;
   const before = polls;

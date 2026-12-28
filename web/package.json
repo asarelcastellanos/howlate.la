@@ -1,5 +1,8 @@
 {
   "name": "web",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "test": "playwright test",
     "dev": "vite",

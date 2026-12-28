@@ -49,7 +49,10 @@ def run(service_date: str, cache: Path, out: Path) -> None:
     commute.build = timed
     site = cache / "site"
     started = time.perf_counter()
-    code = cli.build_site(bucket, graded, cache=cache, out=site, upload=False)
+    try:
+        code = cli.build_site(bucket, graded, cache=cache, out=site, upload=False)
+    finally:
+        commute.build = original
     site_seconds = time.perf_counter() - started
 
     sizes = [
@@ -61,8 +64,8 @@ def run(service_date: str, cache: Path, out: Path) -> None:
         "graded_days_fetched": fetched,
         "build_site_exit": code,
         "route_files": len(sizes),
-        "largest_gzip6": max(g for _, g in sizes),
-        "largest_raw": max(r for r, _ in sizes),
+        "largest_gzip6": max((g for _, g in sizes), default=0),
+        "largest_raw": max((r for r, _ in sizes), default=0),
         "route_files_total_raw": sum(r for r, _ in sizes),
         "route_files_total_gzip6": sum(g for _, g in sizes),
         "commute_dir_total_raw": sum(p.stat().st_size for p in (site / "commute").iterdir()),

@@ -13,8 +13,7 @@ start because a download did. Staleness is visible and recoverable; a recorder
 that will not start is neither.
 
 Metro reshuffles service every June and December, and the list changes more
-often than that: 697 appeared in July 2025, 857 was deleted a month before,
-three Intuit Dome shuttles arrived in January 2026. Refresh it with:
+often than that, as lines and event shuttles come and go. Refresh it with:
 
     .venv/bin/python -m howlate_collector.routes
 """

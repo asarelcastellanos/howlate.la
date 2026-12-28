@@ -1,1 +1,1 @@
-{"extends":"$app/tsconfig","include":["src","test","*"],"exclude":["src/service-worker"],"contentMappers":[{"package":"@sveltejs/ts-content-mapper"}],"compilerOptions":{"strict":true,"resolveJsonModule":true,"skipLibCheck":true}}
+{"extends":"$app/tsconfig","include":["src","test","functions","scripts/*.ts","*"],"exclude":["src/service-worker"],"contentMappers":[{"package":"@sveltejs/ts-content-mapper"}],"compilerOptions":{"strict":true,"resolveJsonModule":true,"skipLibCheck":true}}

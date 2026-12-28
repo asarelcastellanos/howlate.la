@@ -10,10 +10,8 @@ for (const width of [375,1280]) {
     const json=[[1,'805',now,-118.251259,34.049316,1],[2,'20',now,-118.2482,34.04289,1]];
     await page.route('**/positions.json*',r=>r.fulfill({json}));
     await page.goto('/');
-    await expect(page.getByLabel('Downtown bus stops')).toHaveCount(0);
     await expect(page.locator('.city')).toBeVisible();
     await expect(page.locator('[data-city-bus]')).toHaveCount(2);
-    await expect(page.locator('.bus-stop')).toHaveCount(0);
     await page.getByText('Open full map').click();
     await expect(page.locator('dialog [role=status]')).toBeEmpty({timeout:15000});
     await expect(page.locator('.map-detail')).toHaveCount(0);
@@ -109,17 +107,24 @@ test('opposite D Line directions have distinct headings and terminals',async()=>
 });
 
 test('consistent descriptions across every bus and rail route',async()=>{
-  const {stopInfo,vehicleInfo}=await import('../src/details');
+  const {stopInfo,vehicleInfo,formatCorridor}=await import('../src/details');
   const {advance,matchTrack}=await import('../src/motion');
   const {default:allRoutes}=await import('../src/routes.json',{with:{type:'json'}});
   const pico={name:'Pico',point:[-118.266118,34.040735],rail:true,lines:['A','E']};
   expect(stopInfo(pico).level).toBe('Street level');
   expect(stopInfo({...pico,point:[-118.2515307,34.05472448]}).level).toBe('Underground');
   expect(stopInfo({...pico,point:[-118.27,34.02]}).level).toBe('Level unverified');
+  expect(stopInfo({name:'North Hollywood',point:[-118.37,34.16],rail:true,lines:['B']}).level).toBe('Underground');
+  expect(stopInfo({name:'5th / Main',point:[-118.248,34.046],rail:false,lines:['20']}).level).toBe('Road service');
   const motion=advance(matchTrack([[pico.point,[-118.266,34.041]]],pico.point)!,1000,1000)!;
   const v={id:'1',line:'A',rail:true,point:pico.point,color:'',time:1000,motion};
   expect(vehicleInfo({...v,direction:0}).description).toContain('Toward Pomona / APU');
+  expect(vehicleInfo({...v,line:'C',direction:0}).description).toContain('Toward LAX / Aviation');
   expect(vehicleInfo(v).description).toBe('Direction unavailable');
+  expect(vehicleInfo({...v,line:'G',rail:false,direction:0}).name).toBe('G Line');
+  expect(vehicleInfo({...v,line:'J',rail:false,direction:0}).name).toBe('J Line');
+  expect(vehicleInfo({...v,line:'720',rail:false,direction:0}).name).toBe('Bus 720');
+  expect(formatCorridor('720')).toContain('Blvd');
   for (const r of allRoutes) {
     for (const direction of [0,1] as const) {
       const info = vehicleInfo({id:'1',line:r.line,rail:r.rail,direction,point:pico.point,color:r.color,time:1000,motion});

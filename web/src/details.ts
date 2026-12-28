@@ -3,7 +3,7 @@ import routes from './routes.json' with {type:'json'};
 import type { Vehicle } from './live';
 import { heading, position } from './motion';
 
-export type Stop = typeof data.stops[number];
+export type Stop = { point: number[]; name: string; lines: string[]; rail: boolean };
 
 const routeDescriptions = new Map(routes.map(r => [r.line, r.description]));
 const railFallbacks: Record<string, string> = {

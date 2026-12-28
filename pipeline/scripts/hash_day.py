@@ -12,8 +12,8 @@ or on local files with no bucket access
 where GTFS holds gtfs_bus/ and gtfs_rail/ already unpacked.
 
 Run it from two git refs and compare the two JSON files to prove that a change
-leaves a day's graded output as it was. The script imports only what the
-v0.5.2 release already has, so it runs unchanged on code from before a change.
+leaves a day's graded output as it was. The script imports only functions that
+have long existed, so it runs unchanged on code from before a change.
 
 Writes OUT/hash_day_DAY.json. For `arrivals` and `trips`, the row count, a hash
 of each column and of each whole row, and the rows per `source` and per agency.

@@ -16,7 +16,6 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/howlate
 
 # No Restart= and no [Install]: this is driven entirely by the timer, and a
 # failed run simply waits for the next one six hours later.

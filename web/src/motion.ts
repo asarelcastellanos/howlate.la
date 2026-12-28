@@ -129,7 +129,7 @@ export function advance(match:Match,time:number,now:number,old?:Motion,maxMeters
       if (old.track===match.track) {
         samples.push(sample);
       } else {
-        // The downtown crop and full map use different portions of the same path.
+        // Remap buffered timestamps when a vehicle switches to a different track shape.
         const point = position(old,sample.time+playbackDelay);
         const mapped = matchTrack([match.track.points],point);
         if (mapped) samples.push({time:sample.time,distance:mapped.distance});

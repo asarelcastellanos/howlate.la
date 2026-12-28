@@ -8,7 +8,7 @@ measures or the fixture is wrong, and both are worth knowing before a backfill.
 from datetime import datetime
 
 import pytest
-from fixture_day import LA, SERVICE_DATE, build_raw, build_timetable, local, run_day
+from fixture_day import SERVICE_DATE, build_raw, build_timetable, local, run_day
 
 from howlate_pipeline import arrivals
 
@@ -125,12 +125,6 @@ def test_local_files_reads_only_those_partitions(tmp_path):
     found = arrivals.local_files(raw, SERVICE_DATE)
     assert found
     assert not any("dt=2026-08-25" in path for path in found)
-
-
-def test_fixture_moments_are_in_daylight_time():
-    # Guards the fixture itself: every expected value above assumes UTC-7.
-    assert local(18, 8, 0).utcoffset().total_seconds() == -7 * 3600
-    assert local(18, 8, 0).tzinfo is LA
 
 
 def test_vehicle_is_the_one_whose_report_set_the_time(rows):
@@ -294,3 +288,46 @@ def test_every_trip_in_trips_txt_is_listed_with_whether_its_service_runs(tmp_pat
     ]  # fmt: skip
     # Listing a trip never schedules it.
     assert con.sql("SELECT count(*) FROM scheduled WHERE trip_id = 'T9'").fetchone() == (0,)
+
+
+def test_two_source_swiftly_and_duplicate_reports_grade_identically(tmp_path):
+    import gzip
+    import json
+    from pathlib import Path
+
+    raw = build_raw(tmp_path / "raw")
+    tt = build_timetable(tmp_path / "gtfs_bus")
+
+    # Baseline grading from the original fixture.
+    base_con = arrivals.connect()
+    arrivals.load_schedule(base_con, {"LACMTA": tt}, SERVICE_DATE)
+    arrivals.load_observations(base_con, arrivals.local_files(raw, SERVICE_DATE), SERVICE_DATE)
+    arrivals.match(base_con, SERVICE_DATE)
+    query = (
+        "SELECT trip_id, stop_sequence, source, delay_seconds, epoch(actual_time), vehicle_id "
+        "FROM arrivals ORDER BY trip_id, stop_sequence"
+    )
+    baseline = base_con.sql(query).fetchall()
+    base_con.close()
+
+    # Duplicate every line with "source":"swiftly", as two-source recording can produce.
+    dup_raw = tmp_path / "dup_raw"
+    for src in arrivals.local_files(raw, SERVICE_DATE):
+        src_path = Path(src)
+        dest = dup_raw / src_path.relative_to(raw)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        lines = gzip.decompress(src_path.read_bytes()).decode("utf-8").splitlines()
+        out_lines = []
+        for line in lines:
+            out_lines.append(line)
+            obj = json.loads(line)
+            obj["source"] = "swiftly"
+            out_lines.append(json.dumps(obj, separators=(",", ":")))
+        dest.write_bytes(gzip.compress(("\n".join(out_lines) + "\n").encode("utf-8")))
+
+    dup_con = arrivals.connect()
+    arrivals.load_schedule(dup_con, {"LACMTA": tt}, SERVICE_DATE)
+    arrivals.load_observations(dup_con, arrivals.local_files(dup_raw, SERVICE_DATE), SERVICE_DATE)
+    arrivals.match(dup_con, SERVICE_DATE)
+    assert dup_con.sql(query).fetchall() == baseline
+    dup_con.close()

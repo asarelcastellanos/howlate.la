@@ -178,9 +178,14 @@ export PYTHONUNBUFFERED=1
     cd /var/tmp
     # The day list comes from the pipeline's own parser, so a date means here
     # what it means to `backfill`.
-    for DAY in $(/opt/venv/bin/python -c 'import sys
+    DAYS=$(/opt/venv/bin/python -c 'import sys
 from howlate_pipeline.backfill import days_between
-print(*days_between(sys.argv[1], sys.argv[2]))' "$FIRST" "$LAST"); do
+print(*days_between(sys.argv[1], sys.argv[2]))' "$FIRST" "$LAST")
+    if [ $? -ne 0 ]; then
+      echo "failed to expand date range $FIRST..$LAST"
+      exit 1
+    fi
+    for DAY in $DAYS; do
       # Written last, so a day cut off mid-copy has no marker and reruns.
       if gcloud storage ls "$PREFIX/$DAY/_done" >/dev/null 2>&1; then
         echo "$DAY already done, skipping"
@@ -200,9 +205,9 @@ print(*days_between(sys.argv[1], sys.argv[2]))' "$FIRST" "$LAST"); do
       else
         echo "$DAY not saved"
       fi
-      # The raw archive is about 1.2 GB a day and each day reads three
-      # partitions, so a long range would fill the 50 GB disk if the cache were
-      # kept. Refetching the overlap is free on the VM.
+      # Each day reads three UTC partitions (up to ~1.2 GB/day on pre-dedup
+      # days, ~0.25 GB/day post-dedup), so a long range would fill the 50 GB
+      # disk if the cache were kept. Refetching the overlap is free on the VM.
       rm -rf /var/tmp/cache "/var/tmp/out/$DAY"
     done
   fi
@@ -290,8 +295,8 @@ if [ -n "$STATUS" ]; then
   # the newest log the bucket has; if it is not from the last run, stop here
   # and recover the log from the disk before deleting.
   echo "==> Newest backfill logs in the bucket:"
-  gcloud storage ls gs://howlate-derived/logs/ 2>/dev/null | tail -5 | sed 's/^/    /' || true
-  NEWEST=$(gcloud storage ls gs://howlate-derived/logs/ 2>/dev/null | tail -1 || true)
+  gcloud storage ls 'gs://howlate-derived/logs/backfill-*.log' 2>/dev/null | tail -5 | sed 's/^/    /' || true
+  NEWEST=$(gcloud storage ls 'gs://howlate-derived/logs/backfill-*.log' 2>/dev/null | tail -1 || true)
   if [ -n "$NEWEST" ]; then
     echo "==> End of $NEWEST:"
     gcloud storage cat "$NEWEST" 2>/dev/null | tail -20 | sed 's/^/    /' || true

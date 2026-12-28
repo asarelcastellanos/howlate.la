@@ -49,7 +49,14 @@ def site_output(out: Path, names: list[str]) -> None:
 
     Raises ValueError naming the first contract violation found.
     """
-    required_top = ("index.json", "status.json", "network.json", "health.json")
+    required_top = (
+        "index.json",
+        "status.json",
+        "network.json",
+        "health.json",
+        "commute/index.json",
+        "commute/stops.json",
+    )
     for req in required_top:
         if req not in names:
             raise ValueError(f"site build missing required file: {req}")
@@ -62,7 +69,17 @@ def site_output(out: Path, names: list[str]) -> None:
 
     status = _require_keys(
         _load(out, "status.json"),
-        ("first_day", "last_day", "days", "scheduled_stops", "measured_arrivals", "coverage_pct"),
+        (
+            "first_day",
+            "last_day",
+            "days",
+            "scheduled_stops",
+            "measured_arrivals",
+            "estimated_arrivals",
+            "coverage_pct",
+            "lines",
+            "trips",
+        ),
         "status.json",
     )
     cov = status["coverage_pct"]
@@ -79,7 +96,19 @@ def site_output(out: Path, names: list[str]) -> None:
     for name in names:
         if name.startswith("lines/") and name.endswith(".json"):
             doc = _require_keys(
-                _load(out, name), ("line", "agency", "first_day", "last_day", "directions"), name
+                _load(out, name),
+                (
+                    "line",
+                    "agency",
+                    "label",
+                    "via",
+                    "mode",
+                    "first_day",
+                    "last_day",
+                    "days",
+                    "directions",
+                ),
+                name,
             )
             if not isinstance(doc["directions"], list):
                 raise ValueError(f"{name}: 'directions' must be a list")

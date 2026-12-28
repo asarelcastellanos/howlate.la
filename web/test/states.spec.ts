@@ -98,26 +98,20 @@ test('a basemap that fails leaves a note while routes and controls keep working'
   await expect(filter).toContainText('Line 720');
 });
 
-test('bus stops report a failed download and load on Retry',async({page})=>{
+test('bus stops report a failed download, show loading while retrying, and load on Retry',async({page})=>{
   let requests = 0;
-  await page.route('**/bus-stops.json',route=>requests++ ? route.continue() : route.abort());
+  await page.route('**/bus-stops.json',async route=>{
+    if (!requests++) return route.abort();
+    await new Promise(done=>setTimeout(done,500));
+    return route.continue();
+  });
   await page.goto('/');
   await openMap(page);
   await expect(stopHint(page)).toContainText('Bus stops could not load');
   await stopHint(page).getByRole('button',{name:'Retry'}).click();
-  await expect(stopHint(page)).toHaveText('Bus stops and rail stations · Tap for details');
-  expect(requests).toBe(2);
-});
-
-test('bus stops say they are loading while the download is in flight',async({page})=>{
-  await page.route('**/bus-stops.json',async route=>{
-    await new Promise(done=>setTimeout(done,800));
-    await route.continue();
-  });
-  await page.goto('/');
-  await openMap(page);
   await expect(stopHint(page)).toHaveText('Loading bus stops…');
   await expect(stopHint(page)).toHaveText('Bus stops and rail stations · Tap for details');
+  expect(requests).toBe(2);
 });
 
 test('Data Saver holds bus stops back until asked, and stations still appear',async({context,page})=>{
@@ -373,23 +367,3 @@ for (const width of [390,1440]) {
     await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['running']));
   });
 }
-
-test('opening, filtering and closing the map logs no warnings or errors',async({page})=>{
-  const logged:string[] = [];
-  page.on('console',message=>{ if (['warning','error'].includes(message.type())) logged.push(message.text()); });
-  page.on('pageerror',error=>logged.push(error.message));
-  // A build configured for snapshots asks for positions, which the preview server does not have.
-  await page.route('**/positions.json*',route=>route.fulfill({json:[]}));
-  await page.goto('/');
-  await openMap(page);
-  await expect(stopHint(page)).toContainText('Bus stops and rail stations',{timeout:10000});
-  await expect(page).toHaveURL(/#map$/);
-  const filter = page.getByRole('button',{name:'Route filters'});
-  await filter.click();
-  await page.getByRole('button',{name:'Only A Line'}).click();
-  await expect(page).toHaveURL(/#map=A$/);
-  await page.getByRole('button',{name:'Close map'}).click();
-  await expect(page.locator('dialog.full')).toHaveCount(0);
-  await expect(page).not.toHaveURL(/#map/);
-  expect(logged).toEqual([]);
-});

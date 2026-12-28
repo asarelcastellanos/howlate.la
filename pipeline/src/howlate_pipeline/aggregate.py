@@ -92,10 +92,9 @@ def load(con: duckdb.DuckDBPyConnection, arrivals: Path) -> tuple[str, str, int]
 # Service Policies and Standards (section 3.3) call a bus or train on time when
 # it is "no more than 1 minute early and no more than 5 minutes late", and use
 # the same window for rail. The standard does not say whether exactly 5 minutes
-# counts, and "no more than" reads as inclusive. Delays are whole seconds. Over
-# all 51.6 million measured arrivals of the 90 service days from 2026-08-18 to
-# 2026-11-15, 0.11% sit at exactly -60 s and 0.04% at exactly +300 s, so the
-# reading of the edges moves the share by about 0.15 points.
+# counts, and "no more than" reads as inclusive. Delays are whole seconds. Under
+# 0.2% of measured arrivals sit exactly on either edge, so the reading of the
+# edges barely moves the share.
 #
 # Metro measures bus at timepoints and rail at the end terminal. HowLate scores
 # the arrival at every scheduled stop, so the result is not Metro's published
