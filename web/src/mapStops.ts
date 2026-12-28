@@ -1,3 +1,4 @@
+import { infrastructure } from './infrastructure';
 import type { Map, GeoJSONSource } from 'maplibre-gl';
 import type { Stop } from './details';
 import stations from './stations.json';
@@ -27,6 +28,7 @@ export function stopLayer(
     'circle-color':'white','circle-radius':['case',['get','rail'],5,3],
     'circle-stroke-width':2,'circle-stroke-color':['case',['get','rail'],'#1c2025','#d84a09']
   }},'vehicles-halo');
+  const structures=infrastructure(map,signal,hasLine);
   const at = (index:number):Stop => index<stations.length ? stations[index] : bus!.stop(index-stations.length);
 
   async function load() {
@@ -74,6 +76,7 @@ export function stopLayer(
         const served = all ? undefined : bus.groups.map(lines=>lines.some(hasLine));
         bus.within(w,s,e,n,i=>{ if (!served || served[group[i]]) visible.push(stations.length+i); });
       }
+      structures(visible.map(at));
       // A pan that leaves the same stops in view leaves the source alone.
       if (visible.length!==shown.length || visible.some((index,i)=>index!==shown[i])) {
         shown = visible;

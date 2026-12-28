@@ -1,0 +1,194 @@
+"""Build street-level map data from a BBBike Los Angeles OSM PBF.
+
+Run from web with Python, osmium and shapely 2 installed.
+"""
+
+import json
+import math
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import osmium
+from shapely import LineString, Point, Polygon, STRtree, affinity, union_all
+
+pbf = sys.argv[1]
+members = defaultdict(set)
+for rel in osmium.FileProcessor(pbf, osmium.osm.RELATION).with_filter(
+    osmium.filter.TagFilter(("route", "light_rail"), ("route", "subway"))
+):
+    line = rel.tags.get("ref")
+    if line in {"A", "B", "C", "D", "E", "K"}:
+        for member in rel.members:
+            if member.type == "w":
+                members[member.ref].add(line)
+
+
+def local(x, y):
+    return ((x + 118) * 92300, (y - 34) * 110930)
+
+
+def lnglat(x, y):
+    return [round(x / 92300 - 118, 7), round(y / 110930 + 34, 7)]
+
+
+roads, stops, tracks, platforms = [], [], [], []
+highways = {
+    "primary",
+    "secondary",
+    "tertiary",
+    "residential",
+    "unclassified",
+    "service",
+    "trunk",
+    "bus_stop",
+}
+tags = [("highway", h) for h in highways] + [
+    ("railway", r) for r in ("light_rail", "subway", "platform")
+]
+for obj in osmium.FileProcessor(pbf).with_locations().with_filter(osmium.filter.TagFilter(*tags)):
+    t = obj.tags
+    if obj.is_node() and t.get("highway") == "bus_stop":
+        stops.append(
+            (
+                Point(local(obj.location.lon, obj.location.lat)),
+                t.get("shelter") == "yes",
+                t.get("bench") == "yes",
+            )
+        )
+    if not obj.is_way() or len(obj.nodes) < 2:
+        continue
+    points = [local(n.lon, n.lat) for n in obj.nodes]
+    if obj.id not in members:
+        if t.get("highway") in highways:
+            roads.append(LineString(points))
+        continue
+    lines = "".join(sorted(members[obj.id]))
+    underground = t.get("tunnel") in {"yes", "-1"} or t.get("location") == "underground"
+    if t.get("railway") == "platform":
+        if points[0] == points[-1] and len(points) >= 4 and not underground:
+            platforms.append(
+                (
+                    Polygon(points).buffer(0),
+                    lines,
+                    t.get("covered") == "yes" or t.get("shelter") == "yes",
+                )
+            )
+    else:
+        tracks.append((LineString(points), lines, underground))
+
+features = []
+
+
+def add(shape, lines, kind, **props):
+    if shape.is_empty:
+        return
+    if shape.geom_type.startswith("Multi"):
+        for part in shape.geoms:
+            add(part, lines, kind, **props)
+        return
+    if shape.geom_type == "Polygon":
+        coords = [[lnglat(x, y) for x, y in shape.exterior.coords]]
+    else:
+        coords = [lnglat(x, y) for x, y in shape.coords]
+    features.append(
+        dict(
+            type="Feature",
+            properties=dict(lines=lines, kind=kind, **props),
+            geometry=dict(type=shape.geom_type, coordinates=coords),
+        )
+    )
+
+
+for path, lines, underground in tracks:
+    add(path, lines, "tunnel" if underground else "track")
+
+rails = STRtree([path for path, _, _ in tracks])
+
+
+def draw_platform(platform, lines, covered):
+    if platform.geom_type != "Polygon" or platform.area < 15:
+        return
+    add(platform, lines, "deck", base=0, height=1, color="#d1cbc0")
+    # Only the platform edges facing a track get tactile strips.
+    nearby = rails.query(platform, predicate="dwithin", distance=3)
+    for i in nearby:
+        path, served, _ = tracks[i]
+        if not set(lines).intersection(served):
+            continue
+        edge = platform.difference(platform.buffer(-0.47)).intersection(path.buffer(2.45))
+        if edge.area > 1:
+            add(edge, lines, "edge", base=1, height=1.06, color="#ffcb38")
+    if not covered:
+        return
+    # Approximate canopy bays along the long axis, clipped to the platform.
+    rect = list(platform.minimum_rotated_rectangle.exterior.coords)
+    a, b = max(zip(rect, rect[1:], strict=False), key=lambda pair: math.dist(*pair))
+    angle = math.atan2(b[1] - a[1], b[0] - a[0])
+    center = platform.centroid
+
+    def bay(x, length, width, base, height, color):
+        shape = Polygon(
+            [(x + u * length / 2, v * width / 2) for u, v in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
+        )
+        shape = affinity.translate(
+            affinity.rotate(shape, angle, origin=(0, 0), use_radians=True), center.x, center.y
+        )
+        clipped = shape.intersection(platform.buffer(-0.28))
+        if clipped.area > 0.04:
+            add(clipped, lines, "canopy", base=base, height=height, color=color)
+
+    for x in (-14, 0, 14):
+        for dx in (-4, 4):
+            bay(x + dx, 0.4, 0.55, 1, 4.3, "#384756")
+        bay(x, 12, 3.2, 4.3, 4.55, "#606f7b")
+        bay(x, 11.7, 2.8, 4.55, 4.68, "#e4e9ea")
+        bay(x, 11.7, 0.42, 4.68, 4.78, "#9eacb3")
+
+
+for platform, lines, covered in platforms:
+    draw_platform(platform, lines, covered)
+
+# Use the timetable outside the extract and wherever rail geometry is incomplete.
+for route in json.loads(Path("static/network.json").read_text()):
+    if not route["rail"]:
+        continue
+    line = route["line"]
+    mapped = union_all([path.buffer(35) for path, served, _ in tracks if line in served])
+    scale = 10 ** route["places"]
+    for path in route["paths"]:
+        points = []
+        x = y = 0
+        for dx, dy in zip(path[::2], path[1::2], strict=True):
+            x += dx
+            y += dy
+            points.append(local(x / scale, y / scale))
+        for segment in getattr((diff := LineString(points).difference(mapped)), "geoms", [diff]):
+            if segment.length > 5:
+                add(segment, line, "fallback")
+
+
+def write(name, data):
+    Path("static", name).write_text(json.dumps(data, separators=(",", ":")) + "\n")
+
+
+write("rail-infrastructure.json", dict(type="FeatureCollection", features=features))
+# Associate amenities only with a nearby mapped stop, never across an intersection.
+tree = STRtree([s[0] for s in stops])
+streets = STRtree(roads)
+bus = json.loads(Path("static/bus-stops.json").read_text())
+x = y = 0
+amenities = {}
+for dx, dy in zip(bus["x"], bus["y"], strict=True):
+    x += dx
+    y += dy
+    point = Point(local(x / 1e5, y / 1e5))
+    stop, shelter, bench = stops[tree.nearest(point)]
+    if point.distance(stop) > 10 or not (shelter or bench):
+        continue
+    road = roads[streets.nearest(stop)]
+    d = road.project(stop)
+    a, b = [road.interpolate(max(0, d + v)) for v in [-4, 4]]
+    angle = math.atan2(b.y - a.y, b.x - a.x)
+    amenities[f"{x},{y}"] = [round(math.degrees(angle)), int(shelter), int(bench)]
+write("stop-furniture.json", amenities)

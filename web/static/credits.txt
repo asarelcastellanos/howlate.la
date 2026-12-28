@@ -128,6 +128,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+Street-level transit layers
+
+Rail geometry and stop furniture © OpenStreetMap contributors, via BBBike.
+The derived databases rail-infrastructure.json and stop-furniture.json are
+available under the Open Database License 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+https://download.bbbike.org/osm/bbbike/LosAngeles/
+Metro route shapes supply bus corridors and fill gaps in rail coverage.
+The map style hides the original transit tracks where the custom layers apply.
+
+
 Code
 
 HowLate.LA's own code is under the MIT License.

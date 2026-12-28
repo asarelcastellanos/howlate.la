@@ -103,3 +103,27 @@ test('bus artwork, search and map routes use the same Metro colors',()=>{
     expect(network.features.find(f=>f.properties.line===line)?.properties.color).toBe(expected);
   }
 });
+
+test('street detail preserves the Pico island and both Expo Park side platforms',()=>{
+  const rail=read('rail-infrastructure.json');
+  const decks=rail.features.filter((f:{properties:{kind:string}})=>f.properties.kind==='deck');
+  const near=(x:number,y:number)=>decks.filter((f:{geometry:{coordinates:number[][][]}})=>{
+    const [lon,lat]=f.geometry.coordinates[0][0];
+    return Math.hypot(lon-x,lat-y)<.001;
+  });
+  expect(near(-118.26616,34.04070)).toHaveLength(1);
+  expect(near(-118.28570,34.018235)).toHaveLength(2);
+  expect(read('stop-furniture.json')['-11825041,3405044'].slice(1)).toEqual([1,1]);
+});
+
+test('bus corridors collapse parallel trips and preserve the downtown network',()=>{
+  const corridors=read('bus-corridors.json');
+  expect(corridors.type).toBe('MultiLineString');
+  const paths:number[][][]=corridors.coordinates;
+  expect(paths.every(path=>path.length>1)).toBe(true);
+  expect(paths.some(path=>path.some(([x,y])=>Math.hypot(x+118.25041,y-34.05044)<.002))).toBe(true);
+  const length=(lines:number[][][])=>lines.reduce((sum,line)=>sum+line.slice(1).reduce(
+    (total,[x,y],i)=>total+Math.hypot(x-line[i][0],y-line[i][1]),0),0);
+  const bus=unpackNetwork(read('network.json')).features.filter(f=>!f.properties.rail);
+  expect(length(paths)).toBeLessThan(length(bus.flatMap(f=>f.geometry.coordinates))*.8);
+});

@@ -73,3 +73,18 @@ wrangler pages deploy build --project-name howlate-la --branch preview
 ```
 
 Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la --env <environment>`.
+
+## Street-level transit detail
+
+At zoom 16 the map replaces schematic rail lines with track geometry, platform footprints and dashed tunnels. At zoom 18 it adds raised rails, stop signs and mapped benches and shelters. Decks, shelters and signs use illustrative dimensions. The map does not model bridge heights. Metro's shapes fill gaps outside the regional extract. The all-routes view groups parallel bus paths within 13 metres. Filtering restores individual Metro shapes.
+
+For local reviews open `/?place=pico#map`, `/?place=usc#map` or `/?place=hill#map` in the dev server. These camera presets do not ship in production.
+
+Regenerate from the [BBBike Los Angeles extract](https://download.bbbike.org/osm/bbbike/LosAngeles/) after updating route data. The checked-in files use the December 26, 2026 extract. Run with Python 3.14, osmium 4.4 and Shapely 2.2.
+
+```sh
+python scripts/infrastructure.py /path/to/LosAngeles.osm.pbf
+python scripts/corridors.py
+```
+
+Rail geometry and furniture data come from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL 1.0. Furniture matches use the nearest mapped bus stop within 10 metres. An absent shelter on this map does not establish that a stop lacks shade.

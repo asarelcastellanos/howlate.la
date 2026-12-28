@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
-  import type { Map, GeoJSONSource } from 'maplibre-gl';
+  import type { Map, GeoJSONSource, ExpressionSpecification } from 'maplibre-gl';
   import routes from '../routes.json';
 
   import type { Stop } from '../details';
@@ -302,6 +302,17 @@
     const signal = controller.signal;
     let map: Map | undefined;
 
+    let grouped=false;
+    let tracksReady=false;
+    function routePaint(focus?:string) {
+      if (!map) return;
+      const group=grouped && allEnabled && !focus;
+      map.setLayoutProperty('corridors','visibility',group?'visible':'none');
+      const bus:number|ExpressionSpecification=focus ? ['case',['==',['get','line'],focus],.8,.08] : group ? 0 : activeLines.size===1 ? 1 : .55;
+      // Keep the GTFS lines as hit targets and as fallback until the detailed tiles arrive.
+      map.setPaintProperty('routes','line-opacity',['step',['zoom'],
+        ['case',['get','rail'],1,bus],16,['case',['get','rail'],tracksReady?0:1,bus]]);
+    }
     let fleet:Vehicle[] = [];
     type Paths = globalThis.Map<string,number[][][]>;
     let routePaths:Promise<Paths>;
@@ -377,7 +388,7 @@
       map.stop();
       if (mesh) map.setFilter('vehicles',['!=',['get','id'],vehicle.id]);
       else loadMesh();
-      map.setPaintProperty('routes','line-opacity',['case',['==',['get','line'],vehicle.line],0.8,0.08]);
+      routePaint(vehicle.line);
       map.setLayoutProperty('vehicles-halo','visibility','none');
       syncBuildingsVisibility(false);
       const target = chasePose(vehicle,clock());
@@ -392,7 +403,7 @@
       model=undefined;
       map.stop();
       map.setFilter('vehicles',null);
-      map.setPaintProperty('routes','line-opacity',activeLines.size===1 ? 1 : ['case',['get','rail'],1,0.55]);
+      routePaint();
       map.setLayoutProperty('vehicles-halo','visibility','visible');
       syncBuildingsVisibility(view3d);
       if (full && !closing) map.easeTo({zoom:returnZoom,pitch:view3d?56:0,bearing:0,duration:duration()});
@@ -820,13 +831,22 @@
       }
       routesLoaded(network);
 
+      // The route layer owns transit rails. Preserve unrelated freight railways.
+      style.layers=style.layers.filter((layer:{id:string})=>!layer.id.startsWith('railway_transit'));
       style.sources = {
+        corridors:{type:'geojson',data:'/bus-corridors.json'},
         ...style.sources,
         metro: {type:'geojson',data},
         'user-location': {type:'geojson',data:{type:'FeatureCollection',features:[]}},
         vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
       };
 
+      const corridorsLayer = {
+        id:'corridors',type:'line',source:'corridors',
+        layout:{'line-join':'round','line-cap':'round'},
+        paint:{'line-color':'#dc8650','line-opacity':.76,
+          'line-width':['interpolate',['linear'],['zoom'],9,.7,14,2,18,4,21,6]},
+      };
       const routesLayer = {
         id:'routes',type:'line',source:'metro',
         layout:{'line-join':'round','line-cap':'round','line-sort-key':['case',['get','rail'],1,0]},
@@ -847,7 +867,7 @@
       };
       const labelIndex = style.layers.findIndex((l: {type?:string}) => l.type === 'symbol');
       const insertAt = labelIndex >= 0 ? labelIndex : style.layers.length;
-      style.layers.splice(insertAt, 0, routesLayer, buildings3dLayer);
+      style.layers.splice(insertAt, 0, corridorsLayer, routesLayer, buildings3dLayer);
       style.layers.push(
         {id:'user-halo',source:'user-location',type:'circle',paint:{
           'circle-color':'#1a73e8','circle-opacity':0.18,'circle-radius':18}},
@@ -902,6 +922,15 @@
         else console.error(event.error);
       });
       view.on('sourcedata', event => {
+        if (ready && event.isSourceLoaded && (event.sourceId==='trackwork' || event.sourceId==='corridors')) {
+          if (event.sourceId==='trackwork' && !tracksReady) {
+            tracksReady=true;
+            routePaint(chasing ? selected?.line : undefined);
+          } else if (event.sourceId==='corridors' && !grouped) {
+            grouped=true;
+            routePaint(chasing ? selected?.line : undefined);
+          }
+        }
         if (basemapNote && event.sourceId === 'openmaptiles' && event.tile) basemapNote = '';
       });
       // 'load' waits for every basemap tile in view. Routes, vehicles and controls need only the style.
@@ -910,6 +939,7 @@
         runtime.registerVehicleIcons(view);
         status = '';
         ready = true;
+        grouped=view.isSourceLoaded('corridors');
         const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,hint=>stopHint=hint);
         updateUserDot();
         updateFollowHalo();
@@ -953,7 +983,7 @@
           const single = activeLines.size === 1;
           view.setFilter('routes', allEnabled ? null : ['in', ['get', 'line'], ['literal', [...activeLines]]]);
           view.setPaintProperty('routes','line-width', single ? 5 : ['case',['get','rail'],4,1.5]);
-          if (!chasing) view.setPaintProperty('routes','line-opacity', single ? 1 : ['case',['get','rail'],1,0.55]);
+          routePaint(chasing ? selected?.line : undefined);
           if (!full) {
             view3d = false;
             bearing = 0;
@@ -964,6 +994,22 @@
           if (openingMap) {
             openingMap = false;
             if (allEnabled) {
+              if (import.meta.env.DEV) {
+                const place=new URLSearchParams(location.search).get('place');
+                const views:Record<string,[number,number,number,number]>={
+                  pico:[-118.26616,34.04070,19.5,-38],
+                  usc:[-118.28570,34.018235,19.3,12],
+                  hill:[-118.25041,34.05044,21,128],
+                };
+                if (place && Object.hasOwn(views,place)) {
+                  const [x,y,zoom,bearing]=views[place];
+                  view.stop().jumpTo({center:[x,y],zoom:mobile && place!=='hill' ? zoom-1 : zoom,bearing,pitch:54});
+                  view3d=true;
+                  syncBuildingsVisibility(true);
+                  stopView.update();
+                  return;
+                }
+              }
               view.stop().jumpTo(downtown);
               // Let downtown render before a cached permission can move the camera.
               const request = locationRequest;
@@ -985,7 +1031,7 @@
           stopView.update();
         };
         applyFilter(true);
-        if (view3d) {
+        if (view3d && !view.getPitch()) {
           syncBuildingsVisibility(true);
           view.easeTo({ pitch: 56, bearing: -18, zoom: Math.max(view.getZoom(), 15), duration: duration() });
         }
