@@ -28,8 +28,8 @@ export function stopLayer(
   map.addSource('stops',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({id:'stops',source:'stops',type:'circle',paint:{
     'circle-color':'white','circle-radius':['interpolate',['linear'],['zoom'],
-      12,6,14,['case',['get','rail'],7,4],16,['case',['get','rail'],8,5],
-      19,['case',['get','rail'],5,3]],
+      12,7,14,['case',['get','rail'],8,5],16,['case',['get','rail'],9,6],
+      19,['case',['get','rail'],6,4]],
     'circle-stroke-width':2,'circle-stroke-color':['case',['get','rail'],'#1c2025','#d84a09']
   }},'vehicles-halo');
   const structures=infrastructure(map,signal,hasLine,level);
@@ -88,8 +88,8 @@ export function stopLayer(
       const markers=visible.filter(index=>{
         const [lng,lat]=at(index).point;
         const {x,y}=map.project([lng,lat]);
-        const r=index<stations.length ? 11 : 8;
-        const col=Math.floor(x/22),row=Math.floor(y/22);
+        const r=index<stations.length ? 12 : 9;
+        const col=Math.floor(x/24),row=Math.floor(y/24);
         for(let i=col-1;i<=col+1;i++) for(let j=row-1;j<=row+1;j++) {
           if(cells.get(i+','+j)?.some(p=>Math.hypot(p.x-x,p.y-y)<r+p.r)) return false;
         }

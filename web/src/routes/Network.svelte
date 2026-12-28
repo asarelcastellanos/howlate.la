@@ -597,17 +597,11 @@
       else map.zoomOut({ duration: duration() * 0.5 });
     };
 
-    // Compensate for foreshortening in the tilted overview.
-    function iconSize(tilted:boolean):ExpressionSpecification {
-      if (tilted) return ['interpolate',['linear'],['zoom'],9,.42,12,1,14,1.5,16,1.73,19,1.18];
-      // Keep the overhead icons legible as the underlying streets shrink.
-      return ['interpolate',['linear'],['zoom'],9,.56,12,1.04,14,1.38,16,1.49,19,1.18];
-    }
-
     function syncBuildingsVisibility(show: boolean) {
       if (!map || !ready || !map.getLayer('buildings-3d')) return;
       // Keep the surrounding blocks in view without screening the vehicle.
-      map.setLayoutProperty('vehicles','icon-size',iconSize(show));
+      map.setLayoutProperty('vehicles','icon-size',rt.vehicleSize(show));
+      map.setLayoutProperty('vehicles-halo','icon-size',rt.vehicleSize(show,true));
       map.setPaintProperty('buildings-3d','fill-extrusion-opacity-transition',
         {duration:reduced.matches ? 0 : 240});
       map.setPaintProperty('buildings-3d','fill-extrusion-opacity',show ? chasing ? .18 : .58 : 0);
@@ -931,10 +925,12 @@
           'circle-color':'#1a73e8','circle-opacity':0.18,'circle-radius':18}},
         {id:'user-dot',source:'user-location',type:'circle',paint:{
           'circle-color':'#1a73e8','circle-stroke-color':'#ffffff','circle-stroke-width':2.5,'circle-radius':6.5}},
-        {id:'vehicles-halo',source:'vehicles',type:'circle',filter:['==',['get','id'],''],paint:{
-          'circle-color':['get','color'],'circle-opacity':0.24,
-          'circle-stroke-color':['get','color'],'circle-stroke-width':2,
-          'circle-radius':['interpolate',['linear'],['zoom'],9,16,14,34,17,36]}},
+        {id:'vehicles-halo',source:'vehicles',type:'symbol',filter:['==',['get','id'],''],layout:{
+          'icon-image':['concat','halo-',['get','icon']],
+          'icon-allow-overlap':true,'icon-ignore-placement':true,
+          'icon-rotation-alignment':'map','icon-pitch-alignment':'map',
+          'icon-rotate':['coalesce',['get','heading'],0],
+          'icon-size':runtime.vehicleSize(view3d,true)}},
         {id:'vehicles',source:'vehicles',type:'symbol',layout:{
           'icon-image':['get','icon'],
           'icon-allow-overlap':true,
@@ -942,7 +938,7 @@
           'icon-rotation-alignment':'map',
           'icon-pitch-alignment':'map',
           'icon-rotate':['coalesce',['get','heading'],0],
-          'icon-size':iconSize(view3d)},
+          'icon-size':runtime.vehicleSize(view3d)},
           paint:{'icon-opacity':['get','alpha']}},
       );
 

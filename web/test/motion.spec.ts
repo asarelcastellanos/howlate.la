@@ -109,12 +109,12 @@ test('hero entrance runs once, aligns the line picker and respects reduced motio
 
 test('zooming out enlarges vehicles without separating the train cars',async()=>{
   const {modelScale,trainCars}=await import('../src/motion');
-  expect(modelScale(20,false)).toBe(1);
-  expect(modelScale(19,true)).toBe(1);
+  expect(modelScale(20,false)).toBe(1.22);
+  expect(modelScale(19,true)).toBe(1.1);
   expect(modelScale(18,false)).toBeGreaterThan(1);
-  expect(modelScale(12,false)).toBeCloseTo(3.92);
+  expect(modelScale(12,false)).toBeCloseTo(4.7824,3);
   const scale=modelScale(16,true);
-  expect(scale).toBeCloseTo(2.016,3);
+  expect(scale).toBeCloseTo(2.2176,3);
   const motion=advance(matchTrack([[[0,0],[.002,0]]],[.001,0])!,100,100)!;
   const [rear,front]=trainCars(motion,100,scale);
   expect((front.point[0]-rear.point[0])*92300).toBeCloseTo(18*scale);

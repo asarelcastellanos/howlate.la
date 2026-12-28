@@ -155,7 +155,7 @@ export function opacity(age:number) {
 export function modelScale(zoom:number,rail:boolean) {
   const distance=Math.max(0,19-zoom);
   const boost=1+.12*Math.min(1,distance);
-  return boost*Math.min(rail ? 1.8 : 3.5, 2**(distance*.73));
+  return (rail ? 1.1 : 1.22)*boost*Math.min(rail ? 1.8 : 3.5, 2**(distance*.73));
 }
 
 // The feed supplies one fix per train. Treat it as the joint between two

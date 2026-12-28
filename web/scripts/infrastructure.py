@@ -237,27 +237,33 @@ def draw_platform(platform, lines, covered):
     interior = platform.buffer(-0.85)
     for x in (-14, 0, 14):
         width = next(
-            (w for w in [2.7, 2.2, 1.7, 1.3] if interior.covers(footprint(x, 12, w))), None
+            (
+                w
+                for w in [3.1, 2.7, 2.45, 2.2, 1.95, 1.7, 1.5, 1.3]
+                if interior.covers(footprint(x, 12, w))
+            ),
+            None,
         )
         if not covered or width is None:
             continue
+        span = 12.8 if interior.covers(footprint(x, 12.8, width)) else 12
         for dx in (-4, 4):
             post = footprint(x + dx, 0.35, 0.48).buffer(-0.16).buffer(0.16, quad_segs=4)
-            add(post, lines, "canopy", base=1, height=4.62, color="#344c5c")
+            add(post, lines, "canopy", base=1, height=4.98, color="#344c5c")
             add(
                 footprint(x + dx, 0.24, width * 0.82),
                 lines,
                 "canopy",
-                base=4.12,
-                height=4.32,
+                base=4.46,
+                height=4.68,
                 color="#607986",
             )
-        roof = footprint(x, 12, width)
+        roof = footprint(x, span, width)
         add(
             roof,
             lines,
             "station-roof",
-            vault=[*lnglat(roof.centroid.x, roof.centroid.y), angle, 12, width, 4.24, 0.33, 0.15],
+            vault=[*lnglat(roof.centroid.x, roof.centroid.y), angle, span, width, 4.58, 0.4, 0.18],
         )
 
 
@@ -299,9 +305,9 @@ for i, (key, point) in enumerate(points.items()):
     if (point.x - a.x) * -math.sin(angle) + (point.y - a.y) * math.cos(angle) < 0:
         angle += math.pi
     bearing = round(math.degrees(angle)) % 360
-    neighbors = poles.query(point, predicate="dwithin", distance=35)
-    if any(j in reserved and point.distance(points_list[j]) < 2.4 for j in neighbors) or len(
-        obstacles.query(point, predicate="dwithin", distance=1.2)
+    neighbors = poles.query(point, predicate="dwithin", distance=48)
+    if any(j in reserved and point.distance(points_list[j]) < 3.4 for j in neighbors) or len(
+        obstacles.query(point, predicate="dwithin", distance=1.7)
     ):
         amenities[key] = [bearing, 0, 0, 0]
         continue
@@ -309,9 +315,9 @@ for i, (key, point) in enumerate(points.items()):
     side = 1
     if shelter or bench:
         for side in (1, -1):
-            # Union of layouts at scales 1 through 3, with a safety margin.
-            end = 16 if shelter else 12.2
-            area = box(1.15, -0.25, end, 6.25)
+            # Union of layouts at scales 1 through 4.25, with a safety margin.
+            end = 22.5 if shelter else 17
+            area = box(1.15, -0.25, end, 8.8)
             area = affinity.scale(area, xfact=side, origin=(0, 0))
             area = affinity.translate(
                 affinity.rotate(area, bearing, origin=(0, 0)), point.x, point.y
@@ -321,7 +327,7 @@ for i, (key, point) in enumerate(points.items()):
             if any(
                 j != i
                 and (
-                    area.distance(points_list[j]) < 1.15
+                    area.distance(points_list[j]) < 1.65
                     or (j in reserved and area.intersects(reserved[j]))
                 )
                 for j in neighbors

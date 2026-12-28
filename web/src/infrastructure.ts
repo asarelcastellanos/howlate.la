@@ -149,10 +149,13 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   });
 
   function streetStops() {
-    if (signal.aborted || map.getZoom()<15.5) return;
+    if (signal.aborted || map.getZoom()<15) return;
     const features:Solid[]=[];
     shelters=[];
-    const scale=Math.min(3,2**(.83*Math.max(0,19-map.getZoom())));
+    // Grow smoothly toward a legible silhouette at neighborhood scale.
+    // The generator reserves space for the full 4.25x footprint.
+    const zoom=map.getZoom();
+    const scale=Math.min(4.25,1.7*2**((19-zoom)*(zoom<19 ? .64 : .18)));
     for (const {point:[x,y],rail} of visible) {
       if (rail) continue;
       const [angle,shelter,bench,side]=furniture?.[[Math.round(x*1e5),Math.round(y*1e5)].join(',')] ?? [0,0,0,1];
@@ -193,7 +196,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     }
     if (!map.getSource('street-stops')) {
       map.addSource('street-stops',{type:'geojson',data:{type:'FeatureCollection',features:[]},maxzoom:21,tolerance:0});
-      structures('stop-signs','street-stops',15.5);
+      structures('stop-signs','street-stops',15);
     }
     map.getSource<GeoJSONSource>('street-stops')?.setData({type:'FeatureCollection',features});
   }
@@ -202,7 +205,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     rails();
     steel();
     visible=stops;
-    if (map.getZoom()<15.5 || loading) return;
+    if (map.getZoom()<15 || loading) return;
     if (furniture) return streetStops();
     if (!stops.some(s=>!s.rail)) return;
     loading=true;
