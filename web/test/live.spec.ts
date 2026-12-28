@@ -178,13 +178,13 @@ test('Retry on the failure card brings back routes and live vehicles without clo
   await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
   await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
   await expect(page.locator('.live-status i.down')).toBeVisible();
-  // Do not show a second Retry button in .gps while the failure card has its own.
-  await expect(page.locator('.gps').getByRole('button',{name:'Retry'})).toHaveCount(0);
+  // Do not show a second Retry button in the bar tray while the failure card has its own.
+  await expect(page.locator('.bar-tray').getByRole('button',{name:'Retry'})).toHaveCount(0);
   await mapStatus(page).getByRole('button',{name:'Retry'}).click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
   await expect(mapStatus(page)).toHaveCount(0);
   await expect(live(page)).toBeVisible();
-  await expect(page.locator('.gps').getByRole('button',{name:'Retry'})).toHaveCount(0);
+  await expect(page.locator('.bar-tray').getByRole('button',{name:'Retry'})).toHaveCount(0);
   await expect(page.locator('dialog.full')).toBeVisible();
 });
 
@@ -200,7 +200,7 @@ test('unavailable feed slows down after 15 seconds and Retry beside live status 
   };
   await open(page);
   const status = page.locator('.live-status');
-  const retry = page.locator('.gps').getByRole('button',{name:'Retry'});
+  const retry = page.locator('.bar-tray').getByRole('button',{name:'Retry'});
   await expect(status).toHaveText('Loading live vehicles…');
   await expect(status.locator('i.loading')).toBeVisible();
   await expect(retry).toHaveCount(0);
@@ -342,10 +342,10 @@ test('surface and underground views separate buses from trains without changing 
     ...bus(),[8,'805',Math.floor(Date.now()/1000),-118.251259,34.049316,1]
   ]}));
   await page.goto('/#map');
-  const level=page.getByLabel('Map level');
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+  await page.getByRole('button',{name:'Layers'}).click();
   for (const name of ['Underground','Surface','All levels']) {
-    await level.selectOption(name);
+    await page.getByRole('radio',{name}).click();
     await expect(vehicles(page)).toHaveAttribute('data-vehicles',name==='All levels'?'2':'1');
     await expect(page.locator('.filter-label')).toHaveText('All routes');
   }

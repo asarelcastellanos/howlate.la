@@ -123,7 +123,7 @@ test('Data Saver holds bus stops back until asked, and stations still appear',as
   await page.goto('/');
   await openMap(page);
   await expect(stopHint(page)).toContainText('Bus stops are off to save data');
-  await expect(page.getByRole('button',{name:'My location'})).toHaveClass(/active/,{timeout:15000});
+  await expect(page.getByRole('button',{name:'Near me'})).toHaveClass(/active/,{timeout:15000});
   await page.waitForTimeout(1200);
   expect(requests).toBe(0);
   // Rail stations ship with the map code, so the one under the rider still answers a tap.
@@ -238,7 +238,7 @@ for (const outcome of ['found','blocked','dismissed'] as const) {
     await fakeLocation(page,outcome==='found' ? 'granted' : outcome==='blocked' ? 'denied' : 'prompt');
     await page.goto('/');
     await openMap(page);
-    const locate = page.getByRole('button',{name:'My location'});
+    const locate = page.getByRole('button',{name:'Near me'});
     const note = page.locator('.map-note');
     await expect(note).toHaveText(outcome==='dismissed' ? 'Allow location access to find you…' : 'Finding your location…');
     await expect(note.locator('.spinner')).toBeVisible();
@@ -274,7 +274,7 @@ test('an unanswered location prompt stops the search after 15 seconds, and allow
   await page.clock.install();
   await page.goto('/');
   await openMap(page);
-  const locate = page.getByRole('button',{name:'My location'});
+  const locate = page.getByRole('button',{name:'Near me'});
   const note = page.locator('.map-note');
   await expect(note).toHaveText('Allow location access to find you…');
   await expect(locate).toHaveAttribute('aria-busy','true');

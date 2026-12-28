@@ -37,7 +37,9 @@ test('a shared view opens its level and offers manual copying without the clipbo
     Object.defineProperty(navigator,'clipboard',{value:undefined});
   });
   await page.goto('/?place=hill#map=20;v=-118.25,34.05,15,56,-18,1');
-  await expect(page.getByLabel('Map level')).toHaveValue('Surface');
+  await page.getByRole('button',{name:'Layers'}).click();
+  await expect(page.getByRole('radio',{name:'Surface'})).toHaveAttribute('aria-checked','true');
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('Toggle 3D view')).toHaveAttribute('aria-pressed','true');
   await page.getByLabel('Share map').click();
   await expect(page.getByLabel('Copy map link')).toHaveValue(/\/#map=20;v=-118.250000,34.050000,15.000,56.00,-18.00,1$/);

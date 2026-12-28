@@ -33,7 +33,7 @@ Trip timetables are separate, because Metro replaces its rail schedule every wee
 python3 scripts/trips.py gtfs_rail.zip gtfs_bus.zip
 ```
 
-This writes one file per line to `static/trips/`. `src/arrivals.ts` matches a live vehicle's trip ID and position to that file to find its next stops and how late it runs. A vehicle standing at its first stop before departure counts as waiting, not early. A trip missing from the file, or a report far from its route or times, has no status.
+This writes one file per line to `static/trips/`. `src/arrivals.ts` matches a live vehicle's trip ID and position to that file to find its next stops and how late it runs. A vehicle standing at its first stop before departure counts as waiting, not early. A trip missing from the file, or a report far from its route or times, has no status. Selecting a vehicle on the map loads its line's timetable on demand, once per line per visit, and opens a ride panel showing its destination, lateness or departure wait, progress between stops, upcoming stop times in Los Angeles time, and an expandable whole-line list. Passed stops show their scheduled times only.
 
 Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
@@ -94,7 +94,7 @@ The map enlarges vehicles and stop furniture at wider zooms. Overhead icons blen
 
 The generator pairs nearby, parallel tunnel mouths into a single entrance. The track geometry comes from OpenStreetMap. The walls and covers illustrate the [Regional Connector portals](https://libraryarchives.metro.net/dpgtl/StatusReports/2015-january-regional-connector-transit-corridor.pdf), [Expo trench](https://libraryarchives.metro.net/dpgtl/employeenews/mymetro/20080800-mta-report-august-2008.pdf) and [Crenshaw/LAX segments](https://boardarchives.metro.net/Items/2014/05_May/20140522rbmitem36.pdf). The beds continue through the portal at map elevation. The translucent cover darkens them, and the covered part of each train takes on its line color with a light outline. A selected train reports its mapped tunnel and shared service from the nearest track on its own line.
 
-The level selector separates street traffic from tunnels without changing route filters. All levels draws buses with a white casing above the tunnel cover. Surface hides underground tracks and stops. Underground removes surface traffic and lightens the tunnel cover. These are visual layers, not measured depths. A shared curved roof mesh spans portal openings, station platforms and bus shelters.
+The bottom bar groups Near me, the Los Angeles clock and live status dot, Layers, Explore, Share, and the 2D/3D switch, while keeping the route filter at top left and zoom and reset north on the right. Layers toggles Rail, Busways, Rapid, and Local with live vehicle counts when positions are available, shares state with the route filter, and holds the level selector (All levels, Surface, Underground). All levels draws buses with a white casing above the tunnel cover. Surface hides underground tracks and stops. Underground removes surface traffic and lightens the tunnel cover. These are visual layers, not measured depths. A shared curved roof mesh spans portal openings, station platforms and bus shelters.
 
 Review Wilshire/Vermont at `/?place=ktown#map`, the shared downtown tracks at `/?place=shared#map` and entrances at `/?place=flower#map`, `/?place=tokyo#map`, `/?place=crenshaw#map` and `/?place=airport#map`.
 
