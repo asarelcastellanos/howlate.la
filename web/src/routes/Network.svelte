@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { badgeColor, darkBadgeInk } from '../badge';
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import type { Map, GeoJSONSource, ExpressionSpecification } from 'maplibre-gl';
@@ -139,10 +140,10 @@
     .map(r => ({
       line: r.line,
       rail: r.rail,
-      color: r.color,
+      color: badgeColor(r.color),
       description: r.description,
       layer: layerFor(r),
-      darkInk: r.rail ? !['A', 'B', 'D'].includes(r.line) : !busColors.rapidLines.includes(r.line),
+      darkInk: darkBadgeInk(r.line),
     }))
     .sort((a, b) =>
       layerOrder[a.layer] - layerOrder[b.layer] ||
@@ -1638,7 +1639,7 @@
       {/if}
       {#if tour}
         <div class="tour-caption" aria-live="off">
-          <span class={['route-tag',{rail:tour.rail,dark:tour.rail ? !['A','B','D'].includes(tour.line) : !busColors.rapidLines.includes(tour.line)}]} style={`--badge:${tour.color}`}>{tour.line}</span>
+          <span class={['route-tag',{rail:tour.rail,dark:darkBadgeInk(tour.line)}]} style={`--badge:${badgeColor(tour.color)}`}>{tour.line}</span>
           {tour.text}
         </div>
       {/if}

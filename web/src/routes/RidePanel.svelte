@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { badgeColor } from '../badge';
   import { tick, untrack } from 'svelte';
   import { ChevronDown, Share2, X } from '@lucide/svelte';
   import type { RideView } from '../ridePanel';
@@ -108,7 +109,7 @@
   </button>
 
   <div class="ride-head">
-    <span class={['ride-badge', { rail: ride.rail, dark: ride.darkInk }]}>{ride.line}</span>
+    <span style:--badge={badgeColor(ride.color)} class={['ride-badge', { rail: ride.rail, dark: ride.darkInk }]}>{ride.line}</span>
     <div class="ride-titles">
       <h2 id="ride-title">{ride.title}</h2>
       <div class="ride-sub">{ride.subtitle}</div>

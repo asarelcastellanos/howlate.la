@@ -1,3 +1,4 @@
+import { darkBadgeInk } from './badge';
 import { tripStatus, type Timetable, type TripStatus } from './arrivals';
 import busColors from './busColors.json' with { type: 'json' };
 import type { Vehicle } from './live';
@@ -53,11 +54,6 @@ export function vehicleKind(line: string, rail: boolean): VehicleKind {
   if (line === 'G' || line === 'J') return 'Busway';
   if (busColors.rapidLines.includes(line)) return 'Rapid';
   return 'Local';
-}
-
-export function darkBadgeInk(line: string, rail: boolean) {
-  if (rail) return !['A', 'B', 'D'].includes(line);
-  return !busColors.rapidLines.includes(line);
 }
 
 export function formatLateness(status: TripStatus): { text: string; tone: LatenessTone } {
@@ -143,7 +139,7 @@ export function buildRideView(
   nowMs: number,
 ): RideView {
   const kind = vehicleKind(vehicle.line, vehicle.rail);
-  const darkInk = darkBadgeInk(vehicle.line, vehicle.rail);
+  const darkInk = darkBadgeInk(vehicle.line);
   const status = table && vehicle.trip
     ? tripStatus(table, vehicle.trip, vehicle.point, vehicle.time)
     : undefined;

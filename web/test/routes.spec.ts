@@ -95,7 +95,8 @@ test('Shortcuts stay in place while typing and bus suggestions open the map, inc
   const initial = await positions();
   const rapid = page.getByRole('option', {name:/Line 720/});
   const local = page.getByRole('option', {name:/Line 20 /});
-  await expect(local.locator('b')).toHaveCSS('background-color','rgb(232, 119, 34)');
+  await expect(local.locator('b')).toHaveCSS('background-color','rgb(191, 86, 0)');
+  await expect(local.locator('b')).toHaveCSS('color','rgb(255, 255, 255)');
   await expect(rapid.locator('b')).toHaveCSS('background-color','rgb(191, 13, 62)');
   expect(await positions()).toEqual(initial);
   await rapid.click();

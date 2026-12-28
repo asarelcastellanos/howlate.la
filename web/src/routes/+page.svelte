@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { badgeColor, darkBadgeInk } from '../badge';
   import { tick } from 'svelte';
   import Transit from "./Transit.svelte";
   import { ArrowDown } from '@lucide/svelte';
@@ -224,8 +225,8 @@
 </svelte:head>
 <svelte:window bind:innerWidth={width} onkeydown={e => { if (e.key === 'Escape') menu = false; }}/>
 {#snippet badge(r: typeof routes[number])}
-  <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:r.rail ? ['C','E','K'].includes(r.line) : r.line === 'J'}]}
-    style:--badge={r.color}>{r.line}</b>
+  <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:darkBadgeInk(r.line)}]}
+    style:--badge={badgeColor(r.color)}>{r.line}</b>
 {/snippet}
 <header>
   <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>

@@ -520,25 +520,26 @@
               </li>
             {/each}
           </ul>
-
-          <div class="layers-levels-wrap">
-            <h3>Level</h3>
-            <div class="layers-levels" role="radiogroup" aria-label="Map level">
-              {#each levelOptions as opt (opt)}
-                <button
-                  type="button"
-                  role="radio"
-                  class={{ active: level === opt }}
-                  aria-checked={level === opt}
-                  onclick={() => onLevelChange(opt)}
-                >
-                  {opt}
-                </button>
-              {/each}
-            </div>
-          </div>
         {/if}
       </div>
+      {#if !searching && !activeLayer}
+        <div class="layers-levels-wrap">
+          <h3>Level</h3>
+          <div class="layers-levels" role="radiogroup" aria-label="Map level">
+            {#each levelOptions as opt (opt)}
+              <button
+                type="button"
+                role="radio"
+                class={{ active: level === opt }}
+                aria-checked={level === opt}
+                onclick={() => onLevelChange(opt)}
+              >
+                {opt}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
     </div>
   {/if}
 

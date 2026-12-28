@@ -1,9 +1,9 @@
+import { darkBadgeInk } from '../src/badge';
 import { test, expect, type Page } from '@playwright/test';
 import type { Timetable } from '../src/arrivals';
 import {
   buildRideView,
   createTimetableLoader,
-  darkBadgeInk,
   formatCountdown,
   formatLaTime,
   formatLateness,
@@ -63,10 +63,10 @@ test('lateness wording, waiting, countdowns and badge contrast', () => {
   expect(vehicleKind('720', false)).toBe('Rapid');
   expect(vehicleKind('20', false)).toBe('Local');
   expect(vehicleKind('G', false)).toBe('Busway');
-  expect(darkBadgeInk('A', true)).toBe(false);
-  expect(darkBadgeInk('E', true)).toBe(true);
-  expect(darkBadgeInk('720', false)).toBe(false);
-  expect(darkBadgeInk('20', false)).toBe(true);
+  expect(darkBadgeInk('A')).toBe(false);
+  expect(darkBadgeInk('E')).toBe(true);
+  expect(darkBadgeInk('720')).toBe(false);
+  expect(darkBadgeInk('20')).toBe(false);
 });
 
 test('timetable loader caches successes and retries failures on the next open', async () => {

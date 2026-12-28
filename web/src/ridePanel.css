@@ -14,7 +14,7 @@
 .ride-badge {
   flex-shrink:0; display:grid; place-items:center;
   min-width:34px; height:34px; padding:0 7px; border-radius:8px;
-  background:var(--line); color:white;
+  background:var(--badge); color:white;
   font-size:15px; font-weight:700; letter-spacing:-.02em;
 }
 .ride-badge.rail { width:34px; min-width:34px; padding:0; border-radius:50% }
@@ -69,7 +69,7 @@
   font-size:11px; font-weight:500; color:#52575d;
 }
 .ride-leg-names span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.ride-leg-names span:last-child { text-align:right; color:var(--ink); font-weight:600 }
+.ride-leg-names span:last-child { flex-shrink:0; max-width:calc(100% - 36px); text-align:right; color:var(--ink); font-weight:600 }
 .ride-stops-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-shrink:0 }
 .ride-stops-head h3 {
   margin:0; font-size:11px; font-weight:700; text-transform:uppercase;
@@ -364,7 +364,7 @@ button.ride-stop-btn:hover { background:#f2f4f6 }
 }
 .layers-empty p { margin:0; font-size:13px; font-weight:500; color:#52575d }
 
-.layers-levels-wrap { display:flex; flex-direction:column; gap:6px; padding-top:10px; border-top:1px solid var(--rule) }
+.layers-levels-wrap { flex-shrink:0; display:flex; flex-direction:column; gap:6px; padding-top:10px; border-top:1px solid var(--rule) }
 .layers-levels-wrap h3 {
   margin:0; font-size:11px; font-weight:700; text-transform:uppercase;
   letter-spacing:.06em; color:#52575d;
@@ -437,6 +437,7 @@ button.ride-stop-btn:hover { background:#f2f4f6 }
   .bar-clock { padding:0 8px; font-size:12px; gap:5px }
 
   .layers-panel { max-height:min(460px, calc(100dvh - 202px)); padding:10px 14px; gap:8px }
+  .layers-panel:has(.layers-levels) { max-height:calc(100dvh - 132px) }
   .layers-scroll { gap:8px }
   .layers-back,.layers-action,.group-chip,.layer-open,.line-only,.layers-levels button { min-height:44px }
   .layer-open { padding:4px 8px }
@@ -445,6 +446,10 @@ button.ride-stop-btn:hover { background:#f2f4f6 }
   .layers-search-clear { width:38px; height:38px; right:3px }
   .line-toggle { min-height:44px }
   .tray-dismiss { width:40px; height:40px; margin:-6px -8px -6px 0 }
+}
+@media(max-height:480px) {
+  .layers-panel:has(.layers-levels) { overflow-y:auto; max-height:calc(100dvh - 104px) }
+  .layers-scroll:has(.layers-list) { flex-shrink:0; overflow:visible }
 }
 @media(max-width:350px) {
   .layers-panel { gap:6px; padding:10px 12px }

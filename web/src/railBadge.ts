@@ -1,10 +1,7 @@
+import { badgeInk } from './badge';
 import routes from './routes.json' with {type:'json'};
 
 const colors=new Map(routes.filter(route=>route.rail).map(route=>[route.line,route.color]));
-
-export function badgeInk(line:string) {
-  return line==='A'?'#fff':'#000';
-}
 
 export function badge(ctx:CanvasRenderingContext2D,line:string,x:number,y:number) {
   ctx.beginPath();
