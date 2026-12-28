@@ -156,8 +156,21 @@ export function modelScale(zoom:number,rail:boolean) {
   const boost=1+.12*Math.min(1,distance);
   const street=(rail ? 1.1 : 1.22)*boost*Math.min(rail ? 1.8 : 3.5, 2**(distance*.73));
   const metersPerPixel=64900/2**zoom;
-  const length=Math.max(12,Math.min(16,zoom+2));
-  return Math.max(street,metersPerPixel*length*(rail ? 1.65/36 : 1/12));
+  const wide=overviewWeight(zoom);
+  const length=Math.min(48,18+5.6*Math.max(0,zoom-9));
+  // Leave gaps between buses in the citywide view so shared streets stay legible.
+  const busLength=Math.min(48,18+4*Math.max(0,zoom-10)+4*Math.max(0,zoom-11));
+  const overview=metersPerPixel*(rail ? length*1.45/36 : busLength/12);
+  return street+(overview-street)*wide;
+}
+
+export function overviewWeight(zoom:number) {
+  const t=Math.max(0,Math.min(1,16-zoom));
+  return t*t*(3-2*t);
+}
+
+export function modelWidth(zoom:number,rail:boolean) {
+  return 1+overviewWeight(zoom)*(rail?3.25:.75);
 }
 
 // The feed supplies one fix per train. Treat it as the joint between two

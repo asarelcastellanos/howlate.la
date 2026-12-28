@@ -359,7 +359,7 @@
     function pose(vehicle:Vehicle, now:number, age:number,x:number,y:number):VehiclePose {
       const course = rt.heading(vehicle.motion,now);
       const scale=rt.modelScale(map!.getZoom(),vehicle.rail);
-      return {id:vehicle.id,selected:vehicle.id===following,scale,origin:originFor([x,y]),heading:course,line:vehicle.line,
+      return {id:vehicle.id,selected:vehicle.id===following,zoom:map!.getZoom(),scale,origin:originFor([x,y]),heading:course,line:vehicle.line,
         rail:vehicle.rail ? vehicle.color : undefined,
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
