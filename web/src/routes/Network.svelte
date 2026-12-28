@@ -144,7 +144,10 @@
       layer: layerFor(r),
       darkInk: r.rail ? !['A', 'B', 'D'].includes(r.line) : !busColors.rapidLines.includes(r.line),
     }))
-    .sort((a, b) => layerOrder[a.layer] - layerOrder[b.layer]);
+    .sort((a, b) =>
+      layerOrder[a.layer] - layerOrder[b.layer] ||
+      (a.rail && b.rail ? a.line.localeCompare(b.line) : 0),
+    );
   const layerRouteLookup = new globalThis.Map(layerRoutes.map(r => [r.line, r]));
 
   let activeLines = $state<Set<string>>(new Set(allRouteIds));
@@ -363,7 +366,7 @@
       );
     }
     applyFilter(true);
-    shell.querySelector<HTMLButtonElement>('.map-back')?.focus({ preventScroll: true });
+    shell.focus({ preventScroll: true });
   }
 
   async function close() {
@@ -1588,7 +1591,7 @@
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded),'has-filter':Boolean(activeSummary)}} aria-label="Metro route explorer" oncancel={e => {
+  <dialog open bind:this={shell} tabindex="-1" class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded),'has-filter':Boolean(activeSummary)}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
     if (manualLink) manualLink='';
     else if (layersOpen) closeLayers(true);
