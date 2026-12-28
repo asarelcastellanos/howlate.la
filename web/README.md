@@ -11,7 +11,7 @@ Run `npm run check`, then `VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_
 
 ## Map data
 
-The full map draws OpenFreeMap's tiles with `static/map-style.json`. It is OpenFreeMap's Positron style with this site's changes: the background, park and water colors, a `light`, no shaded relief source, and highway shield filters that skip roads with no reference length. The style's licenses ask for their notices to be kept and for changes to be stated, so both are in `static/credits.txt`, which the footer links to. Change the style and that list together.
+The full map draws OpenFreeMap's tiles with `static/map-style.json`. It uses a muted version of OpenFreeMap's Positron style. Road widths scale with zoom at street level. Colors and road widths are illustrative. The style adds a light, drops shaded relief and skips highway shields without a reference length. The style's licenses ask for their notices to be kept and for changes to be stated, so both are in `static/credits.txt`, which the footer links to. Change the style and that list together.
 
 Every build writes `licenses.txt`. Vite lists the packages whose files it bundles. `scripts/licenses.ts` adds what Vite cannot see: the libraries compiled into `maplibre-gl`, which its source maps name, and Vite's own loader.
 
@@ -47,7 +47,7 @@ The downtown preview shows rail stations and vehicles. Bus stops are exclusive t
 
 The route generator groups platforms by parent station. It uses Metro’s stop times to list services and shows a destination on rail lines when the line and direction have one distinct scheduled destination (plus multi-branch fallbacks in `src/details.ts`). Bus details show the route corridor. Bus and train icons point along the matched route shape. The compass label follows the displayed position. When the feed gives no direction, the icon still follows the matched shape and its details say "Direction unavailable".
 
-Level labels describe infrastructure. Metro documents the [B and D subways and Regional Connector](https://www.metro.net/about/project-delivery/tunneling/) and [D Line extension](https://www.metro.net/projects/westside/). On A and E, the downtown bounds in `src/details.ts` approximate the underground segment from 7th Street to Little Tokyo. The [City of Los Angeles](https://planning.lacity.gov/staffrpt/mnd/Pub_061418/ENV-2017-5.pdf#page=217) identifies the Pico platform and adjacent Flower Street tracks as at grade. The map limits this label to 120 meters around Pico. Other unverified rail segments remain unlabeled by elevation. Road service identifies the mode of travel. The feed supplies no live altitude.
+Trains and stations read "Underground" or "Above ground" from the mapped track in `static/rail-infrastructure.json`, the same track the map draws. Above ground covers street, elevated and open-cut track. A station whose lines differ names each one. When a position matches no mapped track, or for buses and bus stops, no level line is shown. Metro documents the [B and D subways](https://www.metro.net/about/project-delivery/tunneling/), so every B and D station reads as underground. The feed supplies no live altitude.
 
 ## Snapshot configuration
 
@@ -78,10 +78,23 @@ Use `--branch main` for production. Both share one bucket, and each needs the se
 
 Routes and live vehicles share an ordered street and track graph. Every trip keeps its Metro direction index. Shared streets use one centerline and divided roads use separate one-way paths. The bus matcher prefers streets on the route's OpenStreetMap relation and searches connected roads near each Metro shape. It retains timetable geometry across unmatched gaps. Rail directions follow the ordered ways in Metro Rail relations. The map uses the original timetable shapes if the graph cannot load.
 
-Regenerate the aligned paths after updating Metro shapes. Use the same [Geofabrik Southern California extract](https://download.geofabrik.de/north-america/us/california/socal.html). The checked-in data uses the December 27, 2026 extract and Python 3.14 with osmium 4.4 and Shapely 2.2.
+Surface tracks use a charcoal bed with a pale lip and a shaded inner edge. Underground beds are lighter. Shared services use the same bed. Zoom 15 adds platform footprints. Zoom 16 adds translucent tunnel covers and entrances at mapped transitions between open and covered track. Zoom 15 adds stop signs and mapped benches and shelters. Stop models grow up to 4.25 times their nominal size at wider zooms. Nearby markers share screen space, with rail stations taking priority. Zoom in to separate them.
+
+The map enlarges stop furniture at wider zooms. The generator uses the nearest road to orient signs and seats, reserves space around the largest furniture footprints and fits canopy bays inside platform edges. Dimensions and placement are illustrative. The map does not model bridge heights.
+
+The generator pairs nearby, parallel tunnel mouths into a single entrance. The track geometry comes from OpenStreetMap. The walls and covers illustrate the [Regional Connector portals](https://libraryarchives.metro.net/dpgtl/StatusReports/2015-january-regional-connector-transit-corridor.pdf), [Expo trench](https://libraryarchives.metro.net/dpgtl/employeenews/mymetro/20080800-mta-report-august-2008.pdf) and [Crenshaw/LAX segments](https://boardarchives.metro.net/Items/2014/05_May/20140522rbmitem36.pdf). The beds continue through the portal at map elevation. The translucent cover darkens them. A selected train reports its mapped tunnel and shared service from the nearest track on its own line.
+
+The level selector separates street traffic from tunnels without changing route filters. All levels draws buses with a white casing above the tunnel cover. Surface hides underground tracks and stops. Underground removes surface traffic and lightens the tunnel cover. These are visual layers, not measured depths. A shared curved roof mesh spans portal openings, station platforms and bus shelters.
+
+Review Wilshire/Vermont at `/?place=ktown#map`, the shared downtown tracks at `/?place=shared#map` and entrances at `/?place=flower#map`, `/?place=tokyo#map`, `/?place=crenshaw#map` and `/?place=airport#map`.
+
+For local reviews use `/?place=split#map` for the Sunset Boulevard median, `/?place=subway#map` for the B and D tunnels, or `/?place=pico#map`, `/?place=usc#map` and `/?place=hill#map` for station details. These views use the configured feed.
+
+Regenerate both filesets after updating Metro shapes. Use the same [Geofabrik Southern California extract](https://download.geofabrik.de/north-america/us/california/socal.html) for both commands. The checked-in data uses the December 27, 2026 extract and Python 3.14 with osmium 4.4 and Shapely 2.2.
 
 ```sh
+python scripts/infrastructure.py /path/to/socal.osm.pbf
 python scripts/corridors.py /path/to/socal.osm.pbf
 ```
 
-The aligned paths use [OpenStreetMap contributors' data](https://www.openstreetmap.org/copyright) under ODbL 1.0.
+The aligned paths, rail geometry and furniture data use [OpenStreetMap contributors' data](https://www.openstreetmap.org/copyright) under ODbL 1.0. Furniture matches use the nearest mapped bus stop within 10 metres. An absent shelter on this map does not establish that a stop lacks shade.

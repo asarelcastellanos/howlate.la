@@ -1,7 +1,7 @@
 import data from './mapData.json' with {type:'json'};
 import routes from './routes.json' with {type:'json'};
 import type { Vehicle } from './live';
-import { heading, position } from './motion';
+import { heading, position, matchTrack } from './motion';
 
 export type Stop = { point: number[]; name: string; lines: string[]; rail: boolean };
 
@@ -37,41 +37,81 @@ export function formatCorridor(line: string) {
     });
 }
 
-// These describe infrastructure, not GPS altitude. See README for coverage.
-function level(lines:string[], [x,y]:number[], rail:boolean) {
-  if (!rail) return 'Road service';
-  if (lines.includes('B') || lines.includes('D')) return 'Underground';
-  if (lines.includes('A') || lines.includes('E')) {
-    if (x>=-118.259 && x<=-118.2386 && y>=34.0483 && y<=34.056) return 'Underground';
-    if (Math.hypot((x+118.266118)*92300,(y-34.040735)*110930)<120) return 'Street level';
+type SectionAt = ReturnType<typeof railSections>;
+
+// The level comes from the mapped track, not GPS altitude. Until that track is known there is no level to show.
+const levelName = (tunnel:boolean) => tunnel ? 'Underground' : 'Above ground';
+
+export function stopInfo(stop:Stop,sectionAt?:SectionAt) {
+  const info = {name:stop.name,description:(stop.rail?'Rail station':'Bus stop')+' · '+stop.lines.join(', '),
+    level:''};
+  if (!stop.rail) return info;
+  const levels = new Map<string,string[]>();
+  for (const line of stop.lines) {
+    // Every B and D station is underground, and some sit too far from the mapped track to match it.
+    const tunnel = line==='B' || line==='D' || sectionAt?.(line,stop.point,50)?.tunnel;
+    if (tunnel===undefined) return info;
+    levels.set(levelName(tunnel),[...levels.get(levelName(tunnel)) ?? [],line]);
   }
-  return 'Level unverified';
+  info.level = levels.size===1 ? [...levels.keys()][0]
+    : [...levels].map(([name,lines])=>lines.join(', ')+' '+name.toLowerCase()).join(' · ');
+  return info;
 }
 
-export function stopInfo(stop:Stop) {
-  return {name:stop.name,description:(stop.rail?'Rail station':'Bus stop')+' · '+stop.lines.join(', '),
-    level:level(stop.lines,stop.point,stop.rail)};
+// Match the displayed position against the same ways used to draw the map.
+// A crossing in plan view does not imply shared track.
+export function railSections(data:import('geojson').GeoJSON) {
+  // Bin short runs for per-frame carriage lookups at portal boundaries.
+  const cells=new Map<string,number[][][]>();
+  const cell=(n:number)=>Math.floor(n*400);
+  const sections=new Map<number[][],{tunnel:boolean,lines:string}>();
+  if (data.type==='FeatureCollection') for(const {geometry,properties} of data.features) {
+    if (geometry.type!=='LineString' || !properties) continue;
+    for (let i=1;i<geometry.coordinates.length;i++) {
+      const a=geometry.coordinates[i-1],b=geometry.coordinates[i];
+      const points=[a,b];
+      sections.set(points,{tunnel:properties.kind==='tunnel',lines:properties.lines});
+      for (let x=cell(Math.min(a[0],b[0])-.0003);x<=cell(Math.max(a[0],b[0])+.0003);x++) {
+        for (let y=cell(Math.min(a[1],b[1])-.0003);y<=cell(Math.max(a[1],b[1])+.0003);y++) {
+          for (const line of properties.lines) {
+            const key=line+x+','+y;
+            const paths=cells.get(key) ?? [];
+            paths.push(points);
+            cells.set(key,paths);
+          }
+        }
+      }
+    }
+  }
+  return (line:string,point:number[],radius=3)=>{
+    const nearest=matchTrack(cells.get(line+cell(point[0])+','+cell(point[1])) ?? [],point,radius);
+    return nearest && sections.get(nearest.track.points);
+  };
 }
 
-export function vehicleInfo(v:Vehicle,now=Infinity) {
+export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:SectionAt) {
   const degrees = heading(v.motion,now);
   const compass = ['North','Northeast','East','Southeast','South','Southwest','West','Northwest'];
   const direction = v.direction === undefined ? 'Direction unavailable' :
     compass[Math.round(degrees/45)%8]+'bound';
   if (v.rail) {
+    const point=position(v.motion,now);
+    const section=sectionAt?.(v.line,point);
+    const other=section?.lines.replace(v.line,'');
+    const where=section ? levelName(section.tunnel) : '';
     const targets:Record<string,string> = data.targets;
     const key = v.line + v.direction;
     const target = v.direction === undefined ? undefined : (targets[key] ?? railFallbacks[key]);
     return {
       name: v.line + ' Line',
       description: direction + (target ? ' · Toward ' + target : ''),
-      level: level([v.line], position(v.motion, now), true),
+      level: other ? where+' · Shares track with '+other+' Line' : where,
     };
   }
   const corridor = formatCorridor(v.line);
   return {
     name: v.line === 'G' || v.line === 'J' ? v.line + ' Line' : 'Bus ' + v.line,
     description: corridor ? direction + ' · ' + corridor : direction,
-    level: 'Road service',
+    level: '',
   };
 }

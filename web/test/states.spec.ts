@@ -70,7 +70,8 @@ test('the map shows that it is loading, then a failure with a Retry that works i
   await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
   await expect(mapStatus(page)).toHaveCount(0);
   await expect(page.locator('dialog.full')).toBeVisible();
-  await expect(stopHint(page)).toContainText('Bus stops and rail stations',{timeout:10000});
+  await expect(page.locator('.map')).toHaveAttribute('data-bus-stops','loaded',{timeout:10000});
+  await expect(stopHint(page)).toHaveCount(0);
   expect(requests).toBe(2);
 });
 
@@ -110,7 +111,8 @@ test('bus stops report a failed download, show loading while retrying, and load 
   await expect(stopHint(page)).toContainText('Bus stops could not load');
   await stopHint(page).getByRole('button',{name:'Retry'}).click();
   await expect(stopHint(page)).toHaveText('Loading bus stops…');
-  await expect(stopHint(page)).toHaveText('Bus stops and rail stations · Tap for details');
+  await expect(page.locator('.map')).toHaveAttribute('data-bus-stops','loaded',{timeout:10000});
+  await expect(stopHint(page)).toHaveCount(0);
   expect(requests).toBe(2);
 });
 
@@ -134,7 +136,8 @@ test('Data Saver holds bus stops back until asked, and stations still appear',as
   }).toPass({timeout:10000});
   await page.keyboard.press('Escape');
   await stopHint(page).getByRole('button',{name:'Load bus stops'}).click();
-  await expect(stopHint(page)).toHaveText('Bus stops and rail stations · Tap for details');
+  await expect(page.locator('.map')).toHaveAttribute('data-bus-stops','loaded',{timeout:10000});
+  await expect(stopHint(page)).toHaveCount(0);
   expect(requests).toBe(1);
 });
 
