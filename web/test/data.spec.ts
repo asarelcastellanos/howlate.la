@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { gridIndex, unpackStops, type PackedStops } from '../src/stopIndex';
-import { busColor } from '../src/busColor';
+import { busColor, stopColors } from '../src/busColor';
 import { overheadScale, vehicleIconName } from '../src/mapVehicles';
 import routes from '../src/routes.json' with { type:'json' };
 import { advance, heading, matchTrack, playbackDelay, position } from '../src/motion';
@@ -216,4 +216,11 @@ test('paired portals mark tunnel transitions and shared routes keep both service
   expect(mouths).toEqual({A:9,AE:1,E:11,K:3,CK:6});
   expect([...pairs].sort()).toEqual(['AE','BD','CK']);
   expect(sectionAt('K',[-118.25,34.05])).toBeUndefined();
+});
+
+test('stop rings and signs give each service color one equal share',()=>{
+  expect(stopColors(['20','28'])).toEqual(['#E87722']);
+  expect(stopColors(['720','754','761'])).toEqual(['#BF0D3E']);
+  expect(stopColors(['720','20','28'])).toEqual(['#E87722','#BF0D3E']);
+  expect(stopColors(['J','G','20','720'])).toEqual(['#E87722','#BF0D3E','#FC4C02','#ADB8BF']);
 });

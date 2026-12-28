@@ -1,12 +1,33 @@
 import { infrastructure, type Level } from './infrastructure';
 import type { Map as LibreMap, GeoJSONSource } from 'maplibre-gl';
 import type { Stop } from './details';
+import { stopColors } from './busColor';
 import stations from './stations.json';
 import { unpackStops } from './stopIndex';
 
 export type StopHint = { text:string; action?:{ label:string; run:()=>void } };
 
 const stationZoom = 12, busZoom = 14;
+
+// The white stop circle covers the center of each segmented disc.
+function stopDisc(map:LibreMap, colors:string[]) {
+  const id='stop-'+colors.join('-');
+  if (!map.hasImage(id)) {
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=64;
+    const ctx=canvas.getContext('2d')!;
+    const slice=2*Math.PI/colors.length;
+    colors.forEach((color,i)=>{
+      ctx.beginPath();
+      ctx.moveTo(32,32);
+      ctx.arc(32,32,32,i*slice-Math.PI/2,(i+1)*slice-Math.PI/2);
+      ctx.fillStyle=color;
+      ctx.fill();
+    });
+    map.addImage(id,ctx.getImageData(0,0,64,64),{pixelRatio:4});
+  }
+  return id;
+}
 
 export function stopLayer(
   map:LibreMap,
@@ -26,11 +47,15 @@ export function stopLayer(
   // Stations come first. A bus stop's index is offset by their count.
   let shown:number[] = [];
   map.addSource('stops',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({id:'shared-stops',source:'stops',type:'symbol',filter:['has','disc'],layout:{
+    'icon-image':['get','disc'],'icon-allow-overlap':true,'icon-ignore-placement':true,
+    'icon-size':['interpolate',['linear'],['zoom'],14,7/8,16,1,19,6/8]
+  }},'vehicles-halo');
   map.addLayer({id:'stops',source:'stops',type:'circle',paint:{
     'circle-color':'white','circle-radius':['interpolate',['linear'],['zoom'],
       12,7,14,['case',['get','rail'],8,5],16,['case',['get','rail'],9,6],
       19,['case',['get','rail'],6,4]],
-    'circle-stroke-width':2,'circle-stroke-color':['case',['get','rail'],'#1c2025','#d84a09']
+    'circle-stroke-width':2,'circle-stroke-color':['get','stroke']
   }},'vehicles-halo');
   const structures=infrastructure(map,signal,hasLine,level);
   const at = (index:number):Stop => index<stations.length ? stations[index] : bus!.stop(index-stations.length);
@@ -103,8 +128,14 @@ export function stopLayer(
       if (markers.length!==shown.length || markers.some((index,i)=>index!==shown[i])) {
         shown = markers;
         map.getSource<GeoJSONSource>('stops')?.setData({type:'FeatureCollection',
-          features:markers.map(index=>({type:'Feature',geometry:{type:'Point',coordinates:at(index).point},
-            properties:{rail:index<stations.length,index}}))});
+          features:markers.map(index=>{
+            const {point,lines,rail}=at(index);
+            const colors=rail ? ['#1c2025'] : stopColors(lines);
+            const shared=colors.length>1;
+            return {type:'Feature',geometry:{type:'Point',coordinates:point},
+              properties:{rail,index,stroke:shared ? 'transparent' : colors[0],
+                disc:shared ? stopDisc(map,colors) : undefined}};
+          })});
       }
     }
     hint(level()==='Underground' ? {text:'Underground rail only'} : !wantBus ? {text:'Zoom in for bus stops'} :

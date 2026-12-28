@@ -1,3 +1,4 @@
+import { stopColors } from './busColor';
 import type { Map, GeoJSONSource, ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
 import { roofs, type Roof } from './roofs';
 import routes from './routes.json';
@@ -67,7 +68,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
           'text-font':['Noto Sans Bold'],'text-size':10,'text-letter-spacing':.1,
           'text-offset':[0,1.45],'text-padding':18},
         paint:{'text-color':'#344c5c','text-halo-color':'#ffffff','text-halo-width':2}
-      },'stops');
+      },'shared-stops');
       structures('platforms','trackwork',15);
       structures('portals','trackwork',16);
       structures('tube','trackwork',16);
@@ -156,7 +157,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     // The generator reserves space for the full 4.25x footprint.
     const zoom=map.getZoom();
     const scale=Math.min(4.25,1.7*2**((19-zoom)*(zoom<19 ? .64 : .18)));
-    for (const {point:[x,y],rail} of visible) {
+    for (const {point:[x,y],rail,lines} of visible) {
       if (rail) continue;
       const [angle,shelter,bench,side]=furniture?.[[Math.round(x*1e5),Math.round(y*1e5)].join(',')] ?? [0,0,0,1];
       if (!side) continue;
@@ -176,7 +177,9 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
       box(0,0,.14,.14,0,3.15,metal);
       box(0,0,.68,.16,2.2,3.25,'#fafafa');
       box(0,0,.7,.18,2.92,3.3,'#202428');
-      box(0,0,.7,.18,2.16,2.4,'#ee7625');
+      const colors=stopColors(lines);
+      const width=.7/colors.length;
+      colors.forEach((color,i)=>box((i+.5)*width-.35,0,width,.18,2.16,2.4,color));
       // Local +y points away from traffic. Leave a boarding gap beside
       // the sign and put the seat between the rear posts, facing the road.
       const center=side*(shelter ? 3.4 : 2.9);
