@@ -64,3 +64,16 @@ test('every line has a timetable whose references resolve',()=>{
     expect(Object.keys(trips).length).toBeGreaterThan(0);
   }
 });
+
+test('track may bend away from the line between two distant stops',()=>{
+  const long:Timetable = {
+    stops:[['First',-11825000,3405000],['Second',-11820000,3405000]],
+    patterns:[[0,1]],timings:[[0,600]],trips:{morning:[0,8*3600]},
+  };
+  const time = at('2026-12-28T08:05:00-08:00');
+  // The stops are about 4.6 km apart, and the vehicle is about 670 m, then 1.7 km, to one side.
+  expect(tripStatus(long,'morning',[-118.225,34.056],time)?.next).toBe(1);
+  expect(tripStatus(long,'morning',[-118.225,34.065],time)).toBeUndefined();
+  // The same 670 m between stops 922 m apart is other work.
+  expect(tripStatus(table,'morning',[-118.245,34.056],time)).toBeUndefined();
+});
