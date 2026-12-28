@@ -1,6 +1,6 @@
 // Where live positions come from and how to ask for them. This file ships with the
 // homepage, so an opening map can ask before the map code has downloaded.
-const rawBase = typeof import.meta.env === 'object' ? import.meta.env.VITE_POSITIONS_URL : undefined;
+const rawBase = import.meta.env?.VITE_POSITIONS_URL;
 const base = rawBase ? (rawBase.endsWith('/') ? rawBase : rawBase + '/') : '';
 
 // A build without a snapshot address shows scheduled routes only.

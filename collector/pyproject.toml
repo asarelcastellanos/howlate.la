@@ -7,7 +7,7 @@
 
 [project]
 name = "howlate-collector"
-version = "0.1.0"
+version = "1.0.0"
 description = "Records where LA Metro's buses and trains actually are, so their lateness can be measured later"
 # Standardized on Python 3.14 across local development, CI, and production.
 requires-python = ">=3.14"

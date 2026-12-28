@@ -27,7 +27,7 @@ The generator writes `src/routes.json`, `src/stations.json`, `src/mapData.json`,
 
 Review the generated route list and geometry together. The generator keeps rail coordinates at feed precision in the full map. It orders bus points by GTFS sequence and simplifies them at 0.00008 degrees before rounding to five decimal places. It includes numbered bus lines plus G and J, excluding unnamed event shuttles. Rail colors come from Metro's GTFS feed; bus colors come from `src/busColors.json`.
 
-Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. Choose hosting for expected traffic before public launch.
+Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service for v1. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
 ## Live vehicles
 

@@ -21,8 +21,6 @@ Nothing here interprets the data. That is the pipeline's job, later, against an
 archive that is already safe.
 """
 
-__version__ = "0.1.0"
-
 # Both upload.py and timetable.py write here. Kept in one place because two
 # copies that drifted apart would split the archive in two without any error.
 BUCKET = "howlate-raw"

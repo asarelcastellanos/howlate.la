@@ -52,11 +52,15 @@ def stop_data(feed, lines, rail):
                 rail=rail,
             )
         )
-    targets = {
-        line + str(direction): next(iter(names))
-        for (line, direction), names in destinations.items()
-        if len(names) == 1
-    }
+    targets = (
+        {
+            line + str(direction): next(iter(names))
+            for (line, direction), names in destinations.items()
+            if len(names) == 1
+        }
+        if rail
+        else {}
+    )
     return result, targets
 
 
@@ -132,14 +136,9 @@ def compact_network(features):
 
 
 def map_details(stops, targets, directions):
-    local = [
-        s
-        for s in stops
-        if s["rail"] and -118.269 < s["point"][0] < -118.2378 and 34.037 < s["point"][1] < 34.0604
-    ]
     write("src/stations.json", [s for s in stops if s["rail"]])
     write("static/bus-stops.json", compact_stops([s for s in stops if not s["rail"]]))
-    write("src/mapData.json", dict(stops=local, targets=targets, directions=directions))
+    write("src/mapData.json", dict(targets=targets, directions=directions))
 
 
 def routes(path, rail, stops, targets, path_directions):
