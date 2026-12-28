@@ -61,7 +61,7 @@ Approximate, and they vary with Metro's schedule.
 | Position reports | About 5 million a day |
 | Archive growth | Under 0.5 GB a day, compressed |
 | Scheduled stops graded | About 800,000 a day |
-| Running cost | A few dollars a month, mostly storage |
+| Running cost | About $2 a month, mostly storage and data transfer |
 
 ## Repository layout
 
