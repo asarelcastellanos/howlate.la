@@ -99,7 +99,7 @@ export function subscribe(
           match=matchTrack(verified,fix.point,fix.rail ? 250 : 75);
         }
         if (!match) continue;
-        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28);
+        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,fix.direction!==undefined);
         if (motion) fleet.set(id,{id,...fix,motion});
       }
     } catch {
