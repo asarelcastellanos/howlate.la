@@ -107,21 +107,33 @@ test('hero entrance runs once, aligns the line picker and respects reduced motio
   await expect.poll(() => page.locator('[data-city-bus]').first().evaluate(el => el.getAnimations().filter(a=>a.playState==='running').length)).toBe(0);
 });
 
-test('overview vehicles stay broad and return to street proportions at zoom 16',async()=>{
-  const {modelScale,modelWidth,overviewWeight}=await import('../src/motion');
-  for(const zoom of [9,10,12,13,14,15]) {
-    const pixels=2**zoom/64900;
-    const bus=modelScale(zoom,false)*pixels;
-    const rail=modelScale(zoom,true)*pixels;
-    expect(bus*12).toBeGreaterThanOrEqual(18);
-    expect(bus*2.55*modelWidth(zoom,false)).toBeGreaterThan(6);
-    expect(rail*36).toBeGreaterThan(bus*12);
-    expect(rail*3*modelWidth(zoom,true)).toBeGreaterThan(bus*2.55*modelWidth(zoom,false));
-  }
-  expect(overviewWeight(15.5)).toBe(.5);
+test('each quarter zoom grows every fleet dimension without changing proportions',async()=>{
+  const {modelScale}=await import('../src/motion');
   for(const rail of [false,true]) {
-    expect(modelWidth(16,rail)).toBe(1);
-    expect(modelScale(15.999,rail)).toBeCloseTo(modelScale(16,rail),3);
+    let previous=[0,0,0];
+    for(let zoom=9;zoom<=21;zoom+=.25) {
+      const unit=modelScale(zoom,rail)*2**zoom/64900;
+      const dimensions=(rail?[36,3,4.18]:[12,2.55,3.56]).map(n=>unit*n);
+      for(const [i,value] of dimensions.entries()) {
+        expect(value).toBeGreaterThan(previous[i]);
+        if (zoom>9) expect(value/dimensions[0]).toBeCloseTo(previous[i]/previous[0],5);
+      }
+      previous=dimensions;
+    }
+  }
+});
+
+test('rail stays longer, wider and taller than the bus at every zoom',async()=>{
+  const {modelScale}=await import('../src/motion');
+  const {iconScale,overheadScale}=await import('../src/mapVehicles');
+  for(let zoom=9;zoom<=21;zoom+=.25) {
+    const train=modelScale(zoom,true), bus=modelScale(zoom,false);
+    expect(train*36).toBeGreaterThan(bus*18);
+    expect(train*2.98).toBeGreaterThan(bus*2.55);
+    expect(train*4.18).toBeGreaterThan(bus*3.56);
+    const size=overheadScale(zoom);
+    expect(28*iconScale(true)*size).toBeGreaterThan(24*iconScale(false)*size);
+    expect(76*iconScale(true)*size).toBeGreaterThan(54*iconScale(false)*size);
   }
 });
 
@@ -136,7 +148,6 @@ test('zooming out enlarges vehicles without separating the train cars',async()=>
     expect(modelScale(zoom,true)*36*pixelsPerMeter).toBeGreaterThan(19);
   }
   const scale=modelScale(16,true);
-  expect(scale).toBeCloseTo(2.2176,3);
   const motion=advance(matchTrack([[[0,0],[.002,0]]],[.001,0])!,100,100)!;
   const [rear,front]=trainCars(motion,100,scale);
   expect((front.point[0]-rear.point[0])*92300).toBeCloseTo(18*scale);

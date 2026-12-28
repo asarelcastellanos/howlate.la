@@ -9,7 +9,7 @@ const density=4;
 // streets double in width per zoom, so switch to metre-based widths.
 export function overheadScale(zoom:number) {
   // One continuous camera scale avoids waiting for symbol tiles on zoom.
-  // At 1x, the train spans 14px (3.15m). Bus sizing is adjusted at registration.
+  // Icon registration accounts for the different artwork dimensions.
   const pixelsPerMetre=4.04*2**(zoom-18);
   const minimum=zoom<=9 ? .56 : zoom<=12 ? .56+(zoom-9)*.16 :
     zoom<=14 ? 1.04+(zoom-12)*.17 : 1.38+Math.min(4,zoom-14)*.085;
@@ -167,6 +167,8 @@ function iconCanvas(line:string,rail:boolean) {
   return drawTrainIcon(color,darkTrim);
 }
 
+export const iconScale=(rail:boolean)=>rail ? 1.07 : 1.2;
+
 export function registerVehicleIcons(map: Map) {
   function register(line:string,rail:boolean) {
     const id=vehicleIconName(line,rail);
@@ -174,7 +176,7 @@ export function registerVehicleIcons(map: Map) {
     const canvas=iconCanvas(line,rail);
     const image=canvas.getContext('2d',{willReadFrequently:true})!.getImageData(0,0,canvas.width,canvas.height);
     // The bus drawing is shorter and narrower than the train drawing.
-    const pixelRatio=2*density/(rail ? 1 : 1.2);
+    const pixelRatio=2*density/iconScale(rail);
     map.addImage(id,image,{pixelRatio});
     // A fitted selection outline leaves the adjacent track visible at zoom 21.
     const ctx=canvas.getContext('2d',{willReadFrequently:true})!;

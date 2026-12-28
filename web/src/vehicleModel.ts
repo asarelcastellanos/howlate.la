@@ -1,4 +1,3 @@
-import { modelWidth, overviewWeight } from './motion';
 import { busColor } from './busColor';
 import type { CustomLayerInterface, MercatorCoordinate } from 'maplibre-gl';
 
@@ -311,11 +310,11 @@ function buildMesh(rail:boolean,line='') {
   }
 
   const paint=-1;
-  const glass=0x1c3144, trim=0x16212c, roof=0xf4f5f2;
+  const glass=0x506778, trim=0x16212c, roof=0xf4f5f2;
 
   if(rail) {
     const stripe=paint;
-    const silver=0xdce2e6, windowCol=0x182d42;
+    const silver=0xdce2e6, windowCol=0x506778;
     contactShadow(3.05,18.0,.6);
     // Undercarriage & bogies
     axleTag=100;
@@ -337,12 +336,12 @@ function buildMesh(rail:boolean,line='') {
 
     // Sprung smooth rounded stainless-steel railcar shell
     axleTag=0;
-    // Lower skirt & brushed stainless body with rounded corners
+    // Lower skirt and painted body with rounded corners
     loft([
       {z:.80,w:2.82,l:17.34,r:.28},
       {z:.94,w:2.94,l:17.52,r:.30},
       {z:1.49,w:2.94,l:17.54,r:.30},
-    ],silver,.45,false,true,6);
+    ],stripe,.45,false,true,6);
     // Route-colored waist stripe (flush smooth band)
     loft([
       {z:1.49,w:2.97,l:17.56,r:.30},
@@ -353,11 +352,11 @@ function buildMesh(rail:boolean,line='') {
       {z:1.83,w:2.98,l:17.56,r:.30},
       {z:3.26,w:2.94,l:17.46,r:.30},
     ],windowCol,.88,false,false,6);
-    // Upper stainless header into smooth 4-sided curved roof crown
+    // Upper painted header into smooth 4-sided curved roof crown
     loft([
       {z:3.26,w:2.94,l:17.46,r:.30},
       {z:3.62,w:2.92,l:17.42,r:.30},
-    ],silver,.45,false,false,6);
+    ],stripe,.45,false,false,6);
     loft([
       {z:3.62,w:2.92,l:17.42,r:.30},
       {z:3.72,w:2.84,l:17.28,r:.32},
@@ -554,7 +553,6 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
   let program:WebGLProgram;
   // Per instance: clip transform, tunnel mask, suspension, heading, RGBA and outline.
   const stride=28;
-  let overview:WebGLUniformLocation|null;
   let outline:WebGLUniformLocation|null;
   const lift=suspension();
   const batches=new Map<string,{vao:WebGLVertexArrayObject,buffer:WebGLBuffer,instances:WebGLBuffer,
@@ -631,7 +629,6 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
         layout(location=11) in vec4 tint;
         layout(location=12) in vec2 rim;
         uniform bool outline;
-        uniform mediump float overview;
         out vec3 route;
         out float cover;
 
@@ -665,7 +662,7 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           gl_Position=transform*vec4(p,1.0);
           // Keep vehicles in front of translucent buildings while
           // preserving depth between their surfaces and articulated cars.
-          gl_Position.z=mix(-gl_Position.w,gl_Position.z,rim.y>0.?0.12:0.18+min(rim.y,0.)*.03*overview);
+          gl_Position.z=mix(-gl_Position.w,gl_Position.z,rim.y>0.?0.12:0.18+min(rim.y,0.)*.03);
         }`);
       compile(gl.FRAGMENT_SHADER,`#version 300 es
         precision mediump float;
@@ -675,7 +672,6 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
         in float cover;
         in vec3 route;
         uniform bool outline;
-        uniform mediump float overview;
         out vec4 pixel;
         void main(){
           float a=vColor.a;
@@ -696,6 +692,8 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           float hemi=n.z*0.5+0.5;
           vec3 ambient=mix(vec3(0.62,0.65,0.70),vec3(0.95,0.97,1.00),hemi);
           vec3 lit=vColor.rgb*(ambient*0.72 + vec3(1.0,0.98,0.94)*diff*0.36 + vec3(0.84,0.90,0.98)*bounce*0.14);
+          if(distance(vColor.rgb,route)<.001) lit=mix(lit,route,.77);
+          if(vGloss>.8) lit=mix(lit,vColor.rgb,.6);
           vec3 viewDir=normalize(vec3(0.0,-0.45,0.89));
           vec3 halfVec=normalize(sun+viewDir);
           float spec=pow(max(dot(n,halfVec),0.0),28.0)*vGloss*0.28;
@@ -706,16 +704,10 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           xray+=vec3(.13,.17,.19)*abs(n.z);
           if(value>.78) xray=mix(xray,vec3(.95,1.,1.),.36);
           if(max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b))>.32) xray=route;
-          // Keep the glazing distinct as the roof and metal panels take on the line color.
-          vec3 enamel=route*(.93+.07*max(n.z,0.)) + vec3(.05*bounce);
-          if(vGloss>.8) enamel=mix(vec3(.23,.36,.46),route,.22)+vec3(spec);
-          else if(value>.55) enamel=mix(enamel,lit,.32);
-          else if(vGloss<.3) enamel=mix(lit,enamel,.32);
-          a*=1.-.16*under*(1.-overview);
-          pixel=vec4(mix(mix(lit,xray,under),enamel,overview)*a,a);
+          a*=1.-.16*under;
+          pixel=vec4(mix(lit,xray,under)*a,a);
         }`);
       gl.linkProgram(program);
-      overview=gl.getUniformLocation(program,"overview");
       outline=gl.getUniformLocation(program,"outline");
       if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'Vehicle shader failed');
     },
@@ -727,9 +719,7 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
       height=gl.canvas.clientHeight;
       for(const batch of batches.values()) { batch.values.length=0; batch.edge=false; }
       gl.useProgram(program);
-      const wide=overviewWeight(vehicles[0].zoom);
-      gl.uniform1f(overview,wide);
-      railPriority=wide*50;
+      railPriority=Math.min(50,Math.max(0,19-vehicles[0].zoom)*10);
       gl.disable(gl.CULL_FACE);
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
@@ -742,17 +732,16 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           // Combine the world translation in double precision before sending local vertices to WebGL.
           const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits()*vehicle.scale;
           const a=car.heading*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
-          const breadth=modelWidth(vehicle.zoom,rail);
           const c=ca*scale, s=sa*scale;
           for(let i=0;i<4;i++) {
-            transform[i]=(m[i]*c+m[4+i]*s)*breadth;
+            transform[i]=(m[i]*c+m[4+i]*s);
             transform[4+i]=m[i]*s-m[4+i]*c;
-            transform[8+i]=m[8+i]*scale*(1+wide*(rail?1.1:.18));
+            transform[8+i]=m[8+i]*scale;
             transform[12+i]=m[12+i]+m[i]*x+m[4+i]*y;
           }
           const w=transform[15];
           const unit=scale*Math.hypot(m[0],m[4])*width/(2*w);
-          const radius=unit*(rail?12+wide*6:9+wide*2);
+          const radius=unit*(rail?12:9);
           if(w<=0 || (Math.abs(transform[12]/w)-1)*width>2*radius ||
             (Math.abs(transform[13]/w)-1)*height>2*radius) continue;
           hits.push({id:vehicle.id,rail,m:transform,radius});
