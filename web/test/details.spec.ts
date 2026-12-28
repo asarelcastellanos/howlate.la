@@ -71,7 +71,7 @@ for (const width of [375,1280]) {
     await page.waitForTimeout(550);
     await checkCamera();
     // Click away in open space (top-right corner away from controls) to stop following and close card.
-    await canvas.click({position:{x:box.width-80,y:80}});
+    await canvas.click({position:{x:box.width-80,y:150}});
     await expect(page.locator('.map-detail')).toHaveCount(0);
     await expect(page.locator('.follow-pill')).toHaveCount(0);
     // Click 5th / Main stop relative to Bus 20 center.

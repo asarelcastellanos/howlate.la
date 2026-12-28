@@ -8,17 +8,18 @@ import routes from './routes.json' with {type:'json'};
 const codes: Record<string,string> = {A:'801',B:'802',C:'803',D:'805',E:'804',K:'807',G:'901',J:'910'};
 // A combined line such as 235/236 reports under one of its numbers, and not always the first.
 const lines = new Map(routes.flatMap(r => (codes[r.line] ?? r.line).split('/').map(code => [code, r] as const)));
-type Fix = { direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
+type Fix = { trip?:string; direction?:0|1; line:string; color:string; rail:boolean; time:number; point:number[] };
 export type Vehicle = Fix & { id:string; reported?:boolean; motion:Motion };
 
 export function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
   if (!Array.isArray(row)) return;
-  const [id, code, stamp, x, y, direction] = row;
+  const [id, code, stamp, x, y, direction, trip] = row;
   const route = lines.get(code);
   const time = stamp * 1000;
   if (!route || !Number.isInteger(id) || !Number.isFinite(time) || time > now + 5000 || now-time > 60000 ||
       !Number.isFinite(x) || !Number.isFinite(y) || x < -119 || x > -117 || y < 33 || y > 35) return;
-  return {id:String(id), fix:{direction:direction === 0 || direction === 1 ? direction : undefined,line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
+  return {id:String(id), fix:{trip:typeof trip==='string' ? trip : undefined,
+    direction:direction === 0 || direction === 1 ? direction : undefined,line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
 }
 
 // How long an empty map keeps saying it is loading, and asking again every second.
@@ -88,7 +89,7 @@ export function subscribe(
           const directions:Record<string,number[]> = data.directions;
           paths = paths.filter((_,i)=>directions[fix.line]?.[i]===fix.direction);
         }
-        const prior = old?.line === fix.line && old.direction === fix.direction ? old.motion : undefined;
+        const prior = old?.line === fix.line && old.trip === fix.trip && old.direction === fix.direction ? old.motion : undefined;
         const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
         // Prefer the current trip within GPS jitter, but let a vehicle take
         // the closer branch once two variants split onto different streets.
