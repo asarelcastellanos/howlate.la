@@ -314,13 +314,14 @@ function buildMesh(rail:boolean,detailed:boolean,line='') {
   const glass=0x1c3144, trim=0x16212c, roof=0xf4f5f2;
 
   if(!detailed) {
-    const w=rail?3:2.55, l=rail?17.6:12, r=.38;
+    const w=rail?3:2.55, l=rail?17.6:12, r=w*.39;
     const belt=rail?1.83:1.58, top=rail?3.26:2.84;
     const base={w,l,r};
-    loft([{...base,z:.16},{...base,z:belt}],paint,.35,false,false,2);
-    loft([{...base,z:belt},{...base,z:top}],glass,.9,false,false,2);
-    loft([{...base,z:top},{...base,z:top+.32},
-      {w:w-.43,l:l-.5,r,z:top+.59}],paint,.4,true,false,2);
+    loft([{...base,z:.16},{...base,z:belt}],paint,.35,false,false,4);
+    loft([{...base,z:belt},{...base,z:top}],glass,.9,false,false,4);
+    loft([{...base,z:top},{...base,z:top+.12},
+      {w:w-.28,l:l-.28,r:r-.14,z:top+.45},
+      {w:w-.94,l:l-.94,r:r-.47,z:top+.59}],paint,.4,true,false,4);
     box(0,l/2,.6,w*.72,.04,.22,roof);
     box(0,l*.37,top+.59,w*.68,l*.10,.04,glass,1);
     box(0,0,top+.59,w*.62,l*.48,.12,roof);
@@ -673,7 +674,7 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           vColor=vec4(color.r<0.?route:color.rgb,color.a*tint.a);
           vGloss=meta.y;
           if(outline) {
-            if(rim.y>0.) cover=1.;
+            if(rim.y>0. || overview>.0) cover=1.;
             p.xy+=sign(p.xy)*rim.x;
             p.z+=sign(p.z-1.8)*rim.x;
           }
@@ -722,7 +723,8 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           if(value>.78) xray=mix(xray,vec3(.95,1.,1.),.36);
           if(max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b))>.32) xray=route;
           // Reserve the dark glass for the small front windshield at overview scale.
-          vec3 enamel=route*(.80+.20*max(n.z,0.));
+          vec3 enamel=route*(.93+.07*max(n.z,0.));
+          enamel+=vec3(.055*bounce+.12*max(0.,1.-abs(n.z-.68)*3.));
           if(vGloss>.98) enamel=vec3(.10,.19,.26);
           a*=1.-.16*under*(1.-overview);
           pixel=vec4(mix(mix(lit,xray,under),enamel,overview)*a,a);
@@ -774,11 +776,11 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           const batch=batchFor(gl,rail,detailed,line);
           const d=vehicle.distance;
           const mask='mask' in car?car.mask:[0,-1];
-          batch.edge ||= vehicle.selected || mask[0]!==0 || mask[1]>0;
+          batch.edge ||= wide>0 || vehicle.selected || mask[0]!==0 || mask[1]>0;
           const bounce=vehicle.selected ? lift(d,rail,vehicle.reduced,performance.now()) :
             vehicle.reduced?0:rail?.035*Math.sin(d*.28):.058*Math.sin(d*.68);
           batch.values.push(...transform,...mask,d/.51,bounce,ca,sa,...rgb,vehicle.alpha,
-            (vehicle.selected?2:1.25)/unit,vehicle.selected?1:rail?-1:0);
+            (vehicle.selected?2:1.25-.65*wide)/unit,vehicle.selected?1:rail?-1:0);
         }
       }
       for(const batch of batches.values()) {
