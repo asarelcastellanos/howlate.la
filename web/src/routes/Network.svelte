@@ -9,13 +9,13 @@
   import type { VehiclePose } from '../vehicleModel';
   import City from './City.svelte';
   import RidePanel from './RidePanel.svelte';
-  import BottomBar, { type LayerId, type LayerInfo } from './BottomBar.svelte';
+  import BottomBar, { type LayerId, type LayerInfo, type LayerRoute } from './BottomBar.svelte';
   import type { Vehicle } from '../live';
   import type { RideView } from '../ridePanel';
   import type { VehicleNetwork } from '../network';
   import { firstPositions, hasLive, portalDemo } from '../positions';
   import busColors from '../busColors.json';
-  import { ArrowLeft, ChevronDown, Compass, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
+  import { ArrowLeft, Compass, Maximize2, Minus, Plus, X } from '@lucide/svelte';
 
   // The map code and MapLibre download when the map first opens, never with the homepage.
   type Runtime = typeof import('../mapRuntime');
@@ -132,11 +132,22 @@
     { id: 'local', label: 'Local', singular: 'bus', plural: 'buses', lines: localIds },
   ];
   const validLines = new Set(allRouteIds);
-  const routeLookup = new globalThis.Map(routes.map(r => [r.line, r]));
+  const layerFor = (r: (typeof routes)[number]): LayerId =>
+    r.rail ? 'rail' : r.line === 'G' || r.line === 'J' ? 'busways' : busColors.rapidLines.includes(r.line) ? 'rapid' : 'local';
+  const layerOrder: Record<LayerId, number> = { rail: 0, busways: 1, rapid: 2, local: 3 };
+  const layerRoutes: LayerRoute[] = routes
+    .map(r => ({
+      line: r.line,
+      rail: r.rail,
+      color: r.color,
+      description: r.description,
+      layer: layerFor(r),
+      darkInk: r.rail ? !['A', 'B', 'D'].includes(r.line) : !busColors.rapidLines.includes(r.line),
+    }))
+    .sort((a, b) => layerOrder[a.layer] - layerOrder[b.layer]);
+  const layerRouteLookup = new globalThis.Map(layerRoutes.map(r => [r.line, r]));
 
   let activeLines = $state<Set<string>>(new Set(allRouteIds));
-  let filtersOpen = $state(false);
-  let filterQuery = $state('');
   let closing = $state(false);
   let shell: HTMLDialogElement;
   let slot: HTMLDivElement;
@@ -160,6 +171,9 @@
   let allEnabled = $derived(activeLines.size === allRouteIds.length);
   let railEnabledCount = $derived(railRouteIds.filter(id => activeLines.has(id)).length);
   let busEnabledCount = $derived(busRouteIds.filter(id => activeLines.has(id)).length);
+  let railOnly = $derived(activeLines.size === railRouteIds.length && railEnabledCount === railRouteIds.length);
+  let busesOnly = $derived(activeLines.size === busRouteIds.length && busEnabledCount === busRouteIds.length);
+  let singleRoute = $derived(activeLines.size === 1 ? layerRouteLookup.get([...activeLines][0]) : undefined);
   let layerItems = $derived<LayerInfo[]>(
     layerGroups.map(group => {
       const enabled = group.lines.filter(id => activeLines.has(id)).length;
@@ -172,26 +186,30 @@
       };
     }),
   );
-  let filteredRoutes = $derived.by(() => {
-    const q = filterQuery.trim().toLowerCase();
-    if (!q) return routes;
-    return routes.filter(r =>
-      r.line.toLowerCase().includes(q) ||
-      r.description.toLowerCase().includes(q) ||
-      (r.rail ? `${r.line} line`.toLowerCase().includes(q) : `bus ${r.line}`.toLowerCase().includes(q))
-    );
-  });
-  let filterSummary = $derived.by(() => {
-    if (allEnabled) return 'All routes';
-    if (activeLines.size === 0) return 'No routes';
-    if (activeLines.size === 1) {
-      const only = [...activeLines][0];
-      const r = routeLookup.get(only);
-      return r?.rail ? `${only} Line` : `Line ${only}`;
+  let activeSummary = $derived.by(() => {
+    let linesPart = '';
+    if (!allEnabled) {
+      if (activeLines.size === 0) {
+        linesPart = 'No lines';
+      } else if (activeLines.size === 1) {
+        const only = [...activeLines][0];
+        linesPart = /^[A-Z]$/.test(only) ? `${only} Line` : `Line ${only}`;
+      } else if (railOnly) {
+        linesPart = 'Rail only';
+      } else if (busesOnly) {
+        linesPart = 'Buses only';
+      } else if (activeLines.size === buswayIds.length && buswayIds.every(id => activeLines.has(id))) {
+        linesPart = 'Busways only';
+      } else if (activeLines.size === rapidIds.length && rapidIds.every(id => activeLines.has(id))) {
+        linesPart = 'Rapid only';
+      } else if (activeLines.size === localIds.length && localIds.every(id => activeLines.has(id))) {
+        linesPart = 'Local only';
+      } else {
+        linesPart = `${activeLines.size} of ${allRouteIds.length} lines`;
+      }
     }
-    if (railEnabledCount === railRouteIds.length && busEnabledCount === 0) return 'Rail only';
-    if (busEnabledCount === busRouteIds.length && railEnabledCount === 0) return 'Bus only';
-    return `${activeLines.size} of ${allRouteIds.length} routes`;
+    const levelPart = level === 'All levels' ? '' : level;
+    return [linesPart, levelPart].filter(Boolean).join(' · ');
   });
 
   function setLines(next: Set<string>, fit = false) {
@@ -211,19 +229,12 @@
     setLines(new Set([line]), true);
   }
 
-  function toggleGroup(group: string[]) {
-    const allOn = group.every(id => activeLines.has(id));
-    const next = new Set(activeLines);
-    for (const id of group) {
-      if (allOn) next.delete(id);
-      else next.add(id);
-    }
-    setLines(next);
+  function soloRail() {
+    setLines(new Set(railRouteIds));
   }
 
-  function resetFilters() {
-    filterQuery = '';
-    setLines(new Set(allRouteIds));
+  function soloBuses() {
+    setLines(new Set(busRouteIds));
   }
 
   function clearFilters() {
@@ -255,7 +266,6 @@
   }
 
   function showAllLayers() {
-    filterQuery = '';
     if (level !== 'All levels') {
       dismiss();
       level = 'All levels';
@@ -321,9 +331,7 @@
     previous = animate ? (document.activeElement as HTMLElement) : null;
     const rect = animate ? slot.getBoundingClientRect() : null;
     activeLines = preset ? new Set(preset) : line ? new Set([line]) : new Set(allRouteIds);
-    filtersOpen = false;
     layersOpen = false;
-    filterQuery = '';
     dismiss();
     full = true;
     // A map restored from the address already matches it. The router is not ready that early.
@@ -355,7 +363,7 @@
       );
     }
     applyFilter(true);
-    shell.querySelector<HTMLButtonElement>('.map-filter-toggle')?.focus();
+    shell.querySelector<HTMLButtonElement>('.map-back')?.focus({ preventScroll: true });
   }
 
   async function close() {
@@ -368,9 +376,7 @@
     locating = false;
     locationError = '';
     basemapNote = '';
-    filtersOpen = false;
     layersOpen = false;
-    filterQuery = '';
     dismiss();
     syncMapHash();
     const ms = duration();
@@ -811,7 +817,7 @@
       promptTimer = window.setTimeout(()=>{
         if (!current() || settled) return;
         locating = false;
-        locationError = 'Still waiting for location access. Answer your browser’s prompt, or tap My location to ask again.';
+        locationError = 'Still waiting for location access. Answer your browser’s prompt, or tap Near me to ask again.';
       },promptPatience);
       permission()?.then(status=>{
         if (!status || !current() || settled) return;
@@ -847,14 +853,14 @@
           clearTimeout(promptTimer);
           locating = false;
           if (error.code !== 1) {
-            locationError = error.code === 3 ? 'Finding your location took too long. Tap My location to try again.'
+            locationError = error.code === 3 ? 'Finding your location took too long. Tap Near me to try again.'
               : 'Your location is unavailable right now.';
             return;
           }
           // A prompt that was closed without an answer is not a block. The browser asks again next time.
           const status = await permission();
           if (!current()) return;
-          locationError = status?.state === 'prompt' ? 'Location access was not allowed. Tap My location to ask again.'
+          locationError = status?.state === 'prompt' ? 'Location access was not allowed. Tap Near me to ask again.'
             : 'Location access is blocked. Allow it in your browser settings.';
         },
         { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
@@ -1479,10 +1485,6 @@
         }
         view.on('click',event => {
           if (!full) return;
-          if (filtersOpen) {
-            filtersOpen = false;
-            return;
-          }
           if (layersOpen) {
             closeLayers(false);
             return;
@@ -1581,77 +1583,24 @@
 <svelte:window onkeydown={e=>{
   if (e.key==='Escape') {
     if (manualLink) { e.preventDefault(); manualLink = ''; }
-    else if (filtersOpen) { e.preventDefault(); filtersOpen = false; }
     else if (layersOpen) { e.preventDefault(); closeLayers(true); }
     else if (detail || rideView) { e.preventDefault(); dismiss(); }
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded)}} aria-label="Metro route explorer" oncancel={e => {
+  <dialog open bind:this={shell} class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded),'has-filter':Boolean(activeSummary)}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
     if (manualLink) manualLink='';
-    else if (filtersOpen) filtersOpen = false;
     else if (layersOpen) closeLayers(true);
     else if (detail || rideView) dismiss();
     else close();
   }}>
     {#if full && !closing}
       <div class="map-top">
-        <div class="map-bar">
-          <button class="map-back" aria-label="Close map" onclick={close}><ArrowLeft size={18}/></button>
-          <button
-            class="map-filter-toggle"
-            aria-label="Route filters"
-            aria-expanded={filtersOpen}
-            aria-controls="map-filters"
-            onclick={() => { filtersOpen = !filtersOpen; if (filtersOpen) layersOpen = false; }}>
-            <SlidersHorizontal size={15}/>
-            <span class="filter-label">{filterSummary}</span>
-            <ChevronDown size={16} class={filtersOpen ? 'open' : ''}/>
-          </button>
-          {#if !allEnabled}
-            <button class="map-clear" aria-label="Show all routes" onclick={resetFilters}><X size={16}/></button>
-          {/if}
-        </div>
-        {#if filtersOpen}
-          <div id="map-filters" class="filter-panel" role="region" aria-label="Filter routes">
-            <div class="filter-chips">
-              <button class={{active: allEnabled}} aria-pressed={allEnabled} onclick={resetFilters}>All ({allRouteIds.length})</button>
-              <button disabled={activeLines.size === 0} onclick={clearFilters}>Clear all</button>
-              <button class={{active: railEnabledCount > 0, partial: railEnabledCount > 0 && railEnabledCount < railRouteIds.length}} aria-pressed={railEnabledCount > 0} onclick={() => toggleGroup(railRouteIds)}>
-                Rail ({railEnabledCount}/{railRouteIds.length})
-              </button>
-              <button class={{active: busEnabledCount > 0, partial: busEnabledCount > 0 && busEnabledCount < busRouteIds.length}} aria-pressed={busEnabledCount > 0} onclick={() => toggleGroup(busRouteIds)}>
-                Bus ({busEnabledCount}/{busRouteIds.length})
-              </button>
-            </div>
-            <input
-              type="search"
-              class="filter-search"
-              aria-label="Filter route list"
-              placeholder="Search lines or streets"
-              bind:value={filterQuery}
-            />
-            <div class="filter-list">
-              {#each filteredRoutes as r (r.line)}
-                <div class="filter-item">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={activeLines.has(r.line)}
-                      onchange={() => toggleLine(r.line)}
-                    />
-                    <span class={['route-tag',{rail:r.rail,dark:['C','E','K','J'].includes(r.line)}]} style={`--badge:${r.color}`}>{r.line}</span>
-                    <span class="route-desc">{r.description}</span>
-                  </label>
-                  <button class="only-btn" aria-label={`Only ${r.rail ? r.line + ' Line' : 'Line ' + r.line}`} onclick={() => soloLine(r.line)}>Only</button>
-                </div>
-              {:else}
-                <div class="filter-empty">No matching routes</div>
-              {/each}
-            </div>
-          </div>
-        {/if}
+        <button type="button" class="map-back" title="Back to HowLate.LA" onclick={close}>
+          <ArrowLeft size={16} aria-hidden="true"/>
+          <span>Back</span>
+        </button>
       </div>
     {/if}
     <!-- The drawing stays in the page behind the full map, so closing the map shows it at once. -->
@@ -1672,34 +1621,34 @@
     {/if}
     <div class="map" bind:this={canvas}></div>
     {#if full && !closing}
-      {#if chasing && !filtersOpen}
+      {#if chasing}
         <div class="vehicle-camera" role="group" aria-label="Vehicle camera">
-          <button aria-pressed={angle==='Side'} onclick={()=>switchAngle('Side')}>Side</button>
-          <button aria-pressed={angle==='Behind'} onclick={()=>switchAngle('Behind')}>Behind</button>
+          <button type="button" aria-pressed={angle==='Side'} onclick={()=>switchAngle('Side')}>Side</button>
+          <button type="button" aria-pressed={angle==='Behind'} onclick={()=>switchAngle('Behind')}>Behind</button>
         </div>
       {/if}
       {#if manualLink}
         <div class="manual-link">
           <input aria-label="Copy map link" readonly value={manualLink} bind:this={linkField} onclick={()=>linkField?.select()}/>
-          <button aria-label="Dismiss link" onclick={()=>manualLink=''}><X size={16}/></button>
+          <button type="button" aria-label="Dismiss link" onclick={()=>manualLink=''}><X size={16} aria-hidden="true"/></button>
         </div>
       {/if}
       {#if tour}
         <div class="tour-caption" aria-live="off">
-          <span class={['route-tag',{rail:tour.rail,dark:['C','E','K','J'].includes(tour.line)}]} style={`--badge:${tour.color}`}>{tour.line}</span>
+          <span class={['route-tag',{rail:tour.rail,dark:tour.rail ? !['A','B','D'].includes(tour.line) : !busColors.rapidLines.includes(tour.line)}]} style={`--badge:${tour.color}`}>{tour.line}</span>
           {tour.text}
         </div>
       {/if}
       <div aria-live="polite" class="map-notice">{notice}</div>
       <div class="map-controls">
         {#if Math.abs(bearing) > 2}
-          <button class="map-fab" aria-label="Reset north" onclick={() => resetNorth()}>
-            <Compass size={18} style={`transform:rotate(${-bearing}deg)`}/>
+          <button type="button" class="map-fab" aria-label="Reset north" onclick={() => resetNorth()}>
+            <Compass size={17} aria-hidden="true" style={`transform:rotate(${-bearing}deg)`}/>
           </button>
         {/if}
         <div class="map-zoom" role="group" aria-label="Map zoom">
-          <button aria-label="Zoom in" onclick={() => zoomBy(1)}><Plus size={18}/></button>
-          <button disabled={atNetworkLimit} aria-label="Zoom out" onclick={() => zoomBy(-1)}><Minus size={18}/></button>
+          <button type="button" aria-label="Zoom in" onclick={() => zoomBy(1)}><Plus size={17} aria-hidden="true"/></button>
+          <button type="button" disabled={atNetworkLimit} aria-label="Zoom out" onclick={() => zoomBy(-1)}><Minus size={17} aria-hidden="true"/></button>
         </div>
       </div>
       {#if !(narrow && rideView)}
@@ -1722,18 +1671,31 @@
           {view3d}
           {level}
           layers={layerItems}
+          routes={layerRoutes}
+          {activeLines}
           {allEnabled}
+          {railOnly}
+          {busesOnly}
+          {activeSummary}
+          {singleRoute}
           rideOpen={Boolean(rideView)}
+          {narrow}
           onLocate={() => { closeLayers(false); locateUser(); }}
           onToggle3d={() => toggle3d()}
           onExplore={() => startExplore()}
           onShare={() => shareMap()}
           onRetry={() => retryMap()}
+          onDismissLocationError={() => { locationError = ''; }}
           onToggleLayer={id => toggleLayerGroup(id)}
           onSoloLayer={id => soloLayerGroup(id)}
+          onSoloRail={() => soloRail()}
+          onSoloBuses={() => soloBuses()}
+          onToggleLine={line => toggleLine(line)}
+          onSoloLine={line => soloLine(line)}
           onShowAll={() => showAllLayers()}
+          onClearAll={() => clearFilters()}
           onLevelChange={next => setLevel(next)}
-          onOpenLayers={() => { filtersOpen = false; if (narrow) dismiss(); }}
+          onOpenLayers={() => { if (narrow) dismiss(); }}
         />
       {/if}
     {/if}
@@ -1756,12 +1718,12 @@
         onHeight={height => syncSheetPadding(height)}
       />
     {:else if detail}
-      <div class="map-detail" aria-live="polite">
-        <button aria-label="Dismiss details" onclick={dismiss}>×</button>
+      <div class="map-detail stop-detail" aria-live="polite">
+        <button type="button" class="detail-close" aria-label="Dismiss details" onclick={dismiss}><X size={16} aria-hidden="true"/></button>
         <div class="detail-head">
           <strong>{detail.name}</strong>
         </div>
-        <span>{detail.description}</span>
+        <span class="detail-desc">{detail.description}</span>
         {#if detail.level}<small>{detail.level}</small>{/if}
       </div>
     {/if}
