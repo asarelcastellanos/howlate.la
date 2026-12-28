@@ -1,3 +1,4 @@
+import { badge } from './railBadge';
 import { infrastructure, type Level } from './infrastructure';
 import type { Map as LibreMap, GeoJSONSource } from 'maplibre-gl';
 import type { Stop } from './details';
@@ -25,6 +26,20 @@ function stopDisc(map:LibreMap, colors:string[]) {
       ctx.fill();
     });
     map.addImage(id,ctx.getImageData(0,0,64,64),{pixelRatio:4});
+  }
+  return id;
+}
+
+function stationBadges(map:LibreMap,lines:string[]) {
+  const id='station-'+lines.join('');
+  if (!map.hasImage(id)) {
+    const canvas=document.createElement('canvas');
+    canvas.width=40*lines.length;
+    canvas.height=40;
+    const ctx=canvas.getContext('2d')!;
+    ctx.scale(2,2);
+    lines.forEach((line,i)=>badge(ctx,line,10+20*i,10));
+    map.addImage(id,ctx.getImageData(0,0,canvas.width,40),{pixelRatio:2});
   }
   return id;
 }
@@ -57,6 +72,13 @@ export function stopLayer(
       19,['case',['get','rail'],6,4]],
     'circle-stroke-width':2,'circle-stroke-color':['get','stroke']
   }},'vehicles-halo');
+  map.addLayer({id:'station-labels',source:'stops',type:'symbol',filter:['has','badges'],
+    layout:{'symbol-sort-key':['get','priority'],'icon-image':['get','badges'],
+      'icon-offset':[0,-24],'icon-padding':3,'text-field':['get','name'],
+      'text-font':['Noto Sans Bold'],'text-size':12,'text-anchor':'bottom',
+      'text-offset':[0,-3],'text-max-width':13,'text-padding':4,'text-optional':true},
+    paint:{'text-color':'#172027','text-halo-color':'white','text-halo-width':2}
+  },'vehicles-halo');
   const structures=infrastructure(map,signal,hasLine,level);
   const at = (index:number):Stop => index<stations.length ? stations[index] : bus!.stop(index-stations.length);
 
@@ -101,6 +123,7 @@ export function stopLayer(
               (level()==='All levels' || underground(at(i))===(level()==='Underground'))) visible.push(i);
         });
       }
+      visible.sort((a,b)=>stations[b].lines.length-stations[a].lines.length);
       if (wantBus && bus) {
         const {group} = bus;
         const served = all ? undefined : bus.groups.map(lines=>lines.some(hasLine));
@@ -129,11 +152,12 @@ export function stopLayer(
         shown = markers;
         map.getSource<GeoJSONSource>('stops')?.setData({type:'FeatureCollection',
           features:markers.map(index=>{
-            const {point,lines,rail}=at(index);
+            const {point,lines,rail,name}=at(index);
             const colors=rail ? ['#1c2025'] : stopColors(lines);
             const shared=colors.length>1;
             return {type:'Feature',geometry:{type:'Point',coordinates:point},
-              properties:{rail,index,stroke:shared ? 'transparent' : colors[0],
+              properties:{rail,index,...(rail ? {badges:stationBadges(map,lines),
+                name:name.replace(/ Station$/,''),priority:-lines.length} : {}),stroke:shared ? 'transparent' : colors[0],
                 disc:shared ? stopDisc(map,colors) : undefined}};
           })});
       }

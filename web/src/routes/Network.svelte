@@ -1069,7 +1069,7 @@
         {id:'vehicles',source:'vehicles',type:'symbol',layout:{
           'icon-image':['get','icon'],
           'icon-allow-overlap':true,
-          'icon-ignore-placement':true,
+          'icon-ignore-placement':false,
           'icon-rotation-alignment':'map',
           'icon-pitch-alignment':'map',
           'icon-rotate':['coalesce',['get','heading'],0],
@@ -1301,7 +1301,7 @@
               if (gap<distance) { vehicle=sent[i]; distance=gap; }
             }
           }
-          const stop=closest('stops');
+          const stop=view.queryRenderedFeatures(event.point,{layers:['station-labels']})[0] ?? closest('stops');
           if (vehicle && chasing && vehicle.id===following && !stop) return;
           if (vehicle && (!stop || inspected!==vehicle.id)) return followVehicle(vehicle);
           if (stop) return inspectStop(stopView.at(stop.properties.index));
