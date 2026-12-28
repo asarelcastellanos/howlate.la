@@ -102,3 +102,7 @@ The aligned paths, rail geometry and furniture data use [OpenStreetMap contribut
 ## Vehicle camera
 
 Tap a vehicle in the tilted view to follow it. From overhead, tap a vehicle and choose 3D. The camera eases into the side view over 500 ms. Side and Behind changes take 420 ms. Both aim along the same buffered trip as the vehicle, looking along a longer stretch of the route to soften turns. Buildings fade to 18% opacity during follow. Return to 2D to keep following from overhead, or dismiss the vehicle to stop following. Reduced motion skips camera and building transitions.
+
+## Explore
+
+Explore chooses a vehicle on the selected lines and level after two recent reports show movement. It favors a train for the first view, then alternates trains and buses where possible and favors new lines and locations. Tap, drag, scroll or press any key to stop at the current view. Reduced motion and Data Saver use still views. Switching tabs pauses the tour.

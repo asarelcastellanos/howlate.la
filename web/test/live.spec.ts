@@ -350,3 +350,46 @@ test('surface and underground views separate buses from trains without changing 
     await expect(page.locator('.filter-label')).toHaveText('All routes');
   }
 });
+
+for (const reducedMotion of ['reduce','no-preference'] as const) {
+  test('Explore follows moving vehicles and exits with '+reducedMotion,async({page,request})=>{
+    await page.emulateMedia({reducedMotion});
+    const network=unpackNetwork(await (await request.get('/network.json')).json());
+    const path=network.features.find(f=>f.properties.line==='20')!.geometry.coordinates[0];
+    const [x,y]=path[0];
+    const [a,b]=path.find(([u,v])=>Math.hypot(u-x,v-y)>.00045)!;
+    await page.route('**/positions.json*',r=>{
+      const now=Math.floor(Date.now()/1000);
+      return r.fulfill({json:[[22,'20',now-20,x,y],[22,'20',now,a,b]]});
+    });
+    await page.goto('/#map');
+    await expect(live(page)).toBeVisible();
+    const explore=page.getByRole('button',{name:'Explore',exact:true});
+    await explore.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.tour-caption')).toContainText('Bus');
+    await expect(page.locator('.map-controls')).toBeHidden();
+    await expect(page.locator('.maplibregl-ctrl-attrib')).toBeVisible();
+    if (reducedMotion==='reduce') {
+      await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+      await expect(page.locator('.map-notice')).toContainText('exit');
+    }
+    await page.keyboard.press('Escape');
+    await expect(explore).toBeFocused();
+    await expect(page.locator('.tour-caption')).toHaveCount(0);
+    await explore.click();
+    await expect(page.locator('.tour-caption')).toBeVisible();
+    await page.mouse.click(240,300);
+    await expect(explore).toBeVisible();
+    await expect(page.locator('.map-detail')).toHaveCount(0);
+  });
+}
+
+test('Explore waits for evidence of movement',async({page})=>{
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await page.goto('/#map');
+  await expect(live(page)).toBeVisible();
+  await page.getByRole('button',{name:'Explore',exact:true}).click();
+  await expect(page.locator('.map-notice')).toContainText('No moving vehicles');
+  await expect(page.locator('.map-controls')).toBeVisible();
+});

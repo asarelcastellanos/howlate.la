@@ -5,3 +5,4 @@ export { registerVehicleIcons, vehicleIconName, vehicleSize } from './mapVehicle
 export { heading, opacity, playing, position, modelScale, trainCars, offset, playbackDelay } from './motion';
 export { subscribe } from './live';
 export { mapNetwork } from './network';
+export { explore } from './explore';
