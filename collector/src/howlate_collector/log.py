@@ -45,10 +45,10 @@ class _Formatter(logging.Formatter):
 
 
 def configure(service: str) -> logging.Logger:
-    """Configure root logging for one collector process and return its logger."""
+    """Configure logging for the howlate_collector package and return a service logger."""
     as_json = os.environ.get("HOWLATE_LOG_FORMAT", "").strip().lower() == "json"
     level_name = os.environ.get("HOWLATE_LOG_LEVEL", "INFO").strip().upper()
-    level = getattr(logging, level_name, logging.INFO)
+    level = logging.getLevelNamesMapping().get(level_name, logging.INFO)
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(_Formatter(service, as_json=as_json))

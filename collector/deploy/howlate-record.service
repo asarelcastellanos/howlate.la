@@ -11,9 +11,9 @@ StartLimitIntervalSec=0
 User=howlate
 WorkingDirectory=/var/lib/howlate
 
-# Holds HOWLATE_HEARTBEAT_URL. The leading dash means "carry on if it is
-# missing", so the recorder still runs on a machine where monitoring was never
-# set up.
+# Holds HOWLATE_HEARTBEAT_URL and HOWLATE_SWIFTLY_API_KEY. The leading dash
+# means "carry on if it is missing", so the recorder still runs on a machine
+# where monitoring or Swiftly was never set up.
 EnvironmentFile=-/etc/howlate/env
 
 ExecStart=/opt/howlate/venv/bin/python -u -m howlate_collector.record

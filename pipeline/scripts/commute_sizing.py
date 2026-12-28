@@ -1,4 +1,4 @@
-"""Size the v0.6.0 commute route files and check that each bus service has one day type.
+"""Size the commute route files and check that each bus service has one day type.
 
 Follows the contract for `backfill-vm.sh --script`:
 

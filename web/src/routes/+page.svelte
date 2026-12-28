@@ -160,7 +160,7 @@
   let invalid = $state(false);
   let suggesting = $state(false);
   let active = $state(-1);
-  const key = $derived(query.trim().toUpperCase().replace(/^LINE | LINE$/g, ''));
+  const key = $derived(query.trim().toUpperCase().replace(/^(?:LINE|BUS) | LINE$/g, ''));
   const matches = $derived.by(() => {
     if (!key) return [];
     const exact = routes.filter(r => r.line === key || r.line.split('/').includes(key));
@@ -229,8 +229,8 @@
 {/snippet}
 <header>
   <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>
-  <button class="menu" aria-label="Menu" aria-expanded={menu} onclick={() => menu = !menu}>{menu ? 'Close' : '☰'}</button>
-  <nav class={{menu}}>
+  <button class="menu" aria-label="Menu" aria-expanded={menu} aria-controls="site-nav" onclick={() => menu = !menu}>{menu ? 'Close' : '☰'}</button>
+  <nav id="site-nav" class={{menu}}>
     <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
     <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
     <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>

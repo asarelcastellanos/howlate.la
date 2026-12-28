@@ -26,7 +26,8 @@ COPY pipeline/src /src/pipeline/src
 RUN pip install --no-index --no-build-isolation /src/pipeline && rm -rf /src
 
 # Runs as an unprivileged user in a directory it owns. On Cloud Run /work is
-# memory, and it holds the raw cache (three UTC partitions, about 3 GB), the
+# memory, and it holds the raw cache (three UTC partitions, ~0.8 GB post-dedup,
+# up to ~3 GB on pre-dedup days), the
 # unpacked timetables (about 0.3 GB, more when an older copy is tried, and a bus
 # copy fetched during a service day is also unpacked, to count its trips, at
 # about 0.3 GB each: a bus copy's needed files unpack to 312 MB, of which

@@ -27,7 +27,7 @@
 # With R2 configured, the job is deployed with R2_REQUIRED=1, so a redeploy that
 # loses an R2 setting fails the run and sends /fail instead of skipping the copy.
 # After each copy, `daily` fetches R2_PUBLIC_URL and fails when the public pointer
-# is older than the run it copied or the public status's last_day is more than 4
+# is older than the run it copied or the public status's last_day is more than 3
 # days before today in Los Angeles. The script refuses to deploy R2 without a
 # public URL, because the check would be off. Without R2 settings the job deploys as it did before and `daily`
 # skips the copy.
@@ -292,8 +292,8 @@ echo "==> Cloud Run job $JOB at $DIGEST"
 # partitions, about 3 GB, and up to five when a failed day is retried ahead of
 # newer ones, because days already done are skipped without pruning), the
 # unpacked timetables (about 0.3 GB, more when an
-# older copy is tried), every graded day fetched for the site build (6.7 MB
-# for 2026-08-27, so about 2.5 GB after a year), and DuckDB's spill files.
+# older copy is tried), every graded day fetched for the site build (about 7 MB
+# a day, so about 2.5 GB after a year), and DuckDB's spill files.
 # DuckDB's own limit is 8 GB, so today even the five-partition case, about
 # 14 GB, fits in 16 GiB; left unset, DuckDB would take 80% of the whole limit. The
 # fetched days grow, so this budget needs another look within the year.

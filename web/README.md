@@ -7,7 +7,7 @@ npm ci
 npm run dev
 ```
 
-Run `npm run check`, then `npm run build && npm test`. The tests launch installed Google Chrome and serve the static build on port 4182. Map tiles require internet access. The build output is in `build/`.
+Run `npm run check`, then `VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test` (without `VITE_POSITIONS_URL=/`, live-vehicle specs skip). The tests launch installed Google Chrome and serve the static build on port 4182. Map tiles require internet access. The build output is in `build/`.
 
 ## Map data
 
@@ -15,7 +15,7 @@ The full map draws OpenFreeMap's tiles with `static/map-style.json`. It uses a m
 
 Every build writes `licenses.txt`. Vite lists the packages whose files it bundles. `scripts/licenses.ts` adds what Vite cannot see: the libraries compiled into `maplibre-gl`, which its source maps name, and Vite's own loader.
 
-The hero and preview share a vector drawing of Downtown LA. `node scripts/build-dtla-map.mjs` generates it from OpenFreeMap street data (© OpenStreetMap contributors) and LA Metro GTFS rail shapes. It writes the street geometry to `src/dtla-basemap.svg` and the frame, tracks, bus corridors and stations to `src/downtownMap.ts`. Commit both together: the bus corridors follow the streets of the same run. The build gives the street file a hashed name. `City.svelte` draws its shapes by reference, so the streets download once, stay cached, and are in neither the page's HTML nor its scripts. Its trains and buses are animated, not live. They pause while scrolled out of view or covered by the full map, and so does the route carousel. Opening the map loads MapLibre and a December 2026 snapshot of LA Metro scheduled route shapes. The homepage downloads neither: the map code, MapLibre's stylesheet and worker, and the 3D vehicle model each load on first use. The map includes both directions and service variants, so a selected line may branch.
+The hero and preview share a vector drawing of Downtown LA. `node scripts/build-dtla-map.mjs` generates it from OpenFreeMap street data (© OpenStreetMap contributors) and LA Metro GTFS rail shapes. It writes the street geometry to `src/dtla-basemap.svg` and the frame, tracks, bus corridors and stations to `src/downtownMap.ts`. Commit both together: the bus corridors follow the streets of the same run. The build gives the street file a hashed name. `City.svelte` draws its shapes by reference, so the streets download once, stay cached, and are in neither the page's HTML nor its scripts. Its trains and buses are animated, not live. They pause while scrolled out of view or covered by the full map. Opening the map loads MapLibre and a saved copy of LA Metro's scheduled route shapes. The homepage downloads neither: the map code, MapLibre's stylesheet and worker, and the 3D vehicle model each load on first use. The map includes both directions and service variants, so a selected line may branch.
 
 To refresh, download the [rail](https://gitlab.com/LACMTA/gtfs_rail/-/raw/master/gtfs_rail.zip) and [bus](https://gitlab.com/LACMTA/gtfs_bus/-/raw/master/gtfs_bus.zip) schedules. With Python 3 and Shapely 2 installed, run:
 
@@ -25,9 +25,9 @@ python3 routes.py gtfs_rail.zip gtfs_bus.zip
 
 The generator writes `src/routes.json`, `src/stations.json`, `src/mapData.json`, `static/network.json` and `static/bus-stops.json`. The last two are packed as integer differences: `src/network.ts` and `src/stopIndex.ts` read them, so change the generator and the reader together.
 
-Review the generated route list and geometry together. The generator keeps rail coordinates at feed precision in the full map. It orders bus points by GTFS sequence and simplifies them at 0.00008 degrees before rounding to five decimal places. It includes numbered bus lines plus G and J, excluding unnamed event shuttles. Route colors come from Metro with orange as the fallback.
+Review the generated route list and geometry together. The generator keeps rail coordinates at feed precision in the full map. It orders bus points by GTFS sequence and simplifies them at 0.00008 degrees before rounding to five decimal places. It includes numbered bus lines plus G and J, excluding unnamed event shuttles. Rail colors come from Metro's GTFS feed; bus colors come from `src/busColors.json`.
 
-Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. Choose hosting for expected traffic before public launch.
+Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
 ## Live vehicles
 
@@ -45,13 +45,13 @@ The browser polls every 10 seconds, drops fixes after 60 seconds, pauses polling
 
 The downtown preview shows rail stations and vehicles. Bus stops are exclusive to the full map. On the full map, stations appear at zoom 12 and bus stops at 14. Stations ship with the map code. Bus stops download the first time the map reaches zoom 14. On Data Saver or 2G they wait for a tap on "Load bus stops" at any zoom, including a 3D follow. A failed download offers Retry. Tap a vehicle or stop for details. On the full map, tap a vehicle again to inspect a stop beneath it. Escape dismisses details before closing the map.
 
-The route generator groups platforms by parent station. It uses Metro’s stop times to list services and shows a destination only when the line and direction have one distinct scheduled destination. Bus and train icons point along the matched route shape. The compass label follows the displayed position. When the feed gives no direction, the icon still follows the matched shape and its details say "Direction unavailable".
+The route generator groups platforms by parent station. It uses Metro’s stop times to list services and shows a destination on rail lines when the line and direction have one distinct scheduled destination (plus multi-branch fallbacks in `src/details.ts`). Bus details show the route corridor. Bus and train icons point along the matched route shape. The compass label follows the displayed position. When the feed gives no direction, the icon still follows the matched shape and its details say "Direction unavailable".
 
 Level labels describe infrastructure. Metro documents the [B and D subways and Regional Connector](https://www.metro.net/about/project-delivery/tunneling/) and [D Line extension](https://www.metro.net/projects/westside/). On A and E, the downtown bounds in `src/details.ts` approximate the underground segment from 7th Street to Little Tokyo. The [City of Los Angeles](https://planning.lacity.gov/staffrpt/mnd/Pub_061418/ENV-2017-5.pdf#page=217) identifies the Pico platform and adjacent Flower Street tracks as at grade. The map limits this label to 120 meters around Pico. Other unverified rail segments remain unlabeled by elevation. Road service identifies the mode of travel. The feed supplies no live altitude.
 
 ## Snapshot configuration
 
-The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. The site ignores the trip ID for now.
+The site shows scheduled routes unless `VITE_POSITIONS_URL` points to a snapshot directory with a trailing slash. Keep credentials out of this public build variable. The directory needs `positions.json` containing rows of temporary numeric ID, Metro route code string, Unix seconds, longitude, latitude and optional numeric GTFS direction ID and trip ID. The site ignores the trip ID.
 
 To exercise stale-data rejection using a browser fixture, run:
 
@@ -72,7 +72,7 @@ VITE_POSITIONS_URL=/ npm run build
 wrangler pages deploy build --project-name howlate-la --branch preview
 ```
 
-Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la --env <environment>`.
+Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la` (add `--preview` for preview deployments if configured).
 
 ## Street-level transit detail
 
@@ -90,7 +90,6 @@ python scripts/corridors.py /path/to/socal.osm.pbf
 ```
 
 The aligned paths, rail geometry and furniture data use [OpenStreetMap contributors' data](https://www.openstreetmap.org/copyright) under ODbL 1.0. Furniture matches use the nearest mapped bus stop within 10 metres. An absent shelter on this map does not establish that a stop lacks shade.
-
 
 ## Vehicle camera
 

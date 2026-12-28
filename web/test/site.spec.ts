@@ -28,23 +28,27 @@ test('the 404 page links home and the headers file keeps previews out of search'
   expect(built('404.html')).toContain('<a href="/">Back to HowLate.LA</a>');
   // The preview server does not apply this file, so this checks that the rules ship, not that they work.
   for (const rule of [
-    '/*\n  X-Frame-Options: DENY\n  Permissions-Policy: geolocation=(self), camera=(), microphone=()',
+    '/*\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: geolocation=(self), camera=(), microphone=()',
     '/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable',
     'https://:project.pages.dev/*\n  X-Robots-Tag: noindex',
     'https://:version.:project.pages.dev/*\n  X-Robots-Tag: noindex',
   ]) expect(built('_headers')).toContain(rule);
+  expect(built('404.html')).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
 });
 
-test('the 404 page has the homepage\'s header, and only its logo links home',async({page})=>{
-  await page.goto('/');
-  const home = await page.getByRole('banner').boundingBox();
-  await page.goto('/404.html');
-  const link = page.locator('header a');
-  await expect(link).toHaveAttribute('href','/');
-  const logo = await page.locator('header img').boundingBox();
-  expect(logo!.width).toBeGreaterThan(0);
-  expect((await link.boundingBox())!.width).toBeCloseTo(logo!.width,1);
-  expect((await page.getByRole('banner').boundingBox())!.height).toBe(home!.height);
+test('the 404 page has the homepage\'s header on desktop and mobile, and only its logo links home',async({page})=>{
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:800});
+    await page.goto('/');
+    const home = await page.getByRole('banner').boundingBox();
+    await page.goto('/404.html');
+    const link = page.locator('header a');
+    await expect(link).toHaveAttribute('href','/');
+    const logo = await page.locator('header img').boundingBox();
+    expect(logo!.width).toBeGreaterThan(0);
+    expect((await link.boundingBox())!.width).toBeCloseTo(logo!.width,1);
+    expect((await page.getByRole('banner').boundingBox())!.height).toBeCloseTo(home!.height,0);
+  }
 });
 
 test('the 404 page centers its message in the space under the header',async({page})=>{

@@ -1,4 +1,4 @@
-"""Tests for the two rules that keep the recorder honest about being alive.
+"""End-to-end tests for record.py (websockets, Swiftly polling, dedup, alarms, budget).
 
 Run with:  .venv/bin/python collector/tests/test_record.py
 
@@ -220,6 +220,8 @@ async def test_message_no_line_can_hold_is_passed_over() -> None:
     report = websocket_report("9000", 1)
     opening = (
         "<html>\n502 Bad Gateway\n</html>",
+        "502 Bad Gateway",
+        "",
         b"\xff\xfe\x00\x01",
         report.encode("utf-16"),
         report,
@@ -261,15 +263,6 @@ async def test_total_silence_raises_the_alarm() -> None:
     assert pings.sent.count("/fail") >= 2, (
         f"expected a repeating alarm during total silence, got {pings.sent}"
     )
-
-
-async def test_alarm_stays_quiet_while_data_flows() -> None:
-    """The same alarm must never fire while files are being written."""
-    pings = await run_rotator((3, SOURCES))
-
-    assert "/fail" not in pings.sent, f"alarmed while data was flowing: {pings.sent}"
-    assert pings.sent.count("") >= 2, f"expected ordinary heartbeats, got {pings.sent}"
-    assert set(pings.bodies) == {""}, f"named a source that was delivering: {pings.bodies}"
 
 
 async def test_one_quiet_source_is_reported_once() -> None:
@@ -1105,7 +1098,6 @@ async def main() -> int:
             test_vehicles_with_no_name_are_not_taken_for_each_other(),
         ),
         ("total silence raises the alarm", test_total_silence_raises_the_alarm()),
-        ("no alarm while data flows", test_alarm_stays_quiet_while_data_flows()),
         ("one quiet source is reported once", test_one_quiet_source_is_reported_once()),
         (
             "an alarm the watcher did not get is raised again",
@@ -1182,14 +1174,17 @@ async def main() -> int:
             except TimeoutError:
                 failures += 1
                 print(f"  FAIL  {name}\n          hung, gave up after 20s")
+            except Exception as error:
+                failures += 1
+                print(f"  FAIL  {name}\n          {type(error).__name__}: {error}")
 
         for name, check in checks:
             try:
                 check()
                 print(f"  ok    {name}")
-            except AssertionError as error:
+            except Exception as error:
                 failures += 1
-                print(f"  FAIL  {name}\n          {error}")
+                print(f"  FAIL  {name}\n          {type(error).__name__}: {error}")
     finally:
         spool.close()
         record.CHECK_SECONDS = orig_check

@@ -28,36 +28,31 @@ CONFIDENT_MARGIN_S = 120
 LAYOVER_S = 3600
 
 # Fewest non-origin stops a rail run must be timed at before it is judged. With 3
-# the share on 2026-11-07 was 2.3% for all rail, with 5 it was 1.1% and with 8
-# 0.8%, so a short run is mostly noise. The same days' other shares moved by under
-# a point between 5 and 8.
+# the share of misfits is about twice what it is with 5, and 8 changes it little,
+# so a shorter run is mostly noise.
 MIN_RUN_STOPS = 5
 
 # How close, in seconds, another trip must fit, and how much worse the reported
-# trip must fit than it. At 60 the highest line was a median 2.6% over the 48
-# measured days. At 120 it was a median 7.9% and 14 days were over 10%, because a
-# train a few minutes late is within 120 s of the trip behind it. The margin
-# barely matters: 180 instead of 300 changed the highest line on 3 days, by 0.4 to
-# 3.0 points, and moved no day across the 10% limit. 300 is under the 8 minute
-# headway of the K line.
+# trip must fit than it. At 60 the highest line is a median 2.6% over the measured
+# days. At 120 it is 7.9% and many more days pass the 10% limit, because a train a
+# few minutes late is within 120 s of the trip behind it. The margin barely
+# matters: 180 instead of 300 moved no day across the limit. 300 is under the 8
+# minute headway of the K line.
 FIT_SECONDS = 60
 FIT_MARGIN = 300
 
 # The one switch for grading rail by position. Off, every rail run is graded on
 # the trip id it reported, as before the matcher. It ships off because it fell
-# short of the threshold set on #178, which was 95% agreement with the reported
-# id on every line with 30 or more trusted runs on a normal weekday. On
-# 2026-11-13 and 11-20 the confident fits of trusted runs agreed in 91.6% to
-# 100% of cases, and lines 801 (92.5% on 11-20), 804 (94.6%, 91.6%) and 805
-# (92.7%, 93.9%) were under 95%. After the route tie-break and the misfit test,
-# 801, 804 and 807 were still under 95% on 2026-11-18 or 11-19 with misfit ids set
-# aside. Turn it on only after the owner reads those numbers on #178.
+# short of the threshold set on #178, which was 95% agreement with the reported id
+# on every line with 30 or more trusted runs on a normal weekday. Several lines
+# came out between 91% and 95%, and three were still under 95% after the route
+# tie-break and the misfit test. Read the numbers on #178 before turning it on.
 ENABLED = False
 
 # How far a reported startTime may sit from its trip's first departure before the
-# id is no longer trusted. On 2026-11-13 and 11-20, lines 802 to 807 had the
-# startTime within 2 minutes of the reported trip's first departure in 100% of
-# runs. On route 801 on 11-13 to 11-15 it was within 2 minutes in 13% to 17%.
+# id is no longer trusted. On most rail lines the startTime is within 2 minutes of
+# the reported trip's first departure in every run measured. On days when route
+# 801 reported the wrong trips, it was in under 20% of runs.
 TRUST_START_S = 120
 
 
@@ -182,14 +177,13 @@ def map_trip(trip: Trip, stations: list, coords: dict) -> dict:
 def build_routes(trips: dict, coords: dict) -> dict:
     """The reference station lists, one for each stop pattern of each running route.
 
-    A route can run as separate pieces. On 2026-11-13 the timetable in force
-    split route 801 into a 13 stop trip from Downtown Long Beach and a 30 stop
-    trip to Pomona North, with 117 trips each way in each piece. One list from
-    the longest trip would hold only one piece and leave the other without runs.
-    So trips are taken longest first, and a trip with under half its stops
-    within MAP_M of any list so far starts a new list, keyed "801#2". Every trip
-    is mapped onto its list by coordinates, not by stop_id, because the two
-    directions can use different platform ids at one station.
+    A route can run as separate pieces. A timetable has split route 801 into a 13
+    stop trip from Downtown Long Beach and a 30 stop trip to Pomona North. One
+    list from the longest trip would hold only one piece and leave the other
+    without runs. So trips are taken longest first, and a trip with under half
+    its stops within MAP_M of any list so far starts a new list, keyed "801#2".
+    Every trip is mapped onto its list by coordinates, not by stop_id, because
+    the two directions can use different platform ids at one station.
 
     `later_fits` holds the later-start trips that run on this weekday, mapped
     onto the same stations, so a fit to them tests the times and not the pattern.
@@ -289,9 +283,8 @@ def vehicle_runs(samples: list, routes: dict, reported=None) -> list[dict]:
     lists with the same number of stations. `reported(start, end)`, when given,
     returns the routeId the vehicle's records carried in that window, and breaks
     such a tie toward that route. It never overrides a list that explains more
-    stations. On 2026-11-13 and 11-20, 20 of the 21 confident 805 runs that
-    disagreed with a reported id were labelled with route 802 or 804 by the feed
-    and fitted to 805.
+    stations. Nearly every confident 805 run that disagreed with its reported id
+    was one the feed had labelled 802 or 804.
     """
     candidates = []
     for key, info in routes.items():
@@ -408,8 +401,8 @@ def is_misfit(fit: dict, reported: str | None) -> bool:
     Another trip of the run's piece and direction fits within FIT_SECONDS and the
     reported trip is FIT_MARGIN or more worse. A reported trip outside that piece
     and direction, or a run with too few stations in common, cannot be judged.
-    On 2026-11-13 and 11-20, 28 of the 86 confident 801, 804 and 805 runs whose
-    id and startTime agreed but whose fit was another trip met it.
+    About a third of the confident runs whose id and startTime agreed, but whose
+    fit was another trip, met it.
     """
     miss = fit.get("misses", {}).get(reported)
     others = [m for trip, m in fit.get("misses", {}).items() if trip != reported]

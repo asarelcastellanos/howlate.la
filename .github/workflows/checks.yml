@@ -8,6 +8,7 @@
 #   - mypy checks collector/src and pipeline/src against 3.14
 #   - every module is imported in its own isolated package environment
 #   - unit, lifecycle, record, and pipeline suites run against each package
+#   - web typechecks, builds, and runs its offline Playwright specs on Node 24
 #
 # Each package is installed on its own, the way it is deployed. The VM installs
 # only collector/, so a collector import that is declared nowhere but the
@@ -51,6 +52,7 @@ jobs:
       collector: ${{ steps.needed.outputs.collector }}
       pipeline: ${{ steps.needed.outputs.pipeline }}
       container: ${{ steps.needed.outputs.container }}
+      web: ${{ steps.needed.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,10 +74,11 @@ jobs:
             grep -qE "^($1|\.github/workflows/checks\.yml$)" <<<"$changed" && echo true || echo false
           }
           {
-            echo "lint=$(needed 'collector/|pipeline/|ruff\.toml$')"
+            echo "lint=$(needed 'collector/|pipeline/|web/routes\.py$|ruff\.toml$')"
             echo "collector=$(needed 'collector/')"
             echo "pipeline=$(needed 'pipeline/|collector/')"
             echo "container=$(needed 'pipeline/|\.dockerignore$')"
+            echo "web=$(needed 'web/')"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -120,9 +123,10 @@ jobs:
 
       - name: Import every module
         run: >-
-          python -c "import howlate_collector.log, howlate_collector.record,
-          howlate_collector.routes, howlate_collector.spool,
-          howlate_collector.upload, howlate_collector.timetable"
+          python -c "import howlate_collector.live, howlate_collector.log,
+          howlate_collector.record, howlate_collector.routes,
+          howlate_collector.spool, howlate_collector.upload,
+          howlate_collector.timetable"
 
       - name: Collector unit tests
         run: python collector/tests/test_collector_unit.py
@@ -192,11 +196,48 @@ jobs:
           "pip install --quiet --user pytest==9.2.0 &&
           python -m pytest /tests -q -p no:cacheprovider --basetemp /work/pytest"
 
+  # Typechecks, builds, and runs the offline Playwright specs (credits, site,
+  # positions function, packed data/index) without depending on external map
+  # tiles. Full interactive map specs still run locally before a PR.
+  web:
+    name: web (node 24)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Build
+        env:
+          VITE_POSITIONS_URL: /
+        run: npm run build
+
+      - name: Offline site tests
+        env:
+          VITE_POSITIONS_URL: /
+        run: >-
+          npx playwright test test/credits.spec.ts test/site.spec.ts
+          test/positions.spec.ts test/data.spec.ts
+
   # One stable name for branch protection to require, whatever the jobs above
   # become later. A job the change needs must pass, and a job it does not need
   # must be skipped, so a job that was cancelled or never started fails here.
   all-checks:
-    needs: [changes, lint, collector, pipeline, container]
+    needs: [changes, lint, collector, pipeline, container, web]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -204,6 +245,7 @@ jobs:
       COLLECTOR: ${{ needs.changes.outputs.collector == 'true' && 'success' || 'skipped' }}
       PIPELINE: ${{ needs.changes.outputs.pipeline == 'true' && 'success' || 'skipped' }}
       CONTAINER: ${{ needs.changes.outputs.container == 'true' && 'success' || 'skipped' }}
+      WEB: ${{ needs.changes.outputs.web == 'true' && 'success' || 'skipped' }}
     steps:
       - name: Every needed check passed
         run: >-
@@ -211,4 +253,5 @@ jobs:
           test "${{ needs.lint.result }}" = "$LINT" &&
           test "${{ needs.collector.result }}" = "$COLLECTOR" &&
           test "${{ needs.pipeline.result }}" = "$PIPELINE" &&
-          test "${{ needs.container.result }}" = "$CONTAINER"
+          test "${{ needs.container.result }}" = "$CONTAINER" &&
+          test "${{ needs.web.result }}" = "$WEB"

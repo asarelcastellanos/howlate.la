@@ -8,7 +8,7 @@ prefixes.
 | --- | --- |
 | `count_positions.py` | Count raw vehicle position records for a service day. |
 | `hash_day.py` | Grade one day and emit order-independent column hashes to compare two git refs. |
-| `hide_and_compare.py` | Measure bus stop interpolation error by hiding observed stops and comparing estimates. |
+| `hide_and_compare.py` | Measure bus stop interpolation error by hiding observed stops and comparing estimates (run directly with `grade`/`summarise` subcommands and `--raw-dir`, not via `backfill-vm.sh --script`). |
 | `rail_runs.py` | Rebuild rail vehicle runs from lat/lon and classify reported `trip_id` mismatches. |
 | `rail_hide_and_compare.py` | Validate position-based rail matching accuracy on trusted rail runs. |
 | `rail_regrade.py` | Compare a service day graded with `railmatch.ENABLED` off vs on (no upload). |

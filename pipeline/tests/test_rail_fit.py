@@ -47,16 +47,26 @@ def timetable(con, trip, start, *, route="801", direction=0, agency=RAIL):
         )
 
 
-@pytest.fixture
-def con(tmp_path):
-    con = run_day(tmp_path)
+@pytest.fixture(scope="module")
+def base_con(tmp_path_factory):
+    con = run_day(tmp_path_factory.mktemp("rail_fit"))
     for trip, start in TRIPS.items():
         timetable(con, trip, start)
     for trip, start in {"XA": 0, "XB": 480, "XC": 960}.items():
         timetable(con, trip, start, route="802")
     timetable(con, "YB", TRIPS["TB"], direction=1)
     timetable(con, "BUS", TRIPS["TB"], agency="LACMTA")
-    return con
+    con.execute("CREATE TEMP TABLE _base_scheduled AS SELECT * FROM scheduled")
+    con.execute("CREATE TEMP TABLE _base_observations AS SELECT * FROM observations")
+    yield con
+    con.close()
+
+
+@pytest.fixture
+def con(base_con):
+    base_con.execute("CREATE OR REPLACE TABLE scheduled AS SELECT * FROM _base_scheduled")
+    base_con.execute("CREATE OR REPLACE TABLE observations AS SELECT * FROM _base_observations")
+    return base_con
 
 
 def drive(con, vehicle, reported, drove, *, late=0, stops=range(2, STOPS + 1)):
@@ -172,28 +182,22 @@ def test_the_check_passes_a_day_with_no_stale_trip_ids(con):
     assert (check["value"], check["ok"]) == (0, True)
 
 
-def test_the_check_fails_a_line_over_the_limit(con):
+def test_one_bad_line_over_the_limit_fails_the_day_even_when_all_rail_share_is_low(con):
+    # Route 802's good runs halve the share of all rail runs, as the other
+    # five lines did on 2026-11-13 when route 801 had 21.5% and all rail 5.3%.
     stale = math.floor(LIMIT) + 1
     found = day_with(con, stale)
     check = misfit_check(found)
+    runs, misfits = total(con)
+    assert (runs, misfits) == (200, stale)
     assert check["value"] == pytest.approx(stale)
+    assert 100 * misfits / runs == pytest.approx(check["value"] / 2)
     assert check["ok"] is False
     assert report.document(con, "20260818")["ok"] is False
 
 
 def test_the_check_passes_a_line_just_under_the_limit(con):
     assert misfit_check(day_with(con, math.ceil(LIMIT) - 1))["ok"] is True
-
-
-def test_one_bad_line_fails_the_day_although_the_rail_share_stays_low(con):
-    # Route 802's good runs halve the share of all rail runs, as the other
-    # five lines did on 2026-11-13 when route 801 had 21.5% and all rail 5.3%.
-    stale = math.floor(LIMIT) + 1
-    found = day_with(con, stale)
-    runs, misfits = total(con)
-    assert (runs, misfits) == (200, stale)
-    assert 100 * misfits / runs == pytest.approx(misfit_check(found)["value"] / 2)
-    assert misfit_check(found)["ok"] is False
 
 
 def test_a_line_with_few_runs_is_not_judged_however_many_are_stale(con):

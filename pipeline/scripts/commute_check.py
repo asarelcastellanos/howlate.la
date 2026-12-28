@@ -1,4 +1,4 @@
-"""Check seven real bus commutes three ways: C23 of docs/spec/v0.6.0.md.
+"""Check seven real bus commutes three ways.
 
 Follows the contract for `backfill-vm.sh --script`:
 
@@ -10,9 +10,8 @@ works out each commute in COMMUTES three ways:
 
 1. SQL straight over the graded arrival rows (measured LACMTA rows only);
 2. the commute files, summed down each day's column as commute.py documents;
-3. the same files decoded with the arithmetic of web/src/lib/commute/file.ts,
-   ridetime.ts and answer.ts, ported line by line. It also picks the departure
-   pattern, as the page does, and the other two read that pattern.
+3. the same files decoded with client-side delta arithmetic (picking the
+   departure pattern and computing ride/arrival percentiles).
 
 A commute passes when the three ride times agree to within TOLERANCE seconds
 and so do the three 9-in-10 arrival times. Each time in a file is rounded to

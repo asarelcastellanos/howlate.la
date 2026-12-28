@@ -31,7 +31,7 @@ function crossNorm(a:Vec3,b:Vec3,c:Vec3):Vec3 {
 }
 
 // Local coordinates in metres. X points right, Y toward the windshield, Z up.
-// Vertex layout (11 floats): point(3), normal(3), color(4), meta(axleTag, gloss).
+// Vertex layout (12 floats): point(3), normal(3), color(4), meta(axleTag, gloss).
 function buildMesh(line:string,rail?:string) {
   const shadowVerts:number[]=[];
   const bodyVerts:number[]=[];

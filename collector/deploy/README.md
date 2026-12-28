@@ -8,7 +8,7 @@ Operational runbook for `howlate-collector`. For code architecture, start at
 | Setting | Value |
 | --- | --- |
 | Instance | `howlate-collector`, `us-west1-b` (`e2-micro`, 2 shared vCPU, 1 GB RAM) |
-| Disk | 30 GB `pd-standard` (~26 GB free, ~3 weeks compressed spool buffer) |
+| Disk | 30 GB `pd-standard` (~26 GB free, months of compressed spool buffer) |
 | Bucket | `gs://howlate-raw` (`us-west1`, append-only) |
 | Code & venv | `/opt/howlate/repo`, `/opt/howlate/python` (Python 3.14), `/opt/howlate/venv` |
 | Spool | `/var/lib/howlate/data` |
@@ -60,16 +60,15 @@ Healthy recorder output names both feeds and finishes a compressed file every 5
 minutes:
 
 ```
-2026-12-27T05:57:49.455174Z INFO    [record] [LACMTA_Rail] connected
-2026-12-27T05:57:49.458550Z INFO    [record] [LACMTA] connected
-2026-12-27T06:02:49.123456Z INFO    [record] finished vehicle_positions-20261227T055749Z.jsonl.gz (LACMTA=15263, LACMTA_Rail=2022), new reports: LACMTA websocket=15074, LACMTA Swiftly=15175, LACMTA_Rail websocket=1910, LACMTA_Rail Swiftly=955
+<time> INFO    [record] [LACMTA_Rail] connected
+<time> INFO    [record] [LACMTA] connected
+<time> INFO    [record] finished vehicle_positions-<start>.jsonl.gz (LACMTA=15263, LACMTA_Rail=2022), new reports: LACMTA websocket=15074, LACMTA Swiftly=15175, LACMTA_Rail websocket=1910, LACMTA_Rail Swiftly=955
 ```
 
 The first two counts are the lines written for each feed. The rest are the
 reports each source delivered that it had not delivered before, whichever
-source wrote them. The counts shown are what an average 5 minutes held when
-the 24 hours from 00:17 UTC on 27 December 2026 were run through the recorder's
-filter.
+source wrote them. The counts are an example of an average file. They rise and
+fall with the service Metro is running.
 
 ## Troubleshooting
 
@@ -99,22 +98,20 @@ filter.
   right after the first is reported while the check is still down, so it
   sends no notification of its own and is named in the heartbeats that follow.
   `... is delivering again` in the log marks the return. While the websocket is
-  away the archive holds what Swiftly delivers, which was 47.2% of train
-  reports and 99.4% of bus reports over 24 hours from 00:17 UTC on 27 December
-  2026. While Swiftly is away it holds what the websocket delivers, 94.5% and
-  98.8%.
+  away the archive holds what Swiftly delivers: nearly every bus report, but
+  only about half of the train reports. While Swiftly is away it holds what the
+  websocket delivers: nearly every bus report and about 95% of the train
+  reports.
 - **How the two sources are recorded:** Both are written, each report once,
   from whichever source delivers it first. Lines from Swiftly carry
   `"source":"swiftly"` in the archive and lines from the websocket carry no
   `source`. The recorder remembers the last 8 reports of each vehicle, so a
   report that arrives again after 8 newer ones, or after a restart, can be
-  written a second time. Run through the same filter, the 24 hours from 00:17
-  UTC on 27 December 2026 had no report written twice and none missed. A
-  websocket message that names no vehicle is written as it arrives. One that
-  no line can hold, because it is not UTF-8 or has line breaks and is not JSON,
-  is passed over, and the log says `passing over messages no line can hold`
-  once for that connection. A vehicle Swiftly sends with no id is left out, and
-  the log says `left out N vehicles with no id`.
+  written a second time. A websocket message that names no vehicle is written as
+  it arrives. One that no line can hold, because it is not UTF-8 or not JSON, is
+  passed over, and the log says `passing over messages no line can hold` once
+  for that connection. A vehicle Swiftly sends with no id is left out, and the
+  log says `left out N vehicles with no id`.
   Without `HOWLATE_SWIFTLY_API_KEY` only the websocket is recorded, and an
   outage of it goes unrecorded.
 - **`Swiftly refused a request (429), staying away for 60s`:** Swiftly counted
@@ -143,7 +140,7 @@ filter.
   the spool holds nothing from the last minute. It never reports `/fail`.
   Check `journalctl -u howlate-live` and the recorder heartbeat.
 - **Spool growing or upload heartbeat `/fail`:** GCS uploads failed or disk
-  crossed 80%. Collection continues with ~3 weeks of local buffer while
+  crossed 80%. Collection continues with months of local buffer while
   `upload.py` circuit-breaks and backs off up to 5 minutes. Check
   `journalctl -u howlate-upload`.
 
@@ -163,8 +160,9 @@ Validate before applying:
 - No static GCP keys; authenticates via the attached VM service account.
 - Runs as system user `howlate` (no login shell) with `NoNewPrivileges=true`,
   `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and
-  `ReadWritePaths=/var/lib/howlate`. `howlate-live` leaves out that last one, so
-  the spool is read-only to it.
+  `ReadWritePaths=/var/lib/howlate` on `howlate-record` and `howlate-upload`.
+  `howlate-live` and `howlate-timetable` leave out `ReadWritePaths`, so the
+  spool is read-only to them.
 - Memory caps: `MemoryMax=512M` + `OOMScoreAdjust=-500` on `howlate-record`,
   `MemoryMax=256M` on `howlate-upload` and `howlate-timetable`,
   `MemoryMax=128M` + `OOMScoreAdjust=500` on `howlate-live`, and

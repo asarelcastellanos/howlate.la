@@ -52,11 +52,15 @@ def stop_data(feed, lines, rail):
                 rail=rail,
             )
         )
-    targets = {
-        line + str(direction): next(iter(names))
-        for (line, direction), names in destinations.items()
-        if len(names) == 1
-    }
+    targets = (
+        {
+            line + str(direction): next(iter(names))
+            for (line, direction), names in destinations.items()
+            if len(names) == 1
+        }
+        if rail
+        else {}
+    )
     return result, targets
 
 
@@ -65,7 +69,7 @@ def write(name, data):
 
 
 def compact_stops(stops):
-    """Pack bus stops into columns. src/mapStops.ts reads this layout.
+    """Pack bus stops into columns. src/stopIndex.ts reads this layout.
 
     Stops are ordered by name. Coordinates are 1e-5 degrees. Coordinates and
     name indexes hold the difference from the stop before.
@@ -131,15 +135,10 @@ def compact_network(features):
     return routes
 
 
-def map_details(features, stops, targets, directions):
-    local = [
-        s
-        for s in stops
-        if s["rail"] and -118.269 < s["point"][0] < -118.2378 and 34.037 < s["point"][1] < 34.0604
-    ]
+def map_details(stops, targets, directions):
     write("src/stations.json", [s for s in stops if s["rail"]])
     write("static/bus-stops.json", compact_stops([s for s in stops if not s["rail"]]))
-    write("src/mapData.json", dict(stops=local, targets=targets, directions=directions))
+    write("src/mapData.json", dict(targets=targets, directions=directions))
 
 
 def routes(path, rail, stops, targets, path_directions):
@@ -204,6 +203,6 @@ if __name__ == "__main__":
                 geometry=dict(type="MultiLineString", coordinates=paths),
             )
         )
-    map_details(features, stops, targets, directions)
+    map_details(stops, targets, directions)
     write("static/network.json", compact_network(features))
     Path("src/routes.json").write_text(json.dumps(network, indent=2) + "\n")

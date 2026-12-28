@@ -55,14 +55,14 @@ def lines(con: duckdb.DuckDBPyConnection, directory: Path, agency: str) -> dict[
     rows = con.execute(
         """
         SELECT DISTINCT split_part(route_id, '-', 1) AS line,
-               route_short_name, route_long_name, route_desc, route_type
+               route_short_name, route_long_name, route_desc
         FROM read_csv(?, all_varchar = true)
     """,
         [str(directory / "routes.txt")],
     ).fetchall()
 
     out = {}
-    for line, short, long_name, desc, _route_type in rows:
+    for line, short, long_name, desc in rows:
         rail = agency == RAIL_AGENCY
         out[line] = {
             "label": (long_name or line).strip() if rail else (short or line).strip(),

@@ -7,7 +7,7 @@
 # which is how the uploader authenticates without any key file on disk.
 #
 # Nothing on this machine holds state worth keeping. Collected data leaves for
-# Cloud Storage within seconds of being written, so rebuilding the VM from
+# Cloud Storage within minutes of being written, so rebuilding the VM from
 # scratch costs at most the few minutes still sitting in the spool directory.
 
 set -euo pipefail
@@ -51,14 +51,6 @@ fi
 
 echo "==> Installing into a Python 3.14 virtualenv"
 uv venv --clear --seed --python 3.14 "$APP_DIR/venv"
-# The package was once called plain "howlate". pip leaves the old one in place
-# when installing under the new name, and a stale copy means "python -m
-# howlate.record" would quietly run last year's code. Drop it if it is there.
-# Safe to delete this block once every machine has deployed past the rename.
-if "$APP_DIR/venv/bin/pip" show howlate >/dev/null 2>&1; then
-  echo "    removing the old howlate package"
-  "$APP_DIR/venv/bin/pip" uninstall --quiet --yes howlate
-fi
 "$APP_DIR/venv/bin/pip" install --quiet "$APP_DIR/repo/$COMPONENT"
 chmod -R a+rX "$UV_PYTHON_INSTALL_DIR" "$APP_DIR/venv"
 

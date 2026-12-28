@@ -90,8 +90,14 @@ class Fleet:
                 stamp = int(vehicle["timestamp"])
                 if not now - FRESH_SECONDS <= stamp <= now + AHEAD_SECONDS:
                     continue
-                code = str(payload["route_code"])
-                key = (code, vehicle["vehicle"]["id"])
+                raw_code = payload["route_code"]
+                raw_id = vehicle["vehicle"]["id"]
+                if raw_code is None or raw_id is None:
+                    continue
+                code, vid = str(raw_code), str(raw_id)
+                if not code or not vid:
+                    continue
+                key = (code, vid)
                 if key in self._newest and self._newest[key][2] >= stamp:
                     continue
                 trip = vehicle.get("trip") or {}
@@ -159,16 +165,18 @@ def send(session: requests.Session, rows: list[list[Any]]) -> None:
         raise requests.HTTPError(f"{response.status_code} from the live map")
 
 
-def heartbeat(body: str) -> None:
+def heartbeat(body: str) -> bool:
     """Ping the sender's dead-man's-switch if configured. Failures are logged only."""
     if not HEARTBEAT_URL:
-        return
+        return False
     try:
         # A slow ping holds up the next send, so it gets the same short limits.
         response = requests.post(HEARTBEAT_URL, data=body.encode("utf-8"), timeout=SEND_TIMEOUT)
         response.raise_for_status()
     except requests.RequestException as error:
         logger.warning("live heartbeat failed (%s), continuing anyway", type(error).__name__)
+        return False
+    return True
 
 
 def main() -> None:
@@ -187,33 +195,33 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
 
     fleet = Fleet(DATA_DIR)
-    session = requests.Session()
     failures = 0
     wait = SEND_SECONDS
     pinged = float("-inf")
     logger.info("sending positions every %ds", SEND_SECONDS)
 
-    while not stopping:
-        started = time.monotonic()
-        # Read even while sends are failing, so the first one through is current.
-        rows = fleet.snapshot(time.time())
-        try:
-            send(session, rows)
-            if failures:
-                logger.info("sending again after %d failures, %d vehicles", failures, len(rows))
-            failures = 0
-            wait = SEND_SECONDS
-            # An empty list arrives just as well, and leaves the map with nothing on it.
-            if rows and started - pinged >= HEARTBEAT_SECONDS:
-                heartbeat(f"vehicles={len(rows)}")
-                pinged = started
-        except requests.RequestException as error:
-            failures += 1
-            wait = min(wait * 2, MAX_BACKOFF_SECONDS)
-            logger.warning("send failed (%s), retrying in %ds", type(error).__name__, wait)
+    with requests.Session() as session:
+        while not stopping:
+            started = time.monotonic()
+            # Read even while sends are failing, so the first one through is current.
+            rows = fleet.snapshot(time.time())
+            try:
+                send(session, rows)
+                if failures:
+                    logger.info("sending again after %d failures, %d vehicles", failures, len(rows))
+                failures = 0
+                wait = SEND_SECONDS
+                # An empty list arrives just as well, and leaves the map with nothing on it.
+                if rows and started - pinged >= HEARTBEAT_SECONDS:
+                    if heartbeat(f"vehicles={len(rows)}"):
+                        pinged = started
+            except requests.RequestException as error:
+                failures += 1
+                wait = min(wait * 2, MAX_BACKOFF_SECONDS)
+                logger.warning("send failed (%s), retrying in %ds", type(error).__name__, wait)
 
-        while not stopping and time.monotonic() - started < wait:
-            time.sleep(0.5)
+            while not stopping and time.monotonic() - started < wait:
+                time.sleep(0.5)
 
     logger.info("stopped live sender")
 
