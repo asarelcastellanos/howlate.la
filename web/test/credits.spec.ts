@@ -30,7 +30,7 @@ test('the footer credits the map and links to the credits',async({page,request})
   expect(terms).toContain('Attribution 4.0 International license (CC BY 4.0). Anyone may copy, share and adapt them for any purpose, including commercially.');
   expect(terms).toContain('credit "HowLate.LA" as the source. https://creativecommons.org/licenses/by/4.0/');
   // The license allows commercial use, so nothing on the page may say otherwise.
-  expect(terms).not.toMatch(/NonCommercial|BY-NC/);
+  expect(terms).not.toMatch(/non-?commercial|by-nc/i);
   expect(terms).toContain("remains LA Metro's under its terms. https://developer.metro.net/terms-conditions/ Live vehicle positions on the map are not covered");
   expect(text.trimEnd()).toMatch(/\/licenses\.txt\.$/);
 });

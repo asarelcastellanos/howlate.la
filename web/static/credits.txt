@@ -59,9 +59,9 @@ HowLate.LA then changed the background, park and water colors, added a light,
 removed an unused shaded relief source, and made the three highway shield
 filters skip roads with no reference length.
 
-The style's design is under the Creative Commons Attribution 4.0 license. Its
-code is under the BSD 3-Clause License, and OpenFreeMap's changes are under the
-MIT License. Both follow.
+The style's design is under the Creative Commons Attribution 4.0 International
+license. Its code is under the BSD 3-Clause License, and OpenFreeMap's changes
+are under the MIT License. Both follow.
 https://creativecommons.org/licenses/by/4.0/
 https://github.com/openmaptiles/positron-gl-style
 https://github.com/hyperknot/openfreemap-styles
