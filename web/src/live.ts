@@ -1,3 +1,4 @@
+import type { VehicleNetwork } from './network';
 import {advance, matchTrack, type Motion} from './motion';
 import {firstPositions, hasLive, requestPositions} from './positions';
 import data from './mapData.json';
@@ -27,7 +28,7 @@ const patience = 15000;
 export function subscribe(
   visible:()=>boolean,
   render:(fleet:Vehicle[],status:string)=>void,
-  routes:Promise<Map<string,number[][][]>>,
+  routes:Promise<VehicleNetwork>,
   opening?:Promise<unknown>,
 ) {
   const fleet = new Map<string, Vehicle>();
@@ -77,7 +78,7 @@ export function subscribe(
         const {id,fix} = parsed;
         const old = fleet.get(id);
         if (old && old.time >= fix.time) continue;
-        let paths = network.get(fix.line);
+        let paths = network.paths.get(fix.line);
         if (!paths) continue;
         if (fix.direction !== undefined) {
           const directions:Record<string,number[]> = data.directions;
@@ -85,7 +86,18 @@ export function subscribe(
         }
         const prior = old?.line === fix.line && old.direction === fix.direction ? old.motion : undefined;
         const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
-        const match = (preferred && matchTrack([preferred],fix.point)) ?? matchTrack(paths,fix.point);
+        // Prefer the current trip within GPS jitter, but let a vehicle take
+        // the closer branch once two variants split onto different streets.
+        let match = (preferred && matchTrack([preferred],fix.point,6)) ?? matchTrack(paths,fix.point);
+        // Underground reports can follow the published shape instead of the
+        // physical track. Only widen the match for a verified trip and direction.
+        if (!match && fix.direction!==undefined) {
+          const verified=paths.filter(path=>{
+            const shape=network.scheduled.get(path);
+            return shape && matchTrack([shape],fix.point);
+          });
+          match=matchTrack(verified,fix.point,fix.rail ? 250 : 75);
+        }
         if (!match) continue;
         const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28);
         if (motion) fleet.set(id,{id,...fix,motion});

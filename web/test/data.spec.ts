@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { gridIndex, unpackStops, type PackedStops } from '../src/stopIndex';
 import { busColor } from '../src/busColor';
 import routes from '../src/routes.json' with { type:'json' };
-import { unpackNetwork } from '../src/network';
+import { advance, heading, matchTrack, playbackDelay, position } from '../src/motion';
+import data from '../src/mapData.json' with {type:'json'};
+import { mapNetwork, unpackNetwork } from '../src/network';
 
 const read = (name:string)=>JSON.parse(readFileSync(new URL('../static/'+name,import.meta.url),'utf8'));
 const packed:PackedStops = read('bus-stops.json');
@@ -116,14 +118,74 @@ test('street detail preserves the Pico island and both Expo Park side platforms'
   expect(read('stop-furniture.json')['-11825041,3405044'].slice(1)).toEqual([1,1]);
 });
 
-test('bus corridors collapse parallel trips and preserve the downtown network',()=>{
-  const corridors=read('bus-corridors.json');
-  expect(corridors.type).toBe('MultiLineString');
-  const paths:number[][][]=corridors.coordinates;
-  expect(paths.every(path=>path.length>1)).toBe(true);
-  expect(paths.some(path=>path.some(([x,y])=>Math.hypot(x+118.25041,y-34.05044)<.002))).toBe(true);
-  const length=(lines:number[][][])=>lines.reduce((sum,line)=>sum+line.slice(1).reduce(
-    (total,[x,y],i)=>total+Math.hypot(x-line[i][0],y-line[i][1]),0),0);
-  const bus=unpackNetwork(read('network.json')).features.filter(f=>!f.properties.rail);
-  expect(length(paths)).toBeLessThan(length(bus.flatMap(f=>f.geometry.coordinates))*.8);
+const matched=mapNetwork(read('network.json'),read('aligned-network.json'));
+const directions:Record<string,number[]>=data.directions;
+
+test('each vehicle path uses rendered edges in the original trip order',()=>{
+  const raw=unpackNetwork(read('network.json'));
+  expect(matched.paths.size).toBe(114);
+  for (const f of matched.data.features) {
+    const line=f.properties.line;
+    const paths=matched.paths.get(line)!;
+    expect(paths.length,line).toBe(directions[line].length);
+    const edges=new Set<string>();
+    for (const path of f.geometry.coordinates) {
+      for(let i=1;i<path.length;i++) edges.add(path[i-1]+'|'+path[i]);
+    }
+    const original=raw.features.find(r=>r.properties.line===line)!;
+    paths.forEach((path,index)=>{
+      expect(path.length,line).toBeGreaterThan(1);
+      const valid=path.every((p,i)=>i===0 || edges.has(path[i-1]+'|'+p) || edges.has(p+'|'+path[i-1]));
+      expect(valid,line+' trip '+index).toBe(true);
+      const start=original.geometry.coordinates[index][0],end=original.geometry.coordinates[index].at(-1)!;
+      const dist=(a:number[],b:number[])=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+      if (dist(start,end)>.04) expect(dist(path[0],start),line).toBeLessThan(dist(path[0],end));
+    });
+  }
+});
+
+test('the six rail lines run on physical track or tunnel segments',()=>{
+  const rail=read('rail-infrastructure.json');
+  const edges=new Set<string>();
+  for (const f of rail.features) {
+    if (!['track','tunnel'].includes(f.properties.kind)) continue;
+    const path=f.geometry.coordinates;
+    for(let i=1;i<path.length;i++) edges.add(path[i-1]+'|'+path[i]);
+  }
+  for (const line of ['A','B','C','D','E','K']) {
+    for(const path of matched.paths.get(line)!) {
+      const valid=path.every((p,i)=>i===0 || edges.has(path[i-1]+'|'+p) || edges.has(p+'|'+path[i-1]));
+      expect(valid,line).toBe(true);
+    }
+  }
+});
+
+test('opposing D trains at the same reported point follow separate tracks',()=>{
+  const poses=matched.paths.get('D')!.map(path=>{
+    const fix=matchTrack([path],[-118.251259,34.049316])!;
+    const motion=advance(fix,1000,1000)!;
+    return {point:position(motion,Infinity),angle:heading(motion,Infinity)};
+  });
+  expect(Math.abs(poses[0].angle-poses[1].angle)).toBeCloseTo(180,0);
+  expect(Math.abs(poses[0].point[0]-poses[1].point[0])).toBeGreaterThan(.00005);
+});
+
+test('Sunset buses split around the median and rejoin at both ends',()=>{
+  const trips=matched.paths.get('2')!;
+  const lanes=[0,1].map(dir=>{
+    const path=trips.filter((_,i)=>directions['2'][i]===dir).sort((a,b)=>b.length-a.length)[0];
+    const a=path.findIndex(([x])=>x===-118.3812135);
+    const b=path.findIndex(([x])=>x===-118.3787034);
+    expect(Math.min(a,b)).toBeGreaterThan(0);
+    const lane=path.slice(Math.min(a,b),Math.max(a,b)+1);
+    const start=advance(matchTrack([lane],lane[0])!,1000,1000)!;
+    const motion=advance(matchTrack([lane],lane.at(-1)!)!,21000,21000,start)!;
+    for(let ms=1000;ms<=21000;ms+=500) {
+      expect(matchTrack([lane],position(motion,ms+playbackDelay),.01)).toBeDefined();
+    }
+    return lane;
+  });
+  expect(lanes[0][0]).toEqual(lanes[1].at(-1));
+  expect(lanes[1][0]).toEqual(lanes[0].at(-1));
+  expect(lanes[0].slice(1,-1).some(p=>lanes[1].some(q=>q[0]===p[0] && q[1]===p[1]))).toBe(false);
 });

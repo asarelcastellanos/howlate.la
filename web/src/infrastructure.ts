@@ -14,7 +14,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   let furniture:Record<string,[number,number,number]>|undefined;
   let loading=false;
   let visible:Stop[]=[];
-  const layers=['route-bed','fallback','ballast','ties','west-rail','east-rail','tunnels','platforms'];
+  const layers=['route-bed','ballast','ties','west-rail','east-rail','tunnels','platforms'];
   const structures = (id:string,source:string,minzoom:number)=>{
     map.addLayer({id,source,type:'fill-extrusion',minzoom,paint:{
       'fill-extrusion-color':['get','color'],'fill-extrusion-base':['get','base'],
@@ -29,14 +29,14 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
       if (!lines.length) return;
       map.addSource('trackwork',{type:'geojson',data:'/rail-infrastructure.json',maxzoom:20,tolerance:0});
       for(const [id,width,color,offset] of [
-        ['route-bed',3.8,'#666',0],['fallback',1,'#666',0],
+        ['route-bed',3.8,'#666',0],
         ['ballast',3.25,'#b4ada4',0],['ties',2.65,'#776f68',0],
         ['west-rail',.19,'#343c44',-.7175],['east-rail',.19,'#343c44',.7175],
         ['tunnels',1.3,'#777e89',0],
       ] as const) {
         map.addLayer({id,type:'line',source:'trackwork',minzoom:16,
           paint:{'line-color':color,'line-width':metres(width),'line-offset':metres(offset),
-            ...(id==='ties' ? {'line-dasharray':[.1,.2]} : id==='tunnels' ? {'line-dasharray':[2,2]} : {})}
+            ...(id==='ties' ? {'line-dasharray':[.1,.2]} : id==='tunnels' ? {'line-opacity':.68} : {})}
         },'stops');
       }
       structures('platforms','trackwork',16);
@@ -45,7 +45,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     railFilter=lines.join('');
     const served:FilterSpecification=['any',...lines.map((line):ExpressionSpecification=>['in',line,['get','lines']])];
     for(const id of layers) {
-      if (id==='route-bed' || id==='tunnels' || id==='fallback') {
+      if (id==='route-bed' || id==='tunnels') {
         let color:string|ExpressionSpecification='#697683';
         for (const route of routes) {
           if (route.rail && hasLine(route.line)) color=['case',['in',route.line,['get','lines']],route.color,color];
@@ -53,7 +53,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
         map.setPaintProperty(id,'line-color',color);
       }
       const kind:FilterSpecification=id==='platforms' ? ['==',['geometry-type'],'Polygon'] :
-        ['==',['get','kind'],id==='tunnels'?'tunnel':id==='fallback'?'fallback':'track'];
+        ['==',['get','kind'],id==='tunnels'?'tunnel':'track'];
       map.setFilter(id,['all',served,kind]);
     }
   }

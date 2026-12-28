@@ -1,4 +1,4 @@
-"""Build street-level map data from a BBBike Los Angeles OSM PBF.
+"""Build street-level map data from the Southern California OSM PBF.
 
 Run from web with Python, osmium and shapely 2 installed.
 """
@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import osmium
-from shapely import LineString, Point, Polygon, STRtree, affinity, union_all
+from shapely import LineString, Point, Polygon, STRtree, affinity
 
 pbf = sys.argv[1]
 members = defaultdict(set)
@@ -18,7 +18,7 @@ for rel in osmium.FileProcessor(pbf, osmium.osm.RELATION).with_filter(
     osmium.filter.TagFilter(("route", "light_rail"), ("route", "subway"))
 ):
     line = rel.tags.get("ref")
-    if line in {"A", "B", "C", "D", "E", "K"}:
+    if rel.tags.get("network") == "Metro Rail" and line in {"A", "B", "C", "D", "E", "K"}:
         for member in rel.members:
             if member.type == "w":
                 members[member.ref].add(line)
@@ -57,6 +57,10 @@ for obj in osmium.FileProcessor(pbf).with_locations().with_filter(osmium.filter.
             )
         )
     if not obj.is_way() or len(obj.nodes) < 2:
+        continue
+    if obj.id not in members and not (
+        -119 < obj.nodes[0].lon < -117.5 and 33.5 < obj.nodes[0].lat < 34.5
+    ):
         continue
     points = [local(n.lon, n.lat) for n in obj.nodes]
     if obj.id not in members:
@@ -148,24 +152,6 @@ def draw_platform(platform, lines, covered):
 
 for platform, lines, covered in platforms:
     draw_platform(platform, lines, covered)
-
-# Use the timetable outside the extract and wherever rail geometry is incomplete.
-for route in json.loads(Path("static/network.json").read_text()):
-    if not route["rail"]:
-        continue
-    line = route["line"]
-    mapped = union_all([path.buffer(35) for path, served, _ in tracks if line in served])
-    scale = 10 ** route["places"]
-    for path in route["paths"]:
-        points = []
-        x = y = 0
-        for dx, dy in zip(path[::2], path[1::2], strict=True):
-            x += dx
-            y += dy
-            points.append(local(x / scale, y / scale))
-        for segment in getattr((diff := LineString(points).difference(mapped)), "geoms", [diff]):
-            if segment.length > 5:
-                add(segment, line, "fallback")
 
 
 def write(name, data):

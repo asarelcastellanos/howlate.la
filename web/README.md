@@ -76,15 +76,17 @@ Use `--branch main` for production. Both share one bucket, and each needs the se
 
 ## Street-level transit detail
 
-At zoom 16 the map replaces schematic rail lines with track geometry, platform footprints and dashed tunnels. At zoom 18 it adds raised rails, stop signs and mapped benches and shelters. Decks, shelters and signs use illustrative dimensions. The map does not model bridge heights. Metro's shapes fill gaps outside the regional extract. The all-routes view groups parallel bus paths within 13 metres. Filtering restores individual Metro shapes.
+Routes and live vehicles share an ordered street and track graph. Every trip keeps its Metro direction index. Shared streets use one centerline and divided roads use separate one-way paths. The bus matcher prefers streets on the route's OpenStreetMap relation and searches connected roads near each Metro shape. It retains timetable geometry across unmatched gaps. Rail directions follow the ordered ways in Metro Rail relations. The map uses the original timetable shapes if the graph cannot load.
 
-For local reviews open `/?place=pico#map`, `/?place=usc#map` or `/?place=hill#map` in the dev server. These camera presets do not ship in production.
+Zoom 16 adds track beds, platform footprints and tunnels. Zoom 18 adds raised rails, stop signs and mapped benches and shelters. Decks, shelters and signs use illustrative dimensions. The map does not model bridge heights.
 
-Regenerate from the [BBBike Los Angeles extract](https://download.bbbike.org/osm/bbbike/LosAngeles/) after updating route data. The checked-in files use the December 26, 2026 extract. Run with Python 3.14, osmium 4.4 and Shapely 2.2.
+For local reviews use `/?place=split#map` for the Sunset Boulevard median, `/?place=subway#map` for the B and D tunnels, or `/?place=pico#map`, `/?place=usc#map` and `/?place=hill#map` for station details. These views use the configured feed. They do not inject vehicles.
+
+Regenerate both filesets after updating Metro shapes. Use the same [Geofabrik Southern California extract](https://download.geofabrik.de/north-america/us/california/socal.html) for both commands. The checked-in data uses the December 27, 2026 extract and Python 3.14 with osmium 4.4 and Shapely 2.2.
 
 ```sh
-python scripts/infrastructure.py /path/to/LosAngeles.osm.pbf
-python scripts/corridors.py
+python scripts/infrastructure.py /path/to/socal.osm.pbf
+python scripts/corridors.py /path/to/socal.osm.pbf
 ```
 
-Rail geometry and furniture data come from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL 1.0. Furniture matches use the nearest mapped bus stop within 10 metres. An absent shelter on this map does not establish that a stop lacks shade.
+The aligned paths, rail geometry and furniture data use [OpenStreetMap contributors' data](https://www.openstreetmap.org/copyright) under ODbL 1.0. Furniture matches use the nearest mapped bus stop within 10 metres. An absent shelter on this map does not establish that a stop lacks shade.

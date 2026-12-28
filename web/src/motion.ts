@@ -20,9 +20,9 @@ function trackFor(points:number[][]) {
   return track;
 }
 
-export function matchTrack(paths:number[][][], [x,y]:number[]) {
+export function matchTrack(paths:number[][][], [x,y]:number[], radius=50) {
   let best:Match|undefined;
-  let error = 50 ** 2;
+  let error = radius ** 2;
   for (const points of paths) {
     const track = trackFor(points);
     for (let i=1;i<points.length;i++) {
