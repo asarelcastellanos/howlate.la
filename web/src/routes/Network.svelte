@@ -337,11 +337,12 @@
     function updateModel(vehicle:Vehicle, now:number) {
       const [x,y] = rt.position(vehicle.motion,now);
       const course = rt.heading(vehicle.motion,now);
-      model = {origin:originFor([x,y]),heading:course,line:vehicle.line,
+      const scale=rt.modelScale(map!.getZoom(),vehicle.rail);
+      model = {scale,origin:originFor([x,y]),heading:course,line:vehicle.line,
         rail:vehicle.rail ? vehicle.color : undefined,
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
-        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now).map(c=>({origin:originFor(c.point),heading:c.heading})) : undefined,
+        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading})) : undefined,
         alpha:rt.opacity(Date.now()-vehicle.time)};
     }
 
@@ -577,9 +578,16 @@
       else map.zoomOut({ duration: duration() * 0.5 });
     };
 
+    // Compensate for foreshortening in the tilted overview.
+    function iconSize(tilted:boolean):ExpressionSpecification {
+      return ['interpolate',['linear'],['zoom'],9,.42,12,tilted ? .9 : .8,
+        14,tilted?1.34:1.12,16,tilted?1.55:1.32,19,1.18];
+    }
+
     function syncBuildingsVisibility(show: boolean) {
       if (!map || !ready || !map.getLayer('buildings-3d')) return;
       // Keep the surrounding blocks in view without screening the vehicle.
+      map.setLayoutProperty('vehicles','icon-size',iconSize(show));
       map.setPaintProperty('buildings-3d','fill-extrusion-opacity-transition',
         {duration:reduced.matches ? 0 : 240});
       map.setPaintProperty('buildings-3d','fill-extrusion-opacity',show ? chasing ? .18 : .58 : 0);
@@ -895,7 +903,7 @@
         {id:'vehicles-halo',source:'vehicles',type:'circle',filter:['==',['get','id'],''],paint:{
           'circle-color':['get','color'],'circle-opacity':0.24,
           'circle-stroke-color':['get','color'],'circle-stroke-width':2,
-          'circle-radius':['interpolate',['linear'],['zoom'],9,12,14,26,17,32]}},
+          'circle-radius':['interpolate',['linear'],['zoom'],9,13,14,30,17,36]}},
         {id:'vehicles',source:'vehicles',type:'symbol',layout:{
           'icon-image':['get','icon'],
           'icon-allow-overlap':true,
@@ -903,7 +911,7 @@
           'icon-rotation-alignment':'map',
           'icon-pitch-alignment':'map',
           'icon-rotate':['coalesce',['get','heading'],0],
-          'icon-size':['interpolate',['linear'],['zoom'],9,0.38,12,0.65,14,0.92,16,1.18]},
+          'icon-size':iconSize(view3d)},
           paint:{'icon-opacity':['get','alpha']}},
       );
 
@@ -966,6 +974,9 @@
           }
         });
         view.on('moveend',selectVehicles);
+        view.on('zoom',()=>{
+          if (chasing && selected) updateModel(selected,clock());
+        });
         view.on('pitchend', event => {
           // Only a rider's own tilt switches the view. Stopping one of ours midway ends here too.
           if (!event.originalEvent) return;
@@ -1064,7 +1075,7 @@
           const {x,y}=event.point;
           if (model) {
             const point=view.project(model.origin.toLngLat());
-            const unit=model.origin.meterInMercatorCoordinateUnits()*512*2**view.getZoom();
+            const unit=model.scale*model.origin.meterInMercatorCoordinateUnits()*512*2**view.getZoom();
             const halfWidth=angle==='Side'?(model.rail?18.4:6.4):1.7;
             const halfHeight=angle==='Side'?3:(model.rail?12:5.8);
             if (Math.abs(point.x-x)<unit*halfWidth && Math.abs(point.y-y-1.5*unit)<halfHeight*unit) return;

@@ -107,6 +107,19 @@ test('hero entrance runs once, aligns the line picker and respects reduced motio
   await expect.poll(() => page.locator('[data-city-bus]').first().evaluate(el => el.getAnimations().filter(a=>a.playState==='running').length)).toBe(0);
 });
 
+test('zooming out enlarges vehicles without separating the train cars',async()=>{
+  const {modelScale,trainCars}=await import('../src/motion');
+  expect(modelScale(20,false)).toBe(1);
+  expect(modelScale(19,true)).toBe(1);
+  expect(modelScale(18,false)).toBeGreaterThan(1);
+  expect(modelScale(12,false)).toBe(3.5);
+  const scale=modelScale(16,true);
+  expect(scale).toBe(1.8);
+  const motion=advance(matchTrack([[[0,0],[.002,0]]],[.001,0])!,100,100)!;
+  const [rear,front]=trainCars(motion,100,scale);
+  expect((front.point[0]-rear.point[0])*92300).toBeCloseTo(18*scale);
+});
+
 test('rail cars follow separate tangents and stay separated at terminals',async()=>{
   const {trainCars}=await import('../src/motion');
   const paths=[[[0,0],[.001,0],[.001,.001]]];

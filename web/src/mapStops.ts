@@ -1,5 +1,5 @@
 import { infrastructure } from './infrastructure';
-import type { Map, GeoJSONSource } from 'maplibre-gl';
+import type { Map as LibreMap, GeoJSONSource } from 'maplibre-gl';
 import type { Stop } from './details';
 import stations from './stations.json';
 import { unpackStops } from './stopIndex';
@@ -9,7 +9,7 @@ export type StopHint = { text:string; action?:{ label:string; run:()=>void } };
 const stationZoom = 12, busZoom = 14;
 
 export function stopLayer(
-  map:Map,
+  map:LibreMap,
   signal:AbortSignal,
   lowData:boolean,
   active:()=>boolean,
@@ -25,7 +25,9 @@ export function stopLayer(
   let shown:number[] = [];
   map.addSource('stops',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({id:'stops',source:'stops',type:'circle',paint:{
-    'circle-color':'white','circle-radius':['case',['get','rail'],5,3],
+    'circle-color':'white','circle-radius':['interpolate',['linear'],['zoom'],
+      12,6,14,['case',['get','rail'],7,4],16,['case',['get','rail'],8,5],
+      19,['case',['get','rail'],5,3]],
     'circle-stroke-width':2,'circle-stroke-color':['case',['get','rail'],'#1c2025','#d84a09']
   }},'vehicles-halo');
   const structures=infrastructure(map,signal,hasLine);
@@ -77,11 +79,28 @@ export function stopLayer(
         bus.within(w,s,e,n,i=>{ if (!served || served[group[i]]) visible.push(stations.length+i); });
       }
       structures(visible.map(at));
+      // Keep every physical stop. Thin only the screen markers, giving
+      // stations first choice of space when a bus bay sits beside a platform.
+      const cells=new Map<string,{x:number,y:number,r:number}[]>();
+      const markers=visible.filter(index=>{
+        const [lng,lat]=at(index).point;
+        const {x,y}=map.project([lng,lat]);
+        const r=index<stations.length ? 11 : 8;
+        const col=Math.floor(x/22),row=Math.floor(y/22);
+        for(let i=col-1;i<=col+1;i++) for(let j=row-1;j<=row+1;j++) {
+          if(cells.get(i+','+j)?.some(p=>Math.hypot(p.x-x,p.y-y)<r+p.r)) return false;
+        }
+        const key=col+','+row;
+        const cell=cells.get(key) ?? [];
+        cell.push({x,y,r});
+        cells.set(key,cell);
+        return true;
+      });
       // A pan that leaves the same stops in view leaves the source alone.
-      if (visible.length!==shown.length || visible.some((index,i)=>index!==shown[i])) {
-        shown = visible;
+      if (markers.length!==shown.length || markers.some((index,i)=>index!==shown[i])) {
+        shown = markers;
         map.getSource<GeoJSONSource>('stops')?.setData({type:'FeatureCollection',
-          features:visible.map(index=>({type:'Feature',geometry:{type:'Point',coordinates:at(index).point},
+          features:markers.map(index=>({type:'Feature',geometry:{type:'Point',coordinates:at(index).point},
             properties:{rail:index<stations.length,index}}))});
       }
     }

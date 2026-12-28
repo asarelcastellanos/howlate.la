@@ -111,7 +111,7 @@ test('street detail preserves the Pico island and both Expo Park side platforms'
   });
   expect(near(-118.26616,34.04070)).toHaveLength(1);
   expect(near(-118.28570,34.018235)).toHaveLength(2);
-  expect(read('stop-furniture.json')['-11825041,3405044'].slice(1)).toEqual([1,1]);
+  expect(read('stop-furniture.json')['-11825041,3405044'].slice(1)).toEqual([1,1,1]);
 });
 
 const matched=mapNetwork(read('network.json'),read('aligned-network.json'));

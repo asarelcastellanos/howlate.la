@@ -7,6 +7,7 @@ export type VehiclePose = {
   line: string;
   alpha: number;
   distance: number;
+  scale: number;
   reduced: boolean;
   rail?: string;
   cars?: {origin:MercatorCoordinate,heading:number}[];
@@ -651,7 +652,7 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
       gl.uniform1f(alpha,vehicle.alpha);
       for(const car of vehicle.cars ?? [vehicle]) {
         // Combine the world translation in double precision before sending local vertices to WebGL.
-        const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits();
+        const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits()*vehicle.scale;
         const a=car.heading*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
         const c=ca*scale, s=sa*scale;
         for(let i=0;i<4;i++) {

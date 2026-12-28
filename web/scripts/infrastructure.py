@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import osmium
-from shapely import LineString, Point, Polygon, STRtree, affinity
+from shapely import LineString, Point, Polygon, STRtree, affinity, box
 
 pbf = sys.argv[1]
 members = defaultdict(set)
@@ -123,31 +123,40 @@ def draw_platform(platform, lines, covered):
         edge = platform.difference(platform.buffer(-0.47)).intersection(path.buffer(2.45))
         if edge.area > 1:
             add(edge, lines, "edge", base=1, height=1.06, color="#ffcb38")
-    if not covered:
-        return
     # Approximate canopy bays along the long axis, clipped to the platform.
     rect = list(platform.minimum_rotated_rectangle.exterior.coords)
     a, b = max(zip(rect, rect[1:], strict=False), key=lambda pair: math.dist(*pair))
     angle = math.atan2(b[1] - a[1], b[0] - a[0])
     center = platform.centroid
 
-    def bay(x, length, width, base, height, color):
+    def footprint(x, length, width):
         shape = Polygon(
             [(x + u * length / 2, v * width / 2) for u, v in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
         )
         shape = affinity.translate(
-            affinity.rotate(shape, angle, origin=(0, 0), use_radians=True), center.x, center.y
+            affinity.rotate(shape, angle, origin=(0, 0), use_radians=True),
+            center.x,
+            center.y,
         )
-        clipped = shape.intersection(platform.buffer(-0.28))
-        if clipped.area > 0.04:
-            add(clipped, lines, "canopy", base=base, height=height, color=color)
+        return shape
 
+    # Keep a clear walking strip on both sides. Skip a whole bay on a
+    # tapered platform instead of clipping its roof or losing a support.
+    interior = platform.buffer(-0.85)
     for x in (-14, 0, 14):
+        width = next(
+            (w for w in [2.7, 2.2, 1.7, 1.3] if interior.covers(footprint(x, 12, w))), None
+        )
+        if not covered or width is None:
+            continue
         for dx in (-4, 4):
-            bay(x + dx, 0.4, 0.55, 1, 4.3, "#384756")
-        bay(x, 12, 3.2, 4.3, 4.55, "#606f7b")
-        bay(x, 11.7, 2.8, 4.55, 4.68, "#e4e9ea")
-        bay(x, 11.7, 0.42, 4.68, 4.78, "#9eacb3")
+            add(footprint(x + dx, 0.35, 0.48), lines, "canopy", base=1, height=4.3, color="#384756")
+        for length, depth, base, height, color in [
+            (12, width, 4.3, 4.55, "#606f7b"),
+            (11.7, width - 0.25, 4.55, 4.68, "#e4e9ea"),
+            (11.7, 0.42, 4.68, 4.78, "#9eacb3"),
+        ]:
+            add(footprint(x, length, depth), lines, "canopy", base=base, height=height, color=color)
 
 
 for platform, lines, covered in platforms:
@@ -164,17 +173,61 @@ tree = STRtree([s[0] for s in stops])
 streets = STRtree(roads)
 bus = json.loads(Path("static/bus-stops.json").read_text())
 x = y = 0
-amenities = {}
+points = {}
 for dx, dy in zip(bus["x"], bus["y"], strict=True):
     x += dx
     y += dy
-    point = Point(local(x / 1e5, y / 1e5))
+    points[f"{x},{y}"] = Point(local(x / 1e5, y / 1e5))
+
+# Reserve the widest rendered footprint, including clearance at wider zooms.
+# Opposite curbs have opposite normals, independent of OSM way direction.
+obstacles = STRtree([p for p, _, _ in platforms] + [t for t, _, tunnel in tracks if not tunnel])
+points_list = list(points.values())
+poles = STRtree(points_list)
+reserved = {}
+amenities = {}
+for i, (key, point) in enumerate(points.items()):
     stop, shelter, bench = stops[tree.nearest(point)]
-    if point.distance(stop) > 10 or not (shelter or bench):
-        continue
-    road = roads[streets.nearest(stop)]
-    d = road.project(stop)
+    if point.distance(stop) > 10:
+        shelter = bench = False
+    road = roads[streets.nearest(point)]
+    d = road.project(point)
     a, b = [road.interpolate(max(0, d + v)) for v in [-4, 4]]
     angle = math.atan2(b.y - a.y, b.x - a.x)
-    amenities[f"{x},{y}"] = [round(math.degrees(angle)), int(shelter), int(bench)]
+    if (point.x - a.x) * -math.sin(angle) + (point.y - a.y) * math.cos(angle) < 0:
+        angle += math.pi
+    bearing = round(math.degrees(angle)) % 360
+    neighbors = poles.query(point, predicate="dwithin", distance=22)
+    if any(j in reserved and point.distance(points_list[j]) < 1.6 for j in neighbors) or len(
+        obstacles.query(point, predicate="dwithin", distance=0.8)
+    ):
+        amenities[key] = [bearing, 0, 0, 0]
+        continue
+    reserved[i] = point
+    side = 1
+    if shelter or bench:
+        for side in (1, -1):
+            # Union of layouts at scales 1 through 1.55, with a safety margin.
+            end = 8.7 if shelter else 7.2
+            area = box(1.15, -0.25, end, 3.7)
+            area = affinity.scale(area, xfact=side, origin=(0, 0))
+            area = affinity.translate(
+                affinity.rotate(area, bearing, origin=(0, 0)), point.x, point.y
+            )
+            if len(obstacles.query(area, predicate="intersects")):
+                continue
+            if any(
+                j != i
+                and (
+                    area.distance(points_list[j]) < 0.85
+                    or (j in reserved and area.intersects(reserved[j]))
+                )
+                for j in neighbors
+            ):
+                continue
+            reserved[i] = area
+            break
+        else:
+            shelter = bench = False
+    amenities[key] = [bearing, int(shelter), int(bench), side]
 write("stop-furniture.json", amenities)

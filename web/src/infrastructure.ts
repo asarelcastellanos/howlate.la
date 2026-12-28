@@ -6,24 +6,27 @@ type Solid={type:"Feature",geometry:{type:"Polygon",coordinates:number[][][]},pr
 
 // At LA's latitude a metre spans about four CSS pixels at zoom 18.
 function metres(width:number):ExpressionSpecification {
-  return ['interpolate',['exponential',2],['zoom'],15,width*.505,21,width*32.32];
+  return ['interpolate',['exponential',2],['zoom'],15,width*1.1,17,width*2.02,21,width*32.32];
 }
 
 export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=>boolean) {
   let railFilter='';
-  let furniture:Record<string,[number,number,number]>|undefined;
+  let furniture:Record<string,[number,number,number,number]>|undefined;
   let loading=false;
   let visible:Stop[]=[];
   const layers=['route-bed','ballast','ties','west-rail','east-rail','tunnels','platforms'];
   const structures = (id:string,source:string,minzoom:number)=>{
+    const elevation=(key:string):ExpressionSpecification=>id==='platforms'
+      ? ['interpolate',['linear'],['zoom'],15,['*',1.8,['get',key]],18,['get',key]]
+      : ['get',key];
     map.addLayer({id,source,type:'fill-extrusion',minzoom,paint:{
-      'fill-extrusion-color':['get','color'],'fill-extrusion-base':['get','base'],
-      'fill-extrusion-height':['get','height'],'fill-extrusion-vertical-gradient':false,
+      'fill-extrusion-color':['get','color'],'fill-extrusion-base':elevation('base'),
+      'fill-extrusion-height':elevation('height'),'fill-extrusion-vertical-gradient':false,
     }},'stops');
   };
 
   function rails() {
-    if (map.getZoom()<16 && !map.getSource('trackwork')) return;
+    if (map.getZoom()<15 && !map.getSource('trackwork')) return;
     const lines=['A','B','C','D','E','K'].filter(hasLine);
     if (!map.getSource('trackwork')) {
       if (!lines.length) return;
@@ -34,12 +37,12 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
         ['west-rail',.19,'#343c44',-.7175],['east-rail',.19,'#343c44',.7175],
         ['tunnels',1.3,'#777e89',0],
       ] as const) {
-        map.addLayer({id,type:'line',source:'trackwork',minzoom:16,
+        map.addLayer({id,type:'line',source:'trackwork',minzoom:15,
           paint:{'line-color':color,'line-width':metres(width),'line-offset':metres(offset),
             ...(id==='ties' ? {'line-dasharray':[.1,.2]} : id==='tunnels' ? {'line-opacity':.68} : {})}
         },'stops');
       }
-      structures('platforms','trackwork',16);
+      structures('platforms','trackwork',15);
     }
     if (railFilter===lines.join('')) return;
     railFilter=lines.join('');
@@ -96,39 +99,46 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
   });
 
   function streetStops() {
-    if (signal.aborted || map.getZoom()<18) return;
+    if (signal.aborted || map.getZoom()<16.5) return;
     const features:Solid[]=[];
+    const scale=Math.min(1.55,2**Math.max(0,18-map.getZoom()));
     for (const {point:[x,y],rail} of visible) {
       if (rail) continue;
-      const [angle,shelter,bench]=furniture?.[[Math.round(x*1e5),Math.round(y*1e5)].join(',')] ?? [0,0,0];
+      const [angle,shelter,bench,side]=furniture?.[[Math.round(x*1e5),Math.round(y*1e5)].join(',')] ?? [0,0,0,1];
+      if (!side) continue;
       const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
       function box(dx:number,dy:number,w:number,l:number,base:number,height:number,color:string) {
         const ring=[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([i,j])=>{
           const u=dx+i*w/2,v=dy+j*l/2;
-          return [x+(u*c-v*s)/92300,y+(u*s+v*c)/110930];
+          return [x+scale*(u*c-v*s)/92300,y+scale*(u*s+v*c)/110930];
         });
-        features.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{base,height,color}});
+        features.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{base:base*scale,height:height*scale,color}});
       }
       const metal='#354453';
       box(0,0,.14,.14,0,3.15,metal);
       box(0,0,.68,.16,2.2,3.25,'#fafafa');
       box(0,0,.7,.18,2.92,3.3,'#202428');
       box(0,0,.7,.18,2.16,2.4,'#ee7625');
+      // Local +y points away from traffic. Leave a boarding gap beside
+      // the sign and put the seat between the rear posts, facing the road.
+      const center=side*(shelter ? 3.4 : 2.9);
       if (bench) {
-        for(const x of [1.5,2.9]) box(x,0,.13,.44,0,.48,metal);
-        box(2.2,0,2,.55,.48,.61,'#677584');
-        box(2.2,.25,2,.1,.61,1,metal);
+        for(const dx of [-.72,.72]) box(center+dx,1.32,.13,.44,0,.46,metal);
+        box(center,1.32,2,.54,.46,.56,'#647582');
+        box(center,1.56,2,.09,.56,.96,'#546877');
       }
       if (shelter) {
-        for (const x of [.65,3.75]) box(x,.5,.15,.15,0,2.8,metal);
-        box(3.75,0,.14,1.1,.15,2.75,metal);
-        box(2.2,0,3.9,1.65,2.75,2.94,metal);
-        box(2.2,0,3.7,1.45,2.94,3,'#b9c7cd');
+        for (const dx of [-1.52,1.52]) {
+          box(center+dx,1.8,.13,.13,0,2.66,metal);
+          box(center+dx,1.22,.13,1.46,2.53,2.66,metal);
+        }
+        box(center,1.15,3.6,1.7,2.66,2.82,metal);
+        box(center,1.15,3.44,1.54,2.82,2.91,'#b9c7cd');
       }
     }
     if (!map.getSource('street-stops')) {
       map.addSource('street-stops',{type:'geojson',data:{type:'FeatureCollection',features:[]},maxzoom:21,tolerance:0});
-      structures('stop-signs','street-stops',18);
+      structures('stop-signs','street-stops',16.5);
     }
     map.getSource<GeoJSONSource>('street-stops')?.setData({type:'FeatureCollection',features});
   }
@@ -137,7 +147,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     rails();
     steel();
     visible=stops;
-    if (map.getZoom()<18 || loading) return;
+    if (map.getZoom()<16.5 || loading) return;
     if (furniture) return streetStops();
     if (!stops.some(s=>!s.rail)) return;
     loading=true;

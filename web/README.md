@@ -78,7 +78,9 @@ Use `--branch main` for production. Both share one bucket, and each needs the se
 
 Routes and live vehicles share an ordered street and track graph. Every trip keeps its Metro direction index. Shared streets use one centerline and divided roads use separate one-way paths. The bus matcher prefers streets on the route's OpenStreetMap relation and searches connected roads near each Metro shape. It retains timetable geometry across unmatched gaps. Rail directions follow the ordered ways in Metro Rail relations. The map uses the original timetable shapes if the graph cannot load.
 
-Zoom 16 adds track beds, platform footprints and tunnels. Zoom 18 adds raised rails, stop signs and mapped benches and shelters. Decks, shelters and signs use illustrative dimensions. The map does not model bridge heights.
+Zoom 15 adds track beds, platform footprints and tunnels. Zoom 16.5 adds stop signs and mapped benches and shelters. Zoom 18 adds raised rails. Nearby markers share screen space, with rail stations taking priority. Zoom in to separate them.
+
+The map enlarges vehicles and stop furniture at wider zooms. Followed vehicles return to model scale at zoom 19. The generator uses the nearest road to orient signs and seats, reserves space around the largest furniture footprints and fits canopy bays inside platform edges. Dimensions and placement are illustrative. The map does not model bridge heights.
 
 For local reviews use `/?place=split#map` for the Sunset Boulevard median, `/?place=subway#map` for the B and D tunnels, or `/?place=pico#map`, `/?place=usc#map` and `/?place=hill#map` for station details. These views use the configured feed. They do not inject vehicles.
 

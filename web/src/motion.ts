@@ -150,16 +150,22 @@ export function opacity(age:number) {
   return Math.max(0,Math.min(1,(60000-age)/15000));
 }
 
+// Ease the loss of screen size below street level. Long trains need
+// a tighter cap so the cars can still follow bends and station approaches.
+export function modelScale(zoom:number,rail:boolean) {
+  return Math.min(rail ? 1.8 : 3.5, 2**(Math.max(0,19-zoom)*.73));
+}
+
 // The feed supplies one fix per train. Treat it as the joint between two
 // illustrative cars and align each car to its own stretch of track.
-export function trainCars(m:Motion,now:number) {
+export function trainCars(m:Motion,now:number,scale=1) {
   const joint=offset(m,now);
   const [x,y]=pointAt(m.track,joint);
   return [-1,1].map(sign=>{
-    const end=pointAt(m.track,joint+sign*18);
+    const end=pointAt(m.track,joint+sign*18*scale);
     const dx=(end[0]-x)*east*sign, dy=(end[1]-y)*north*sign;
     const angle=Math.hypot(dx,dy)<.1 ? heading(m,now)*Math.PI/180 : Math.atan2(dx,dy);
-    return {point:[x+sign*9*Math.sin(angle)/east,y+sign*9*Math.cos(angle)/north] as [number,number],
+    return {point:[x+sign*9*scale*Math.sin(angle)/east,y+sign*9*scale*Math.cos(angle)/north] as [number,number],
       heading:angle*180/Math.PI};
   });
 }
