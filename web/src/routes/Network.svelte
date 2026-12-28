@@ -9,6 +9,7 @@
   import type { VehiclePose } from '../vehicleModel';
   import City from './City.svelte';
   import type { Vehicle } from '../live';
+  import type { VehicleNetwork } from '../network';
   import { firstPositions, hasLive } from '../positions';
   import { ArrowLeft, ChevronDown, Compass, LocateFixed, Maximize2, Minus, Plus, SlidersHorizontal, X } from '@lucide/svelte';
 
@@ -304,8 +305,7 @@
     let map: Map | undefined;
 
     let fleet:Vehicle[] = [];
-    type Paths = globalThis.Map<string,number[][][]>;
-    let routePaths:Promise<Paths>;
+    let routePaths:Promise<VehicleNetwork>;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     discrete = reduced.matches;
     let visibleFleet:Vehicle[] = [];
@@ -807,26 +807,25 @@
         work.then(resolve,reject).finally(()=>clearTimeout(timer));
       });
     }
-    async function start(routesLoaded:(paths:Paths)=>void) {
-      const [lib, runtime, packed, style] = await Promise.all([
+    async function start(routesLoaded:(paths:VehicleNetwork)=>void) {
+      const [lib, runtime, packed, style, alignment] = await Promise.all([
         within(loadEngine(),20000),
         within(loadRuntime(),20000),
         fetchJson('/network.json'),
         fetchJson('/map-style.json'),
+        fetchJson('/aligned-network.json').catch(()=>undefined),
       ]);
       if (signal.aborted) return;
-      const data = runtime.unpackNetwork(packed);
+      const {data,paths,scheduled} = runtime.mapNetwork(packed,alignment);
       const service = new lib.LngLatBounds();
-      const network:Paths = new globalThis.Map();
       for (const feature of data.features) {
         for (const path of feature.geometry.coordinates) for (const point of path) service.extend(point);
-        network.set(feature.properties.line,feature.geometry.coordinates);
       }
-      routesLoaded(network);
+      routesLoaded({paths,scheduled});
 
       style.sources = {
         ...style.sources,
-        metro: {type:'geojson',data},
+        metro: {type:'geojson',data,maxzoom:20,tolerance:0},
         'user-location': {type:'geojson',data:{type:'FeatureCollection',features:[]}},
         vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
       };
@@ -1024,7 +1023,18 @@
             },undefined);
           }
           const marker=closest('vehicles');
-          const vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          let vehicle=marker && fleet.find(v=>v.id===marker.properties.id);
+          // A live fix can arrive before MapLibre finishes placing its symbol.
+          // Keep taps on that vehicle from selecting the street underneath.
+          if (!vehicle) {
+            let distance=18;
+            for (let i=0;i<sent.length;i++) {
+              if (!sentValues[i*4+3]) continue;
+              const pos=view.project([sentValues[i*4],sentValues[i*4+1]]);
+              const gap=Math.hypot(pos.x-x,pos.y-y);
+              if (gap<distance) { vehicle=sent[i]; distance=gap; }
+            }
+          }
           const stop=closest('stops');
           if (vehicle && (!stop || inspected!==vehicle.id)) return followVehicle(vehicle);
           if (stop) return inspectStop(stopView.at(stop.properties.index));
@@ -1041,7 +1051,7 @@
       status = loadingMap;
       basemapNote = '';
       let loaded = false;
-      routePaths = new Promise<Paths>((resolve,reject)=>{
+      routePaths = new Promise<VehicleNetwork>((resolve,reject)=>{
         start(paths=>{ loaded = true; resolve(paths); }).catch(()=>{
           reject();
           // Retry starts over with a new map.

@@ -73,3 +73,15 @@ wrangler pages deploy build --project-name howlate-la --branch preview
 ```
 
 Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la` (add `--preview` for preview deployments if configured).
+
+## Street-level transit detail
+
+Routes and live vehicles share an ordered street and track graph. Every trip keeps its Metro direction index. Shared streets use one centerline and divided roads use separate one-way paths. The bus matcher prefers streets on the route's OpenStreetMap relation and searches connected roads near each Metro shape. It retains timetable geometry across unmatched gaps. Rail directions follow the ordered ways in Metro Rail relations. The map uses the original timetable shapes if the graph cannot load.
+
+Regenerate the aligned paths after updating Metro shapes. Use the same [Geofabrik Southern California extract](https://download.geofabrik.de/north-america/us/california/socal.html). The checked-in data uses the December 27, 2026 extract and Python 3.14 with osmium 4.4 and Shapely 2.2.
+
+```sh
+python scripts/corridors.py /path/to/socal.osm.pbf
+```
+
+The aligned paths use [OpenStreetMap contributors' data](https://www.openstreetmap.org/copyright) under ODbL 1.0.
