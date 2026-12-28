@@ -38,11 +38,66 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     if (!map.getSource('trackwork')) {
       if (!lines.length) return;
       map.addSource('trackwork',{type:'geojson',data:'/rail-infrastructure.json',maxzoom:20,tolerance:0});
+      map.addSource('tunnel-labels',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
       map.getSource<GeoJSONSource>('trackwork')!.getData().then(data=>{
         if (signal.aborted || data.type!=='FeatureCollection') return;
+        const portalCenters:[number,number][]=[];
         for(const {properties:p} of data.features) {
-          if(p?.vault) stations.push({vault:p.vault,lines:p.lines,portal:p.kind==='portal'});
+          if(p?.vault) {
+            stations.push({vault:p.vault,lines:p.lines,portal:p.kind==='portal'});
+            if (p.kind==='portal') portalCenters.push([p.vault[0],p.vault[1]]);
+          }
         }
+        // Keep UNDERGROUND labels clear of tunnel portals by trimming nearby ends.
+        const clear = (p:number[]) => portalCenters.every(([px,py])=>Math.hypot((p[0]-px)*92300,(p[1]-py)*110930)>=55);
+        const labelFeatures:GeoJSON.Feature<GeoJSON.LineString>[]=[];
+        for (const {geometry,properties:p} of data.features) {
+          if (p?.kind!=='tunnel' || geometry.type!=='LineString') continue;
+          let run:number[][]=[];
+          const flush = () => {
+            if (run.length>=2) {
+              let length=0;
+              for (let i=1;i<run.length;i++) length+=Math.hypot((run[i][0]-run[i-1][0])*92300,(run[i][1]-run[i-1][1])*110930);
+              if (length>=25) labelFeatures.push({type:'Feature',properties:{lines:p.lines},geometry:{type:'LineString',coordinates:run}});
+            }
+            run=[];
+          };
+          for (let i=0;i<geometry.coordinates.length;i++) {
+            const pt=geometry.coordinates[i];
+            if (clear(pt)) {
+              if (i>0 && !clear(geometry.coordinates[i-1])) {
+                // Step in from the portal boundary so long segments keep their interior.
+                const prev=geometry.coordinates[i-1];
+                const len=Math.hypot((pt[0]-prev[0])*92300,(pt[1]-prev[1])*110930);
+                if (len>60) {
+                  let lo=0,hi=1;
+                  for (let k=0;k<8;k++) {
+                    const m=(lo+hi)/2;
+                    if (clear([prev[0]+(pt[0]-prev[0])*m,prev[1]+(pt[1]-prev[1])*m])) hi=m; else lo=m;
+                  }
+                  run.push([prev[0]+(pt[0]-prev[0])*hi,prev[1]+(pt[1]-prev[1])*hi]);
+                }
+              }
+              run.push(pt);
+            } else {
+              if (run.length) {
+                const prev=geometry.coordinates[i-1];
+                const len=Math.hypot((pt[0]-prev[0])*92300,(pt[1]-prev[1])*110930);
+                if (len>60) {
+                  let lo=0,hi=1;
+                  for (let k=0;k<8;k++) {
+                    const m=(lo+hi)/2;
+                    if (clear([prev[0]+(pt[0]-prev[0])*m,prev[1]+(pt[1]-prev[1])*m])) lo=m; else hi=m;
+                  }
+                  run.push([prev[0]+(pt[0]-prev[0])*lo,prev[1]+(pt[1]-prev[1])*lo]);
+                }
+                flush();
+              }
+            }
+          }
+          flush();
+        }
+        map.getSource<GeoJSONSource>('tunnel-labels')?.setData({type:'FeatureCollection',features:labelFeatures});
         map.triggerRepaint();
       });
       for (const kind of ['tunnel','track']) {
@@ -59,10 +114,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
           },covered?'street-halo':'buildings-3d');
         }
       }
-      map.addLayer({id:'underground',type:'line',source:'trackwork',
-        paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,4]}
-      },'street-halo');
-      map.addLayer({id:'tunnel-label',type:'symbol',source:'trackwork',minzoom:14,
+      map.addLayer({id:'tunnel-label',type:'symbol',source:'tunnel-labels',minzoom:14,
         layout:{'symbol-placement':'line','symbol-spacing':430,'text-field':'UNDERGROUND',
           'text-font':['Noto Sans Bold'],'text-size':10,'text-letter-spacing':.1,
           'text-offset':[0,1.45],'text-padding':18},
@@ -71,7 +123,6 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
       structures('platforms','trackwork',15);
       structures('portals','trackwork',16);
       structures('tube','trackwork',16);
-      map.moveLayer('underground','street-halo');
 
     }
     const mode=level();
@@ -80,7 +131,6 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
     map.setPaintProperty('tube','fill-extrusion-opacity',mode==='Underground' ? .15 : .62);
     map.setLayoutProperty('platforms','visibility',mode==='Underground'?'none':'visible');
     map.setLayoutProperty('tube','visibility',mode==='Surface'?'none':'visible');
-    map.setLayoutProperty('underground','visibility',mode==='Surface'?'none':'visible');
     const served:FilterSpecification=['any',...lines.map((line):ExpressionSpecification=>['in',line,['get','lines']])];
     for (const kind of ['track','tunnel']) {
       const visible=mode==='All levels' || (mode==='Underground')===(kind==='tunnel');
@@ -90,9 +140,7 @@ export function infrastructure(map:Map,signal:AbortSignal,hasLine:(line:string)=
         map.setLayoutProperty(id,'visibility',visible?'visible':'none');
       }
     }
-    const tunnel:FilterSpecification=['==',['get','kind'],'tunnel'];
-    map.setFilter('underground',['all',served,tunnel]);
-    map.setFilter('tunnel-label',['all',served,tunnel]);
+    map.setFilter('tunnel-label',served);
     map.setLayoutProperty('tunnel-label','visibility',mode==='All levels'?'visible':'none');
     map.setFilter('platforms',['all',served,['in',['get','kind'],['literal',['deck','edge','canopy']]]]);
     map.setFilter('portals',['all',served,['in',['get','kind'],['literal',['wall']]]]);
