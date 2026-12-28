@@ -101,6 +101,7 @@ export function stopLayer(
               (level()==='All levels' || underground(at(i))===(level()==='Underground'))) visible.push(i);
         });
       }
+      visible.sort((a,b)=>stations[b].lines.length-stations[a].lines.length);
       if (wantBus && bus) {
         const {group} = bus;
         const served = all ? undefined : bus.groups.map(lines=>lines.some(hasLine));
@@ -148,5 +149,5 @@ export function stopLayer(
     );
   }
   map.on('moveend',e=>{ if (!('chase' in e)) update(); });
-  return {update,at};
+  return {update,at,stations:()=>shown.filter(i=>i<stations.length).map(at)};
 }

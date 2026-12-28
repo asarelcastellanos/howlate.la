@@ -19,7 +19,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/No matching/)).toBeVisible();
     await page.getByRole('button',{name:'A Line', exact:true}).click();
     await expect(search).toHaveValue('A Line');
-    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.getByRole('region',{name:'Map',exact:true})).toBeVisible();
     await expect(page.locator('dialog .map-status')).toHaveCount(0,{timeout:15000});
     const filterBtn = page.getByRole('button',{name:'Route filters'});
     await expect(filterBtn).toContainText('A Line');
@@ -93,7 +93,8 @@ test('Shortcuts stay in place while typing and bus suggestions open the map, inc
   const initial = await positions();
   const rapid = page.getByRole('option', {name:/Line 720/});
   const local = page.getByRole('option', {name:/Line 20 /});
-  await expect(local.locator('b')).toHaveCSS('background-color','rgb(232, 119, 34)');
+  await expect(local.locator('b')).toHaveCSS('background-color','rgb(191, 86, 0)');
+  await expect(local.locator('b')).toHaveCSS('color','rgb(255, 255, 255)');
   await expect(rapid.locator('b')).toHaveCSS('background-color','rgb(191, 13, 62)');
   expect(await positions()).toEqual(initial);
   await rapid.click();
