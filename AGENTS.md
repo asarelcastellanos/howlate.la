@@ -51,26 +51,6 @@ VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 - **Shipping:** Use conventional branch names (`feat/`, `fix/`, `chore/`,
   `docs/`, `refactor/`, `test/`), open a PR to `main`, and merge only with
   owner approval. Project review rules are in `REVIEW.md`.
-- **Public docs:** Anyone can read this repository. Write docs for an outside
-  reader: explain how things work, keep figures approximate, and leave out
-  one-day measurements, dated status, and project history.
-
-## Sketch design handoff
-
-When `design/HowLate.LA.sketch` is present locally (it is excluded from git),
-use it as the source of truth for UI designs and behavior and review the
-relevant page before implementing a feature.
-
-- Keep approved brand assets on `Logo`. Keep the default view of every site
-  page on `Site`, desktop beside mobile. Keep every interaction state on
-  `Desktop states` and `Mobile states`.
-- On the states pages, give each site page its own titled section and group
-  related states in rows. Match numbering across `Site`, `Desktop states`, and
-  `Mobile states`. Put concise behavior notes directly above each frame.
-- When updating a design, update the affected states on both devices. Show what
-  happens after user actions, including relevant focus, loading, empty, and
-  error states. Document motion timing, pause and resume behavior, reduced
-  motion, and how to exit or return.
-- Label sample data and flag unresolved behavior explicitly. Do not assume
-  missing interactions are approved.
-- Verify the saved layouts and annotations on all three pages.
+- **Public docs:** Anyone can read this repository. Write docs and code comments
+  for an outside reader: explain how things work, keep figures approximate, and
+  leave out one-day measurements, dated status, and project history.
