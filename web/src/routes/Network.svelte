@@ -363,13 +363,13 @@
       const vehicle=fleet.find(v=>v.id===following);
       const center=map.getCenter();
       // A location request may have put the camera directly on the rider.
-      const privateCenter=userCoords && center.distanceTo(originFor(userCoords).toLngLat())<100;
+      const distance=userCoords ? center.distanceTo(originFor(userCoords).toLngLat()) : Infinity;
       const hash=rt.shareHash(activeLines,allRouteIds,{
-        center:privateCenter ? downtown.center : [center.lng,center.lat],
+        center: [center.lng,center.lat],
         zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),level,
         follow:vehicle?.trip ? {trip:vehicle.trip,line:vehicle.line,time:vehicle.time} : undefined,
         behind:chasing && angle==='Behind',
-      });
+      },distance);
       const url=location.origin+location.pathname+hash;
       const result=await rt.sendLink(url);
       if (!full || result==='cancelled') return;
@@ -377,8 +377,7 @@
         manualLink=url;
         await tick();
         linkField?.select();
-      } else if (privateCenter) notify(result==='copied'?'Link copied. It opens downtown to keep your location private.':'The link opens downtown to keep your location private.');
-      else if (vehicle && !hash.includes(';t=')) notify('Shared the view. This vehicle has no trip ID.');
+      } else if (vehicle && !hash.includes(';t=')) notify('Shared the view. This vehicle has no trip ID.');
       else if (result==='copied') notify('Link copied');
     };
 

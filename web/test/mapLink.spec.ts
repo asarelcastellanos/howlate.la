@@ -59,3 +59,11 @@ test('a shared trip follows its new feed number and rejects a reused one',async(
   await expect(page.locator('.map-notice')).toContainText('finished or stopped reporting');
   await expect(page.locator('.follow-pill')).toHaveCount(0);
 });
+
+test('only a nearby location rounds the shared camera center',()=>{
+  const center:[number,number]=[-118.385628,34.061234];
+  for(const distance of [undefined,149,151]) {
+    const hash=shareHash(lines,[...lines],{...camera,center},distance);
+    expect(readView(hash,lines,now)?.center).toEqual(distance===149 ? [-118.386,34.061] : center);
+  }
+});

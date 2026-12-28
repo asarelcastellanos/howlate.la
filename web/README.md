@@ -109,7 +109,7 @@ Explore chooses a vehicle on the selected lines and level after two recent repor
 
 ## Share
 
-Share opens the system share sheet or copies a link. If neither is available, select the displayed link to copy it. The map and the vehicle card share the same view. If the camera is within 100 metres of your location, the link opens downtown instead. The link omits the location marker and page query parameters.
+Share opens the system share sheet or copies a link. If neither is available, select the displayed link to copy it. The map and the vehicle card share the same view. Within 150 metres of an enabled location, Share rounds the camera center to three decimal places (about 100 metres). The link omits the location marker and page query parameters.
 
 The map accepts `#map` for all lines, `#map=A,B` for a selection, `#map=none` for no lines and `#map=!A` for all lines except A. Share appends `;v=` with longitude, latitude, zoom, pitch, bearing and level (0 for all, 1 for surface, 2 for underground). Pitch above 8 degrees shows the 3D models. Panning leaves the address unchanged.
 

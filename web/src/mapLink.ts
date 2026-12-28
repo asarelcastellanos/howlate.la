@@ -5,12 +5,12 @@ const tripPattern=/^[a-zA-Z0-9_.:-]{1,100}$/;
 type Trip={line:string; trip:string; time:number};
 type View={center:[number,number]; zoom:number; pitch:number; bearing:number; level:Level; follow?:Trip; behind:boolean};
 
-export function shareHash(lines:Set<string>, all:string[], view:View) {
+export function shareHash(lines:Set<string>, all:string[], view:View, locationDistance=Infinity) {
   const off=all.filter(line=>!lines.has(line));
   const filters=!off.length?'':!lines.size?'=none':off.length<lines.size?
     '=!'+off.map(encodeURIComponent).join(','):'='+[...lines].map(encodeURIComponent).join(',');
   const {center,zoom,pitch,bearing,level,follow,behind}=view;
-  const camera=[...center.map(n=>n.toFixed(6)),zoom.toFixed(3),pitch.toFixed(2),bearing.toFixed(2),levels.indexOf(level)];
+  const camera=[...center.map(n=>n.toFixed(locationDistance<150 ? 3 : 6)),zoom.toFixed(3),pitch.toFixed(2),bearing.toFixed(2),levels.indexOf(level)];
   let hash='#map'+filters+';v='+camera.join(',');
   if (follow && tripPattern.test(follow.trip)) {
     hash+=';t='+[encodeURIComponent(follow.line),follow.trip,follow.time/1000,Number(behind)].join(',');
