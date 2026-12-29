@@ -1,5 +1,6 @@
 import { stopColors } from './busColor';
 import type { Map, GeoJSONSource, ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
+import type { FeatureCollection, LineString } from 'geojson';
 import { roofs, type Roof } from './roofs';
 import type { Stop } from './details';
 
@@ -12,8 +13,8 @@ function bedWidth(edge:number):ExpressionSpecification {
 }
 
 export type Level = 'All levels'|'Surface'|'Underground';
-export type Tracks = GeoJSON.FeatureCollection<GeoJSON.LineString,{lines:string,kind:'track'|'tunnel'|'label'}>;
-type Structures = GeoJSON.FeatureCollection & {roofs:Roof[]};
+export type Tracks = FeatureCollection<LineString,{lines:string,kind:'track'|'tunnel'|'label'}>;
+type Structures = FeatureCollection & {roofs:Roof[]};
 
 export function infrastructure(map:Map,signal:AbortSignal,lowData:boolean,tracks:Promise<Tracks|undefined>,
   hasLine:(line:string)=>boolean,level:()=>Level) {
