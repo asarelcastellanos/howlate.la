@@ -31,8 +31,8 @@ def encode(points):
     path = []
     x = y = 0
     for point in points:
-        u = round((point.real / 92300 - 118) * 1e7)
-        v = round((point.imag / 110930 + 34) * 1e7)
+        u = round((point.real / 92300 - 118) * 1e6)
+        v = round((point.imag / 110930 + 34) * 1e6)
         if (u, v) != (x, y):
             path.extend([u - x, v - y])
             x, y = u, v

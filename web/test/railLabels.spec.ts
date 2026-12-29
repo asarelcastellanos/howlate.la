@@ -32,18 +32,28 @@ test('captions follow the ordered track around a bend and stop at the platform',
   expect(trainCaption({...train,rail:false},Infinity)).toBeUndefined();
   train.motion=advance(matchTrack([path],pico)!,2000,2000)!;
   expect(trainCaption(train,Infinity)).toBe('At Pico');
+  // Backing up says nothing about the next stop.
+  const ahead=advance(matchTrack([path],[pico[0]-.0005,start[1]])!,1000,1000)!;
+  train.motion=advance(matchTrack([path],start)!,11000,11000,ahead)!;
+  expect(trainCaption(train,Infinity)).toBeUndefined();
   train.motion=advance(matchTrack([path],path[3])!,3000,3000)!;
   expect(trainCaption(train,Infinity)).toBeUndefined();
 });
 
 test('a transfer label opens its station from either badge',async({page})=>{
   await page.route('**/positions.json*',r=>r.fulfill({json:[]}));
+  // Without street names the label always sits right above its station.
+  await page.route(/tiles\.openfreemap\.org/,r=>r.abort());
   await page.goto('/#map=A;v=-118.266118,34.040735,19,0,0,0');
   const map=page.getByRole('region',{name:'Map',exact:true});
   await expect(map).toBeVisible();
   const {width,height}=(await map.boundingBox())!;
-  await expect(async()=>{
-    await map.click({position:{x:width/2-20,y:height/2-28}});
-    await expect(page.locator('.map-detail')).toContainText('Pico Station',{timeout:500});
-  }).toPass({timeout:8000});
+  for (const x of [-29,-9]) {
+    await expect(async()=>{
+      await map.click({position:{x:width/2+x,y:height/2-28}});
+      await expect(page.locator('.map-detail')).toContainText('Pico Station',{timeout:500});
+    }).toPass({timeout:8000});
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.map-detail')).toHaveCount(0);
+  }
 });

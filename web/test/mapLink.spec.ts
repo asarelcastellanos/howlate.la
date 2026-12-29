@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {hashLines} from '../src/mapHash';
 import {readView,shareHash} from '../src/mapLink';
 
 const now=1798482000000;
@@ -23,12 +24,17 @@ test('reject invalid camera values and ignore malformed or hidden trips',()=>{
   }
 });
 
-test('legacy map links still open their filters',async({page})=>{
-  for (const [hash,label] of [['#map','All routes'],['#map=A,B','2 of'],['#map=none','No routes'],['#map=!A','113 of']]) {
-    await page.goto('/'+hash);
-    await page.reload();
-    await expect(page.locator('.filter-label')).toContainText(label);
-  }
+test('an address picks its lines, and a damaged one opens the whole map',()=>{
+  const all=['A','B','20','235/236'];
+  const picked=(hash:string)=>[...hashLines(hash,all) ?? []];
+  expect(picked('#map')).toEqual(all);
+  expect(picked('#map;v=-118,34,14,0,0,0')).toEqual(all);
+  expect(picked('#map=A,235%2F236')).toEqual(['A','235/236']);
+  expect(picked('#map=!A,B')).toEqual(['20','235/236']);
+  expect(picked('#map=%')).toEqual(all);
+  expect(picked('#map=gone')).toEqual(all);
+  expect(hashLines('#map=none',all)).toEqual(new Set());
+  for (const hash of ['','#maps','#about']) expect(hashLines(hash,all)).toBeUndefined();
 });
 
 test('a shared view opens its level and offers manual copying without the clipboard',async({page})=>{
