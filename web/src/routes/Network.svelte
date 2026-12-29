@@ -339,22 +339,6 @@
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
 
-    // Locate the portal along each carriage, in mesh-local metres.
-    function tunnelMask(line:string,point:number[],heading:number,scale:number):[number,number] {
-      const rad=heading*Math.PI/180;
-      const inside=(d:number)=>!!sectionAt?.(line,[point[0]+d*scale*Math.sin(rad)/92300,
-        point[1]+d*scale*Math.cos(rad)/110930])?.tunnel;
-      const back=inside(-9),front=inside(9);
-      if (back===front) return [0,back?1:-1];
-      let lo=-9,hi=9;
-      for(let i=0;i<7;i++) {
-        const mid=(lo+hi)/2;
-        if (inside(mid)===back) lo=mid; else hi=mid;
-      }
-      const sign=front?1:-1;
-      return [sign,-sign*(lo+hi)/2];
-    }
-
     function vehicleAlpha(age:number) {
       return rt.opacity(age)*(age>=rt.playbackDelay && age<45000 ? .72 : 1);
     }
@@ -366,7 +350,7 @@
         rail:vehicle.rail ? vehicle.color : undefined,
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
-        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:tunnelMask(vehicle.line,c.point,c.heading,scale)})) : undefined,
+        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:rt.tunnelMask(sectionAt,vehicle.line,c.point,c.heading,scale)})) : undefined,
         alpha:vehicleAlpha(age)};
     }
 
@@ -402,12 +386,12 @@
 
     // Two kilometres or more, in degrees.
     const reach=.022;
-    let pickModel:((x:number,y:number)=>string|undefined)|undefined;
+    let fleetView:ReturnType<typeof import('../vehicleModel').vehicleView>|undefined;
     let models=false;
     let meshLoad:Promise<void>|undefined;
-    function onLevel(v:Vehicle,now:number) {
+    function onLevel(v:Vehicle,now:number,point?:number[]) {
       if (level==='All levels' || v.id===following) return true;
-      const underground=v.rail && !!sectionAt?.(v.line,rt.position(v.motion,now))?.tunnel;
+      const underground=v.rail && !!sectionAt?.(v.line,point ?? rt.position(v.motion,now))?.tunnel;
       return underground===(level==='Underground');
     }
 
@@ -415,10 +399,10 @@
       const view=map;
       if (!view) return;
       const tilted=view.getPitch()>8;
-      if (tilted && !pickModel) {
-        meshLoad ??= import('../vehicleModel').then(({vehicleLayer})=>{
+      if (tilted && !fleetView) {
+        meshLoad ??= import('../vehicleModel').then(({vehicleView})=>{
           if (signal.aborted || view!==map) return;
-          const {layer,pick}=vehicleLayer(()=>{
+          fleetView=vehicleView(view,()=>{
             if (!models || !full) return [];
             const now=Date.now(), sample=reduced.matches?Infinity:now;
             const bounds=view.getBounds();
@@ -432,18 +416,18 @@
               if (v.point[0]<west-reach || v.point[0]>east+reach || v.point[1]<south-reach || v.point[1]>north+reach) continue;
               const [x,y]=rt.position(v.motion,sample);
               if (x<west || x>east || y<south || y>north) continue;
-              if (onLevel(v,sample)) result.push(pose(v,sample,now-v.time,x,y));
+              if (onLevel(v,sample,[x,y])) result.push(pose(v,sample,now-v.time,x,y));
             }
             return result;
           });
-          view.addLayer(layer);
-          pickModel=pick;
+          view.on('render',fleetView.draw);
           syncModels();
         }).catch(()=>{ meshLoad=undefined; });
         return;
       }
       if (models===tilted) return;
       models=tilted;
+      fleetView?.show(models);
       canvas.dataset.vehicles=String(models?0:sent.length);
       // Keep symbol placement warm for the first overhead frame.
       view.setPaintProperty('vehicles','icon-opacity',models?0:['get','alpha']);
@@ -731,7 +715,6 @@
       if (!ready || !full || document.hidden || !map) return;
       const now = Date.now();
       const sampleAt = reduced.matches ? Infinity : now;
-      if (models) map.triggerRepaint();
       if (refreshMarkers || !models || now-lastMarkers >= (lowPower ? 125 : 100)) {
         const markers=visibleFleet.filter(v=>onLevel(v,sampleAt));
         lastMarkers=now;
@@ -741,7 +724,7 @@
         if (hidden) {
           sent=markers;
           sentValues=values;
-          return followFrame(sampleAt,now);
+          return paintFrame(sampleAt,now);
         }
         markers.forEach((v,i)=>{
           const [x,y]=rt.position(v.motion,sampleAt);
@@ -770,14 +753,20 @@
           });
         }
       }
-      followFrame(sampleAt,now);
+      paintFrame(sampleAt,now);
+    }
+
+    function paintFrame(sampleAt:number,now:number) {
+      // The map draws the models along with every change of view. While it rests, only they need drawing.
+      if (!followFrame(sampleAt,now) && models && !map?.isMoving()) fleetView?.draw();
     }
 
     // Keeps the followed vehicle centered. The tilted view also turns with it.
+    // Returns whether the camera moved.
     function followFrame(sampleAt:number,now:number) {
-      if (!map || recentering || map.isMoving()) return;
+      if (!map || recentering || map.isMoving()) return false;
       const vehicle=chasing ? selected : fleet.find(v=>v.id===following);
-      if (!vehicle) return;
+      if (!vehicle) return false;
       const [x,y]=rt.position(vehicle.motion,sampleAt);
       let center:[number,number]=[x,y];
       let turn=0;
@@ -788,9 +777,12 @@
       } else {
         // Glide back after a drag, a zoom or a long gap between reports.
         const from=map.project(map.getCenter()),to=map.project(center);
-        if (Math.hypot(to.x-from.x,to.y-from.y)>24) return recenterOn(center);
+        if (Math.hypot(to.x-from.x,to.y-from.y)>24) {
+          recenterOn(center);
+          return true;
+        }
       }
-      if (map.getCenter().distanceTo(originFor(center).toLngLat())<=0.015 && Math.abs(turn)<=0.05) return;
+      if (map.getCenter().distanceTo(originFor(center).toLngLat())<=0.015 && Math.abs(turn)<=0.05) return false;
       // Stops and the vehicles in view are chosen again about once a second, not on every frame.
       const settle=now-lastSettled>=1000;
       if (settle) lastSettled=now;
@@ -800,6 +792,7 @@
       } finally {
         cameraFrame=false;
       }
+      return true;
     }
 
     function updateDetails() {
@@ -1062,7 +1055,7 @@
           bearing = view.getBearing();
         });
         view.on('mousemove',({point})=>{
-          if (models) view.getCanvas().style.cursor=pickModel?.(point.x,point.y)?'pointer':'';
+          if (models) view.getCanvas().style.cursor=fleetView?.pick(point.x,point.y)?'pointer':'';
         });
         view.on('mouseenter', 'vehicles', () => { if (!models) view.getCanvas().style.cursor = 'pointer'; });
         view.on('mouseleave', 'vehicles', () => { view.getCanvas().style.cursor = ''; });
@@ -1155,7 +1148,7 @@
             return;
           }
           const {x,y}=event.point;
-          const modelId=models ? pickModel?.(x,y) : undefined;
+          const modelId=models ? fleetView?.pick(x,y) : undefined;
           const hits=view.queryRenderedFeatures([[x-14,y-14],[x+14,y+14]],{layers:['vehicles','stops','routes']});
           function closest(layer:string) {
             let distance=Infinity;
@@ -1213,7 +1206,7 @@
           map?.remove();
           map = undefined;
           models=false;
-          pickModel=undefined;
+          fleetView=undefined;
           meshLoad = undefined;
           if (signal.aborted) return;
           // There is no map to put vehicles on until Retry.

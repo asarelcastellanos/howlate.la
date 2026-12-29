@@ -98,6 +98,23 @@ export function railSections({features}:Tracks) {
   };
 }
 
+// Locate the portal along each carriage, in mesh-local metres.
+export function tunnelMask(sectionAt:SectionAt|undefined,line:string,point:number[],heading:number,scale:number):[number,number] {
+  if (!sectionAt) return [0,-1];
+  const rad=heading*Math.PI/180;
+  const inside=(d:number)=>!!sectionAt(line,[point[0]+d*scale*Math.sin(rad)/92300,
+    point[1]+d*scale*Math.cos(rad)/110930])?.tunnel;
+  const back=inside(-9),front=inside(9);
+  if (back===front) return [0,back?1:-1];
+  let lo=-9,hi=9;
+  for(let i=0;i<7;i++) {
+    const mid=(lo+hi)/2;
+    if (inside(mid)===back) lo=mid; else hi=mid;
+  }
+  const sign=front?1:-1;
+  return [sign,-sign*(lo+hi)/2];
+}
+
 export function vehicleInfo(v:Vehicle,now=Infinity,sectionAt?:SectionAt) {
   const degrees = heading(v.motion,now);
   const compass = ['North','Northeast','East','Southeast','South','Southwest','West','Northwest'];

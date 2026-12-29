@@ -158,3 +158,20 @@ test('every station and train on mapped track has a level, and none is guessed',
   expect(vehicleInfo(train('C',[-118.5,34.3]),1000,sectionAt).level).toBe('');
   expect(stopInfo(stations.find(s=>s.name==='Pico Station')!).level).toBe('');
 });
+
+test('a carriage crossing a portal is masked at the tunnel mouth',async()=>{
+  const {railSections,tunnelMask}=await import('../src/details');
+  const run=(kind:'track'|'tunnel',from:number,to:number)=>({type:'Feature' as const,properties:{lines:'A',kind},
+    geometry:{type:'LineString' as const,coordinates:[[-118.2,from],[-118.2,to]]}});
+  // Street track to the south, a tunnel to the north, and the mouth between them.
+  const sectionAt=railSections({type:'FeatureCollection',features:[run('track',34,34.001),run('tunnel',34.001,34.002)]});
+  const mask=(lat:number,heading=0)=>tunnelMask(sectionAt,'A',[-118.2,lat],heading,1);
+  expect(mask(34.0005)).toEqual([0,-1]);
+  expect(mask(34.0015)).toEqual([0,1]);
+  // Three metres short of the mouth, so everything ahead of 3 m along the carriage is inside.
+  const [sign,offset]=mask(34.001-3/110930);
+  expect(sign).toBe(1);
+  expect(offset).toBeCloseTo(-3,0);
+  expect(mask(34.001-3/110930,180)[0]).toBe(-1);
+  expect(tunnelMask(undefined,'A',[-118.2,34.0015],0,1)).toEqual([0,-1]);
+});

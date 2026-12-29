@@ -239,10 +239,10 @@ async function followBus(page:Page) {
 test('tilting batches unfollowed buses and restores overhead markers',async({page})=>{
   await page.addInitScript(()=>{
     const prototype=WebGL2RenderingContext.prototype;
-    const draw=prototype.drawArraysInstanced;
-    prototype.drawArraysInstanced=function(mode,first,count,instances) {
+    const draw=prototype.drawElementsInstanced;
+    prototype.drawElementsInstanced=function(mode,count,type,offset,instances) {
       if (instances===2 && count>100) document.body.dataset.fleetDraw='2';
-      draw.call(this,mode,first,count,instances);
+      draw.call(this,mode,count,type,offset,instances);
     };
   });
   await page.route('**/positions.json*',r=>r.fulfill({json:[
@@ -258,6 +258,28 @@ test('tilting batches unfollowed buses and restores overhead markers',async({pag
   await expect(page.locator('.follow-pill')).toHaveCount(0);
   await toggle.click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+});
+
+test('a tap on a 3D vehicle follows it, and leaving clears the models',async({context,page})=>{
+  const [,,,lon,lat]=bus()[0] as number[];
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({longitude:lon,latitude:lat});
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await open(page);
+  await expect(page.getByRole('button',{name:'My location'})).toHaveClass(/active/,{timeout:15000});
+  // My location flies to the bus for half a second. Tilting early would cut that short.
+  await page.waitForTimeout(1000);
+  const models=page.locator('canvas.vehicle-models');
+  await expect(models).toHaveCount(0);
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(models).toBeVisible();
+  await expect(async()=>{
+    await page.locator('canvas.maplibregl-canvas').click();
+    await expect(page.locator('.follow-pill')).toHaveText('3D follow',{timeout:600});
+  }).toPass({timeout:10000});
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(models).toBeHidden();
 });
 
 test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
