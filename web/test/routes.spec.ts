@@ -130,12 +130,17 @@ test('Header disabled links, footer links, and preview navigation', async ({page
 test('Browse all routes by service and open a line', async ({page}) => {
   await page.goto('/');
   const browse = page.getByRole('button', {name:'Browse all routes'});
+  // The routes stay out of the page until someone asks for them.
+  await expect(page.locator('.directory .lines button')).toHaveCount(0);
   await browse.click();
   const directory = page.getByRole('dialog', {name:'All routes'});
   await expect(directory.locator('h3')).toHaveText(['Rail','Busway','Bus']);
   await expect(directory.locator('.lines button')).toHaveCount(114);
   await page.keyboard.press('Escape');
   await expect(browse).toBeFocused();
+  await browse.click();
+  await directory.getByRole('button',{name:'Close'}).click();
+  await expect(directory).toBeHidden();
   await browse.click();
   await directory.getByRole('button',{name:'Line 720'}).click();
   await expect(directory).toBeHidden();

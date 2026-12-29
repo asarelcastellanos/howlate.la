@@ -8,6 +8,7 @@
 
   const summary = 'An independent record of every bus and train, how often they run on time, and what that means for your commute.';
   let directory: HTMLDialogElement;
+  let browsing = $state(false);
   const groups = [
     { name: 'Rail', lines: routes.filter(r => r.rail).sort((a,b) => a.line.localeCompare(b.line)) },
     { name: 'Busway', lines: routes.filter(r => r.line in colors.busways) },
@@ -113,7 +114,7 @@
 </header>
 <main>
   <div class="landing">
-  <Transit bind:paused {reduced} mobile={width <= 1000} active={!mapOpen}/>
+  <Transit bind:paused {reduced} mobile={width <= 1000} active={!mapOpen && !browsing}/>
   <section>
     <h1>How late is<br/>LA Metro?</h1>
     <p>{summary}</p>
@@ -138,7 +139,7 @@
     </form>
     <div id="line-error" role="status">{noMatch ? 'No matching route. Try 720 or A.' : ''}</div>
     </div>
-    <button class="browse" aria-haspopup="dialog" onclick={() => directory.showModal()}>Browse all routes</button>
+    <button class="browse" aria-haspopup="dialog" onclick={() => { browsing = true; directory.showModal(); }}>Browse all routes</button>
     <button class="to-map" onclick={() => network.showPreview(reduced)}>
       View map preview <ArrowDown size={17}/>
     </button>
@@ -146,22 +147,24 @@
   </div>
   <Network bind:this={network} bind:full={mapOpen} mobile={width <= 1000}/>
 </main>
-<dialog class="directory" bind:this={directory} aria-labelledby="directory-title">
+<dialog class="directory" bind:this={directory} aria-labelledby="directory-title" onclose={() => browsing = false}>
   <div class="directory-head">
     <h2 id="directory-title">All routes</h2>
     <button onclick={() => directory.close()}>Close</button>
   </div>
-  {#each groups as group}
-    <h3>{group.name}</h3>
-    <div class="lines">
-      {#each group.lines as r}
-        <button aria-label={label(r.line)} title={description(r.description)}
-          onclick={() => { directory.close(); choose(r.line); }}>
-          {@render badge(r)}
-        </button>
-      {/each}
-    </div>
-  {/each}
+  {#if browsing}
+    {#each groups as group}
+      <h3>{group.name}</h3>
+      <div class="lines">
+        {#each group.lines as r}
+          <button aria-label={label(r.line)} title={description(r.description)}
+            onclick={() => { directory.close(); choose(r.line); }}>
+            {@render badge(r)}
+          </button>
+        {/each}
+      </div>
+    {/each}
+  {/if}
 </dialog>
 <footer>
   <div class="foot-grid">

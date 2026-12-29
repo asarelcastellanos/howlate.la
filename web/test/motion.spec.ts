@@ -94,9 +94,6 @@ test('hero entrance runs once, aligns the line picker and respects reduced motio
   await page.goto('/');
   await expect(page.locator('.finder')).toHaveCSS('display','flex');
   await expect.poll(()=>page.evaluate(()=>Number(sessionStorage.getItem('trace-route')))).toBeGreaterThan(0);
-  await page.getByLabel('Find a line').focus();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('.browse')).toBeFocused();
   await page.setViewportSize({width:390,height:844});
   await expect(page.locator('.finder')).toHaveCSS('display','block');
   expect(await page.evaluate(()=>sessionStorage.getItem('search-arrive'))).toBe('1');

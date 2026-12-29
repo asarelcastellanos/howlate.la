@@ -333,8 +333,17 @@ for (const width of [390,1440]) {
       node.getAnimations().find(animation=>!(animation instanceof CSSAnimation))!.playState));
 
     expect(await frames(500)).toBe(0);
-    await page.mouse.move(0,0);
     expect(new Set(await rides())).toEqual(new Set(['running']));
+
+    await page.getByRole('button',{name:'Pause transit animation'}).click();
+    await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['paused']));
+    await page.getByRole('button',{name:'Resume transit animation'}).click();
+    await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['running']));
+
+    await page.getByRole('button',{name:'Browse all routes'}).click();
+    await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['paused']));
+    await page.keyboard.press('Escape');
+    await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['running']));
 
     // The footer is shorter than the screen, so the map preview stays in view at the
     // end of the page. Extra room below scrolls the hero and the preview fully away.
@@ -350,7 +359,6 @@ for (const width of [390,1440]) {
     await page.evaluate(()=>scrollTo(0,0));
     await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['running']));
     expect(await frames(500)).toBe(0);
-    await page.mouse.move(0,0);
 
     await openMap(page);
     await expect(page.locator('dialog.full')).toBeVisible();
