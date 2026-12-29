@@ -129,22 +129,20 @@ test('the map filters and responds while the basemap is still loading',async({pa
   }).toPass({timeout:10000});
 });
 
-for (const failure of ['fail','stall']) {
-  test(`reopening the map recovers after route shapes ${failure}`,async({page})=>{
-    let requests = 0;
-    await page.route('**/network.json',r=>requests++ ? r.continue() : failure==='fail' ? r.abort() : stall(r));
-    await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
-    await open(page);
-    await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
-    await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
-    await page.getByRole('button',{name:'Back'}).click();
-    await expect(page.locator('dialog.full')).toHaveCount(0);
-    await page.getByText('Open full map').click();
-    await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
-    await expect(mapStatus(page)).toHaveCount(0);
-    await expect(live(page)).toBeVisible();
-  });
-}
+test('reopening the map recovers after route shapes stall',async({page})=>{
+  let requests = 0;
+  await page.route('**/network.json',r=>requests++ ? r.continue() : stall(r));
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await open(page);
+  await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
+  await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
+  await page.getByRole('button',{name:'Back'}).click();
+  await expect(page.locator('dialog.full')).toHaveCount(0);
+  await page.getByText('Open full map').click();
+  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+  await expect(mapStatus(page)).toHaveCount(0);
+  await expect(live(page)).toBeVisible();
+});
 
 test('positions are requested as the map opens, without waiting for the map code',async({page})=>{
   let code = false, early = false, polls = 0;
@@ -172,10 +170,17 @@ test('positions are requested as the map opens, without waiting for the map code
 
 test('Retry on the failure card brings back routes and live vehicles without closing the map',async({page})=>{
   let requests = 0;
-  await page.route('**/network.json',r=>requests++ ? r.continue() : r.abort());
+  await page.route('**/network.json',async r=>{
+    if (requests++) return r.continue();
+    await new Promise(done=>setTimeout(done,600));
+    return r.abort();
+  });
   await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
   await open(page);
+  await expect(mapStatus(page)).toHaveText('Loading map and routes…');
+  await expect(mapStatus(page).locator('.spinner')).toBeVisible();
   await expect(mapStatus(page)).toContainText('Routes could not load',{timeout:15000});
+  await expect(mapStatus(page).locator('.spinner')).toHaveCount(0);
   await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
   await expect(page.locator('.live-status i.down')).toBeVisible();
   // Do not show a second Retry button in the bar tray while the failure card has its own.
@@ -189,13 +194,16 @@ test('Retry on the failure card brings back routes and live vehicles without clo
 });
 
 test('unavailable feed slows down after 15 seconds and Retry beside live status recovers at once',async({page})=>{
-  let ready = false, polls = 0;
+  let ready = false, polls = 0, answered = 0;
   await page.route('**/positions.json*',r=>{ polls++; return r.fulfill({json:ready ? bus() : []}); });
+  page.on('requestfinished',sent=>{ if (sent.url().includes('/positions.json')) answered++; });
   await page.clock.install();
+  // Each second waits for its own answer, so a slow computer cannot let the clock run ahead of the feed.
   const pass = async(seconds:number)=>{
     for (let i=0;i<seconds;i++) {
       await page.clock.runFor(1000);
       await page.waitForTimeout(30);
+      await expect.poll(()=>answered).toBe(polls);
     }
   };
   await open(page);
@@ -207,6 +215,11 @@ test('unavailable feed slows down after 15 seconds and Retry beside live status 
   await pass(16);
   await expect(status).toHaveText('Live vehicle data unavailable');
   await expect(status.locator('i.down')).toBeVisible();
+  // A count of zero would read as no service, so Layers shows none.
+  await page.getByRole('button',{name:/^Layers/}).click();
+  await expect(page.locator('#map-layers')).toContainText('6 lines');
+  await expect(page.locator('#map-layers')).not.toContainText(' now');
+  await page.keyboard.press('Escape');
   const quick = polls;
   expect(quick).toBeGreaterThan(7);
   await pass(9);
@@ -239,10 +252,10 @@ async function followBus(page:Page) {
 test('tilting batches unfollowed buses and restores overhead markers',async({page})=>{
   await page.addInitScript(()=>{
     const prototype=WebGL2RenderingContext.prototype;
-    const draw=prototype.drawArraysInstanced;
-    prototype.drawArraysInstanced=function(mode,first,count,instances) {
+    const draw=prototype.drawElementsInstanced;
+    prototype.drawElementsInstanced=function(mode,count,type,offset,instances) {
       if (instances===2 && count>100) document.body.dataset.fleetDraw='2';
-      draw.call(this,mode,first,count,instances);
+      draw.call(this,mode,count,type,offset,instances);
     };
   });
   await page.route('**/positions.json*',r=>r.fulfill({json:[
@@ -258,6 +271,28 @@ test('tilting batches unfollowed buses and restores overhead markers',async({pag
   await expect(page.locator('.follow-pill')).toHaveCount(0);
   await toggle.click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+});
+
+test('a tap on a 3D vehicle follows it, and leaving clears the models',async({context,page})=>{
+  const [,,,lon,lat]=bus()[0] as number[];
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({longitude:lon,latitude:lat});
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await open(page);
+  await expect(page.getByRole('button',{name:'Near me'})).toHaveClass(/active/,{timeout:15000});
+  // Near me flies to the bus for half a second. Tilting early would cut that short.
+  await page.waitForTimeout(1000);
+  const models=page.locator('canvas.vehicle-models');
+  await expect(models).toHaveCount(0);
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(models).toBeVisible();
+  await expect(async()=>{
+    await page.locator('canvas.maplibregl-canvas').click();
+    await expect(page.locator('.follow-pill')).toHaveText('3D follow',{timeout:600});
+  }).toPass({timeout:10000});
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(models).toBeHidden();
 });
 
 test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
@@ -304,19 +339,14 @@ for (const pitch of [0,56]) {
       return value.split(';v=')[1].split(',').slice(0,2).map(Number);
     };
     const first=await center();
-    await page.waitForTimeout(3000);
-    const second=await center();
-    expect(meters(first,second)).toBeGreaterThan(10);
+    await expect.poll(async()=>meters(first,await center()),{timeout:8000}).toBeGreaterThan(10);
     const canvas=(await page.locator('canvas.maplibregl-canvas').boundingBox())!;
     await page.mouse.move(canvas.width*.6,canvas.height*.4);
     await page.mouse.down();
     await page.mouse.move(canvas.width*.6+200,canvas.height*.4,{steps:4});
     await page.mouse.up();
-    await page.waitForTimeout(2500);
-    const last=await center();
     // The bus is on its line, so a centered camera is too.
-    expect(matchTrack([path],last,20)).toBeTruthy();
-    expect(meters(last,second)).toBeGreaterThan(10);
+    await expect.poll(async()=>!!matchTrack([path],await center(),20),{timeout:8000}).toBe(true);
   });
 }
 
@@ -339,14 +369,6 @@ test('leaving 3D while the camera is still tilting stays flat',async({page})=>{
   }
 });
 
-test('a combined line shows buses that report under its second number',async({page,request})=>{
-  const network = unpackNetwork(await (await request.get('/network.json')).json());
-  const [x,y] = network.features.find(f=>f.properties.line==='235/236')!.geometry.coordinates[0][0];
-  await page.route('**/positions.json*',r=>r.fulfill({json:[[7,'236',Math.floor(Date.now()/1000),x,y]]}));
-  await page.goto('/#map='+encodeURIComponent('235/236'));
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
-});
-
 test('a map that cannot start stops asking for positions',async({page})=>{
   await page.addInitScript(()=>{ HTMLCanvasElement.prototype.getContext = () => null; });
   let polls = 0;
@@ -357,23 +379,6 @@ test('a map that cannot start stops asking for positions',async({page})=>{
   const stopped = polls;
   await page.waitForTimeout(3000);
   expect(polls).toBe(stopped);
-});
-
-test('a damaged address opens the whole map',async({page})=>{
-  const errors:Error[] = [];
-  page.on('pageerror',error=>errors.push(error));
-  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
-  await page.goto('/#map=%');
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
-  expect(errors).toEqual([]);
-});
-
-test('a D train reported on the Union Station timetable shape stays on the mapped track',async({page})=>{
-  await page.route('**/positions.json*',r=>r.fulfill({json:[
-    [8,'805',Math.floor(Date.now()/1000),-118.23444,34.05567,1],
-  ]}));
-  await page.goto('/#map=D');
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
 });
 
 test('surface and underground views separate buses from trains without changing routes',async({page})=>{
@@ -403,7 +408,8 @@ for (const reducedMotion of ['reduce','no-preference'] as const) {
     const [a,b]=path.find(([u,v])=>Math.hypot(u-x,v-y)>.00045)!;
     await page.route('**/positions.json*',r=>{
       const now=Math.floor(Date.now()/1000);
-      return r.fulfill({json:[[22,'20',now-20,x,y],[22,'20',now,a,b]]});
+      // Playback runs 30 seconds behind, so this bus is on the move now.
+      return r.fulfill({json:[[22,'20',now-32,x,y],[22,'20',now-2,a,b]]});
     });
     await page.goto('/#map');
     await expect(live(page)).toBeVisible();

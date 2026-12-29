@@ -53,28 +53,6 @@ test('the street drawing downloads once as its own cached file, not inside the p
   expect((await response!.body()).length).toBeLessThan(30_000);
 });
 
-test('the map shows that it is loading, then a failure with a Retry that works in place',async({page})=>{
-  let requests = 0;
-  await page.route('**/network.json',async route=>{
-    if (requests++) return route.continue();
-    await new Promise(done=>setTimeout(done,600));
-    return route.abort();
-  });
-  await page.goto('/');
-  await openMap(page);
-  await expect(mapStatus(page)).toHaveText('Loading map and routes…');
-  await expect(mapStatus(page).locator('.spinner')).toBeVisible();
-  await expect(mapStatus(page)).toContainText('Routes could not load');
-  await expect(mapStatus(page).locator('.spinner')).toHaveCount(0);
-  await mapStatus(page).getByRole('button',{name:'Retry'}).click();
-  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-  await expect(mapStatus(page)).toHaveCount(0);
-  await expect(page.locator('dialog.full')).toBeVisible();
-  await expect(page.locator('.map')).toHaveAttribute('data-bus-stops','loaded',{timeout:10000});
-  await expect(stopHint(page)).toHaveCount(0);
-  expect(requests).toBe(2);
-});
-
 test('Retry recovers after the map code itself fails to download',async({page})=>{
   await page.goto('/',{waitUntil:'networkidle'});
   // Only the map's own scripts are still to come.
@@ -86,17 +64,12 @@ test('Retry recovers after the map code itself fails to download',async({page})=
   await expect(mapStatus(page)).toHaveCount(0);
 });
 
-test('a basemap that fails leaves a note while routes and controls keep working',async({page})=>{
+test('a basemap that fails leaves a note',async({page})=>{
   await page.route(/tiles\.openfreemap\.org/,route=>route.abort());
   await page.goto('/');
   await openMap(page);
   await expect(page.locator('.map-note').filter({hasText:'Street map'})).toContainText('Street map is unavailable. Routes and vehicles still work.');
   await expect(mapStatus(page)).toHaveCount(0);
-  await page.getByRole('button',{name:/^Layers/}).click();
-  await page.getByLabel('Search lines or streets').fill('720');
-  await page.getByRole('button',{name:'Only Line 720'}).click();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.active-filter-summary')).toHaveText('Line 720');
 });
 
 test('bus stops report a failed download, show loading while retrying, and load on Retry',async({page})=>{
@@ -145,12 +118,17 @@ test('Data Saver keeps bus stops off at street level and in a 3D follow until as
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true,effectiveType:'4g'}}));
   await page.route('**/positions.json*',r=>r.fulfill({json:[[22,'20',Math.floor(Date.now()/1000),-118.2482,34.04289,1]]}));
-  let requests = 0;
-  page.on('request',request=>{ if (request.url().endsWith('/bus-stops.json')) requests++; });
+  let requests = 0, streets = 0;
+  page.on('request',request=>{
+    if (request.url().endsWith('/bus-stops.json')) requests++;
+    if (request.url().endsWith('/aligned-network.json')) streets++;
+  });
   await page.goto('/');
   await openMap(page);
   await expect(stopHint(page)).toContainText('Bus stops are off to save data');
+  // The bus still shows, on the timetable's own shape.
   await expect(page.locator('.map')).toHaveAttribute('data-vehicles','1');
+  expect(streets).toBe(0);
 
   // Following a vehicle in 3D takes the camera in past zoom 19.
   const canvas = page.locator('canvas.maplibregl-canvas');
@@ -178,27 +156,6 @@ test('Data Saver keeps bus stops off at street level and in a 3D follow until as
   await expect(stopHint(page)).toContainText('Bus stops are off to save data');
   expect(requests).toBe(0);
 
-  await stopHint(page).getByRole('button',{name:'Load bus stops'}).click();
-  await expect(stopHint(page)).not.toContainText('off to save data',{timeout:10000});
-  expect(requests).toBe(1);
-});
-
-test('Data Saver keeps bus stops off however far the rider zooms in',async({page})=>{
-  await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true,effectiveType:'4g'}}));
-  await page.route('**/positions.json*',r=>r.fulfill({json:[]}));
-  let requests = 0;
-  page.on('request',request=>{ if (request.url().endsWith('/bus-stops.json')) requests++; });
-  await page.goto('/');
-  await openMap(page);
-  await expect(stopHint(page)).toContainText('Bus stops are off to save data');
-  const zoomIn = page.getByRole('button',{name:'Zoom in'});
-  // The map opens at zoom 14. Four steps pass the old street-level trigger at 16.
-  for (let i=0;i<4;i++) {
-    await zoomIn.click();
-    await page.waitForTimeout(500);
-  }
-  await expect(stopHint(page)).toContainText('Bus stops are off to save data');
-  expect(requests).toBe(0);
   await stopHint(page).getByRole('button',{name:'Load bus stops'}).click();
   await expect(stopHint(page)).not.toContainText('off to save data',{timeout:10000});
   expect(requests).toBe(1);

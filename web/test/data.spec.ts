@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { gridIndex, unpackStops, type PackedStops } from '../src/stopIndex';
+import { gridIndex, thinMarkers, unpackStops, type PackedStops } from '../src/stopIndex';
 import { busColor, stopColors } from '../src/busColor';
 import { overheadScale, vehicleIconName } from '../src/mapVehicles';
 import routes from '../src/routes.json' with { type:'json' };
 import { advance, heading, matchTrack, playbackDelay, position } from '../src/motion';
 import data from '../src/mapData.json' with {type:'json'};
 import { mapNetwork, unpackNetwork } from '../src/network';
+import { matchFix, readFix } from '../src/live';
 
 const read = (name:string)=>JSON.parse(readFileSync(new URL('../static/'+name,import.meta.url),'utf8'));
 const packed:PackedStops = read('bus-stops.json');
@@ -116,7 +117,7 @@ test('bus artwork, search, icons and map routes use the same Metro colors',()=>{
 });
 
 test('street detail preserves the Pico island and both Expo Park side platforms',()=>{
-  const rail=read('rail-infrastructure.json');
+  const rail=read('rail-structures.json');
   const decks=rail.features.filter((f:{properties:{kind:string}})=>f.properties.kind==='deck');
   const near=(x:number,y:number)=>decks.filter((f:{geometry:{coordinates:number[][][]}})=>{
     const [lon,lat]=f.geometry.coordinates[0][0];
@@ -124,7 +125,19 @@ test('street detail preserves the Pico island and both Expo Park side platforms'
   });
   expect(near(-118.26616,34.04070)).toHaveLength(1);
   expect(near(-118.28570,34.018235)).toHaveLength(2);
-  expect(read('stop-furniture.json')['-11825041,3405044'].slice(1)).toEqual([1,1,1]);
+  // A shelter and a bench, on the right-hand side of the sign.
+  const stop=plain.xs.findIndex((x,i)=>x===-118.25041 && plain.ys[i]===34.05044);
+  const furniture=read('stop-furniture.json');
+  expect(furniture).toHaveLength(plain.xs.length);
+  expect(furniture[stop] & 15).toBe(8+4+2);
+});
+
+test('crowded stop markers thin out, and stations keep their place',()=>{
+  const station={x:100,y:100,r:12}, near={x:115,y:100,r:9}, next={x:122,y:100,r:9}, last={x:139,y:100,r:9};
+  expect(thinMarkers([station,near,next,last])).toEqual([station,next]);
+  expect(thinMarkers([station,near,last])).toEqual([station,last]);
+  // Markers just off the left and top edges still count.
+  expect(thinMarkers([{x:-3,y:-3,r:9},{x:3,y:3,r:9}])).toHaveLength(1);
 });
 
 const matched=mapNetwork(read('network.json'),read('aligned-network.json'));
@@ -154,10 +167,10 @@ test('each vehicle path uses rendered edges in the original trip order',()=>{
 });
 
 test('the six rail lines run on physical track or tunnel segments',()=>{
-  const rail=read('rail-infrastructure.json');
+  const rail=read('rail-tracks.json');
   const edges=new Set<string>();
   for (const f of rail.features) {
-    if (!['track','tunnel'].includes(f.properties.kind)) continue;
+    if (f.properties.kind==='label') continue;
     const path=f.geometry.coordinates;
     for(let i=1;i<path.length;i++) edges.add(path[i-1]+'|'+path[i]);
   }
@@ -179,12 +192,28 @@ test('opposing D trains at the same reported point follow separate tracks',()=>{
   expect(Math.abs(poses[0].point[0]-poses[1].point[0])).toBeGreaterThan(.00005);
 });
 
+test('a D train reported on the Union Station timetable shape is placed on the mapped track',()=>{
+  const {fix}=readFix([8,'805',1000,-118.23444,34.05567,1],1000000)!;
+  const onward=matched.paths.get('D')!.filter((_,i)=>directions.D[i]===1);
+  // Too far from its own track for a plain match.
+  expect(matchTrack(onward,fix.point)).toBeUndefined();
+  expect(onward).toContain(matchFix(matched,fix)!.track.points);
+});
+
+test('without the street file every line keeps its timetable shapes',()=>{
+  const plain=mapNetwork(read('network.json'));
+  expect(plain.paths.size).toBe(114);
+  expect(plain.scheduled.size).toBe(0);
+  const {fix}=readFix([1,'2',1000,-118.27091,34.06576,0],1000000)!;
+  expect(matchFix(plain,fix)).toBeDefined();
+});
+
 test('Sunset buses split around the median and rejoin at both ends',()=>{
   const trips=matched.paths.get('2')!;
   const lanes=[0,1].map(dir=>{
     const path=trips.filter((_,i)=>directions['2'][i]===dir).sort((a,b)=>b.length-a.length)[0];
-    const a=path.findIndex(([x])=>x===-118.3812135);
-    const b=path.findIndex(([x])=>x===-118.3787034);
+    const at=(target:number)=>path.findIndex(([x])=>Math.abs(x-target)<1e-6);
+    const a=at(-118.3812135), b=at(-118.3787034);
     expect(Math.min(a,b)).toBeGreaterThan(0);
     const lane=path.slice(Math.min(a,b),Math.max(a,b)+1);
     const start=advance(matchTrack([lane],lane[0])!,1000,1000)!;
@@ -201,19 +230,18 @@ test('Sunset buses split around the median and rejoin at both ends',()=>{
 
 test('paired portals mark tunnel transitions and shared routes keep both services',async()=>{
   const {railSections}=await import('../src/details');
-  const rail=read('rail-infrastructure.json');
+  const rail=read('rail-tracks.json');
   const sectionAt=railSections(rail);
-  const mouths:Record<string,number>={};
   const pairs=new Set<string>();
   for (const {geometry,properties:{kind,lines}} of rail.features) {
-    if (kind==='portal') mouths[lines]=(mouths[lines] ?? 0)+1;
-    if (geometry.type!=='LineString' || lines.length<2) continue;
+    if (kind==='label' || lines.length<2) continue;
     pairs.add(lines);
     const [a,b]=geometry.coordinates;
     const midpoint=[(a[0]+b[0])/2,(a[1]+b[1])/2];
     for (const line of lines) expect(sectionAt(line,midpoint)).toEqual({lines,tunnel:kind==='tunnel'});
   }
-  expect(mouths).toEqual({A:9,AE:1,E:11,K:3,CK:6});
+  const portals=read('rail-structures.json').roofs.filter((r:{portal?:boolean})=>r.portal);
+  expect(new Set(portals.map((r:{lines:string})=>r.lines))).toEqual(new Set(['A','AE','E','K','CK']));
   expect([...pairs].sort()).toEqual(['AE','BD','CK']);
   expect(sectionAt('K',[-118.25,34.05])).toBeUndefined();
 });

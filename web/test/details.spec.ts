@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import type { Tracks } from '../src/infrastructure';
 
 for (const width of [375,1280]) {
   test('inspect downtown stops and vehicles at '+width,async({context,page})=>{
@@ -137,8 +139,8 @@ test('every station and train on mapped track has a level, and none is guessed',
   const {stopInfo,vehicleInfo,railSections}=await import('../src/details');
   const {advance,matchTrack}=await import('../src/motion');
   const {default:stations}=await import('../src/stations.json',{with:{type:'json'}});
-  const {default:tracks}=await import('../static/rail-infrastructure.json',{with:{type:'json'}});
-  const sectionAt=railSections(tracks as import('geojson').GeoJSON);
+  const tracks:Tracks=JSON.parse(readFileSync(new URL('../static/rail-tracks.json',import.meta.url),'utf8'));
+  const sectionAt=railSections(tracks);
   const levels=new Map(stations.map(s=>[s.name,stopInfo(s,sectionAt).level]));
   const other=[...levels].filter(([,level])=>level!=='Underground' && level!=='Above ground');
   expect(other).toEqual([['Union Station','A above ground · B, D underground']]);
@@ -150,11 +152,28 @@ test('every station and train on mapped track has a level, and none is guessed',
   }
   const train=(line:string,point:number[])=>({id:'1',line,rail:true,point,color:'',time:1000,
     motion:advance(matchTrack([[point,[point[0]+.00001,point[1]]]],point)!,1000,1000)!});
-  const track=(line:string,kind:string)=>tracks.features.find(f=>f.properties.lines===line && f.properties.kind===kind)!.geometry.coordinates[0] as number[];
+  const track=(line:string,kind:string)=>tracks.features.find(f=>f.properties.lines===line && f.properties.kind===kind)!.geometry.coordinates[0];
   expect(vehicleInfo(train('C',track('C','track')),1000,sectionAt).level).toBe('Above ground');
   expect(vehicleInfo(train('B',track('B','tunnel')),1000,sectionAt).level).toBe('Underground');
   // No track data yet, or a train away from any mapped track.
   expect(vehicleInfo(train('C',track('C','track')),1000).level).toBe('');
   expect(vehicleInfo(train('C',[-118.5,34.3]),1000,sectionAt).level).toBe('');
   expect(stopInfo(stations.find(s=>s.name==='Pico Station')!).level).toBe('');
+});
+
+test('a carriage crossing a portal is masked at the tunnel mouth',async()=>{
+  const {railSections,tunnelMask}=await import('../src/details');
+  const run=(kind:'track'|'tunnel',from:number,to:number)=>({type:'Feature' as const,properties:{lines:'A',kind},
+    geometry:{type:'LineString' as const,coordinates:[[-118.2,from],[-118.2,to]]}});
+  // Street track to the south, a tunnel to the north, and the mouth between them.
+  const sectionAt=railSections({type:'FeatureCollection',features:[run('track',34,34.001),run('tunnel',34.001,34.002)]});
+  const mask=(lat:number,heading=0)=>tunnelMask(sectionAt,'A',[-118.2,lat],heading,1);
+  expect(mask(34.0005)).toEqual([0,-1]);
+  expect(mask(34.0015)).toEqual([0,1]);
+  // Three metres short of the mouth, so everything ahead of 3 m along the carriage is inside.
+  const [sign,offset]=mask(34.001-3/110930);
+  expect(sign).toBe(1);
+  expect(offset).toBeCloseTo(-3,0);
+  expect(mask(34.001-3/110930,180)[0]).toBe(-1);
+  expect(tunnelMask(undefined,'A',[-118.2,34.0015],0,1)).toEqual([0,-1]);
 });

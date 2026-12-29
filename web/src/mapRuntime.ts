@@ -5,7 +5,7 @@ if (typeof document !== 'undefined') {
   sheet.textContent = rideStyles;
   document.head.append(sheet);
 }
-export { vehicleInfo, stopInfo, railSections } from './details';
+export { vehicleInfo, stopInfo, railSections, tunnelMask } from './details';
 export { stopLayer } from './mapStops';
 export { registerVehicleIcons, vehicleIconName, vehicleSize } from './mapVehicles';
 export { heading, opacity, playing, position, modelScale, trainCars, offset, playbackDelay } from './motion';
@@ -15,3 +15,5 @@ export { explore } from './explore';
 export { readView, shareHash, sendLink } from './mapLink';
 export { railLabels } from './trainLabels';
 export { createTimetableLoader, buildRideView } from './ridePanel';
+export { default as BottomBar } from './routes/BottomBar.svelte';
+export { default as RidePanel } from './routes/RidePanel.svelte';

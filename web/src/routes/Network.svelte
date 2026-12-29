@@ -5,27 +5,28 @@
   import type { Map, GeoJSONSource, ExpressionSpecification } from 'maplibre-gl';
   import routes from '../routes.json';
 
+  import { hashLines } from '../mapHash';
   import type { Stop } from '../details';
   import type { StopHint } from '../mapStops';
+  import type { Level, Tracks } from '../infrastructure';
   import type { VehiclePose } from '../vehicleModel';
   import City from './City.svelte';
-  import RidePanel from './RidePanel.svelte';
-  import BottomBar, { type LayerId, type LayerInfo, type LayerRoute } from './BottomBar.svelte';
+  import type RidePanel from './RidePanel.svelte';
   import type { Vehicle } from '../live';
   import type { RideView } from '../ridePanel';
   import type { VehicleNetwork } from '../network';
   import { firstPositions, hasLive, portalDemo } from '../positions';
-  import busColors from '../busColors.json';
   import { ArrowLeft, Compass, Maximize2, Minus, Plus, X } from '@lucide/svelte';
 
   // The map code and MapLibre download when the map first opens, never with the homepage.
   type Runtime = typeof import('../mapRuntime');
   let rt: Runtime;
+  let ui = $state.raw<Pick<Runtime, 'BottomBar' | 'RidePanel'>>();
   let runtime: Promise<Runtime> | undefined;
   let engine: Promise<typeof import('../mapEngine')> | undefined;
   // A failed download is forgotten, so a retry asks for the file again.
   const loadRuntime = () => runtime ??= import('../mapRuntime').then(
-    loaded => rt = loaded,
+    loaded => ui = rt = loaded,
     error => { runtime = undefined; throw error; },
   );
   const loadEngine = () => engine ??= import('../mapEngine').catch(error => { engine = undefined; throw error; });
@@ -45,7 +46,7 @@
   let locationWait = $state('');
   let locationError = $state('');
   let hasLocation = $state(false);
-  let level=$state<import('../infrastructure').Level>('All levels');
+  let level=$state<Level>('All levels');
   let view3d = $state(false);
   let atNetworkLimit = $state(false);
   let waitingForFix = $state(false);
@@ -53,10 +54,9 @@
   let tour = $state<{line:string,rail:boolean,color:string,text:string}>();
   let exploreButton=$state<HTMLButtonElement>();
   let layersButton=$state<HTMLButtonElement>();
-  let bottomBar=$state<BottomBar>();
   let layersOpen=$state(false);
+  let liveFleet=$state.raw<Vehicle[]>([]);
   let narrow=$state(false);
-  let liveCounts=$state<Record<LayerId, number> | undefined>();
   let startExplore=()=>{};
   let shareMap=async()=>{};
   let manualLink=$state('');
@@ -121,35 +121,6 @@
   let discrete = $state(false);
   const clock = () => discrete ? Infinity : Date.now();
   const allRouteIds = routes.map(r => r.line);
-  const railRouteIds = routes.filter(r => r.rail).map(r => r.line);
-  const busRouteIds = routes.filter(r => !r.rail).map(r => r.line);
-  const buswayIds = busRouteIds.filter(id => id === 'G' || id === 'J');
-  const rapidIds = busRouteIds.filter(id => busColors.rapidLines.includes(id));
-  const localIds = busRouteIds.filter(id => id !== 'G' && id !== 'J' && !busColors.rapidLines.includes(id));
-  const layerGroups: { id: LayerId; label: string; singular: string; plural: string; lines: string[] }[] = [
-    { id: 'rail', label: 'Rail', singular: 'train', plural: 'trains', lines: railRouteIds },
-    { id: 'busways', label: 'Busways', singular: 'bus', plural: 'buses', lines: buswayIds },
-    { id: 'rapid', label: 'Rapid', singular: 'bus', plural: 'buses', lines: rapidIds },
-    { id: 'local', label: 'Local', singular: 'bus', plural: 'buses', lines: localIds },
-  ];
-  const validLines = new Set(allRouteIds);
-  const layerFor = (r: (typeof routes)[number]): LayerId =>
-    r.rail ? 'rail' : r.line === 'G' || r.line === 'J' ? 'busways' : busColors.rapidLines.includes(r.line) ? 'rapid' : 'local';
-  const layerOrder: Record<LayerId, number> = { rail: 0, busways: 1, rapid: 2, local: 3 };
-  const layerRoutes: LayerRoute[] = routes
-    .map(r => ({
-      line: r.line,
-      rail: r.rail,
-      color: badgeColor(r.color),
-      description: r.description,
-      layer: layerFor(r),
-      darkInk: darkBadgeInk(r.line),
-    }))
-    .sort((a, b) =>
-      layerOrder[a.layer] - layerOrder[b.layer] ||
-      (a.rail && b.rail ? a.line.localeCompare(b.line) : 0),
-    );
-  const layerRouteLookup = new globalThis.Map(layerRoutes.map(r => [r.line, r]));
 
   let activeLines = $state<Set<string>>(new Set(allRouteIds));
   let closing = $state(false);
@@ -173,48 +144,6 @@
   const duration = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420;
 
   let allEnabled = $derived(activeLines.size === allRouteIds.length);
-  let railEnabledCount = $derived(railRouteIds.filter(id => activeLines.has(id)).length);
-  let busEnabledCount = $derived(busRouteIds.filter(id => activeLines.has(id)).length);
-  let railOnly = $derived(activeLines.size === railRouteIds.length && railEnabledCount === railRouteIds.length);
-  let busesOnly = $derived(activeLines.size === busRouteIds.length && busEnabledCount === busRouteIds.length);
-  let singleRoute = $derived(activeLines.size === 1 ? layerRouteLookup.get([...activeLines][0]) : undefined);
-  let layerItems = $derived<LayerInfo[]>(
-    layerGroups.map(group => {
-      const enabled = group.lines.filter(id => activeLines.has(id)).length;
-      const state = enabled === 0 ? 'off' : enabled === group.lines.length ? 'on' : 'partial';
-      return {
-        ...group,
-        enabled,
-        state,
-        count: liveCounts?.[group.id],
-      };
-    }),
-  );
-  let activeSummary = $derived.by(() => {
-    let linesPart = '';
-    if (!allEnabled) {
-      if (activeLines.size === 0) {
-        linesPart = 'No lines';
-      } else if (activeLines.size === 1) {
-        const only = [...activeLines][0];
-        linesPart = /^[A-Z]$/.test(only) ? `${only} Line` : `Line ${only}`;
-      } else if (railOnly) {
-        linesPart = 'Rail only';
-      } else if (busesOnly) {
-        linesPart = 'Buses only';
-      } else if (activeLines.size === buswayIds.length && buswayIds.every(id => activeLines.has(id))) {
-        linesPart = 'Busways only';
-      } else if (activeLines.size === rapidIds.length && rapidIds.every(id => activeLines.has(id))) {
-        linesPart = 'Rapid only';
-      } else if (activeLines.size === localIds.length && localIds.every(id => activeLines.has(id))) {
-        linesPart = 'Local only';
-      } else {
-        linesPart = `${activeLines.size} of ${allRouteIds.length} lines`;
-      }
-    }
-    const levelPart = level === 'All levels' ? '' : level;
-    return [linesPart, levelPart].filter(Boolean).join(' · ');
-  });
 
   function setLines(next: Set<string>, fit = false) {
     activeLines = next;
@@ -222,51 +151,10 @@
     applyFilter(fit);
   }
 
-  function toggleLine(line: string) {
-    const next = new Set(activeLines);
-    if (next.has(line)) next.delete(line);
-    else next.add(line);
-    setLines(next);
-  }
-
-  function soloLine(line: string) {
-    setLines(new Set([line]), true);
-  }
-
-  function soloRail() {
-    setLines(new Set(railRouteIds));
-  }
-
-  function soloBuses() {
-    setLines(new Set(busRouteIds));
-  }
-
-  function clearFilters() {
-    setLines(new Set());
-  }
-
   function closeLayers(returnFocus = false) {
     if (!layersOpen) return;
     layersOpen = false;
-    if (returnFocus) tick().then(() => bottomBar?.focusLayersButton());
-  }
-
-  function toggleLayerGroup(id: LayerId) {
-    const group = layerGroups.find(g => g.id === id);
-    if (!group) return;
-    const allOn = group.lines.every(line => activeLines.has(line));
-    const next = new Set(activeLines);
-    for (const line of group.lines) {
-      if (allOn) next.delete(line);
-      else next.add(line);
-    }
-    setLines(next);
-  }
-
-  function soloLayerGroup(id: LayerId) {
-    const group = layerGroups.find(g => g.id === id);
-    if (!group) return;
-    setLines(new Set(group.lines));
+    if (returnFocus) tick().then(() => layersButton?.focus({ preventScroll: true }));
   }
 
   function showAllLayers() {
@@ -299,36 +187,11 @@
   function syncMapHash() {
     hashWork = hashWork.then(async () => {
       const hash = mapHash();
-      const current = location.hash === '#map' || location.hash.startsWith('#map;') || location.hash.startsWith('#map=') ? location.hash : '';
+      const current = hashLines(location.hash,allRouteIds) ? location.hash : '';
       if (hash !== current) await goto(location.pathname + location.search + hash, {shallow:true, replace:true});
     }).catch(() => {
       // A newer navigation replaced this one. The next change writes the address again.
     });
-  }
-
-  function hashLines(raw: string) {
-    try {
-      return raw.split(',').map(decodeURIComponent);
-    } catch {
-      return []; // A damaged address opens the whole map.
-    }
-  }
-
-  function readMapHash(): { open: boolean; lines: Set<string> } {
-    if (typeof location === 'undefined') return { open: false, lines: new Set(allRouteIds) };
-    const [hash]=location.hash.split(';');
-    if (hash === '#map') return { open: true, lines: new Set(allRouteIds) };
-    if (hash.startsWith('#map=')) {
-      const raw = hash.slice(5);
-      if (raw === 'none') return { open: true, lines: new Set() };
-      if (raw.startsWith('!')) {
-        const off = new Set(hashLines(raw.slice(1)));
-        return { open: true, lines: new Set(allRouteIds.filter(id => !off.has(id))) };
-      }
-      const picked = hashLines(raw).filter(id => validLines.has(id));
-      return { open: true, lines: picked.length ? new Set(picked) : new Set(allRouteIds) };
-    }
-    return { open: false, lines: new Set(allRouteIds) };
   }
 
   export async function expand(line = '', animate = true, preset?: Set<string>) {
@@ -429,7 +292,6 @@
     let map: Map | undefined;
 
     let tracksReady=false;
-    let stopRefresh=()=>{};
     function routePaint(focus?:string) {
       if (!map) return;
       const bus:number|ExpressionSpecification=focus ? ['case',['==',['get','line'],focus],.8,.08] : 1;
@@ -445,9 +307,11 @@
     let timetables:ReturnType<Runtime['createTimetableLoader']>|undefined;
     let rideRequest = 0;
     let rideLoading = false;
+    let rideKey = '';
     cancelRideLoad = () => {
       rideRequest++;
       rideLoading = false;
+      rideKey = '';
     };
     returnFocusToMap = () => {
       map?.getCanvas().focus({preventScroll:true});
@@ -535,22 +399,6 @@
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
 
-    // Locate the portal along each carriage, in mesh-local metres.
-    function tunnelMask(line:string,point:number[],heading:number,scale:number):[number,number] {
-      const rad=heading*Math.PI/180;
-      const inside=(d:number)=>!!sectionAt?.(line,[point[0]+d*scale*Math.sin(rad)/92300,
-        point[1]+d*scale*Math.cos(rad)/110930])?.tunnel;
-      const back=inside(-9),front=inside(9);
-      if (back===front) return [0,back?1:-1];
-      let lo=-9,hi=9;
-      for(let i=0;i<7;i++) {
-        const mid=(lo+hi)/2;
-        if (inside(mid)===back) lo=mid; else hi=mid;
-      }
-      const sign=front?1:-1;
-      return [sign,-sign*(lo+hi)/2];
-    }
-
     function vehicleAlpha(age:number) {
       return rt.opacity(age)*(age>=rt.playbackDelay && age<45000 ? .72 : 1);
     }
@@ -562,7 +410,7 @@
         rail:vehicle.rail ? vehicle.color : undefined,
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
-        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:tunnelMask(vehicle.line,c.point,c.heading,scale)})) : undefined,
+        cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:rt.tunnelMask(sectionAt,vehicle.line,c.point,c.heading,scale)})) : undefined,
         alpha:vehicleAlpha(age)};
     }
 
@@ -596,23 +444,37 @@
       moveToVehicle(vehicle,false);
     };
 
-    let pickModel:((x:number,y:number)=>string|undefined)|undefined;
-    let modelBounds:(()=>globalThis.Map<string,import('../trainLabels').VehicleFootprint>)|undefined;
+    // Two kilometres or more, in degrees.
+    const reach=.022;
+    // Draws the 3D vehicles and the labels, which sit on their own canvases over the map.
+    let drawOver=()=>{};
+    let fleetView:ReturnType<typeof import('../vehicleModel').vehicleView>|undefined;
     let models=false;
     let meshLoad:Promise<void>|undefined;
-    function onLevel(v:Vehicle,now:number,includeFollow=true) {
+    function onLevel(v:Vehicle,now:number,point?:number[],includeFollow=true) {
       if (level==='All levels' || (includeFollow && v.id===following)) return true;
-      const underground=v.rail && !!sectionAt?.(v.line,rt.position(v.motion,now))?.tunnel;
+      const underground=v.rail && !!sectionAt?.(v.line,point ?? rt.position(v.motion,now))?.tunnel;
       return underground===(level==='Underground');
     }
 
     let stopTour:(()=>void)|undefined;
-    let ignoreClick=false;
+    let tourInput:AbortController|undefined;
     function exitExplore(event?:Event) {
       if (!stopTour) return;
-      if (event?.type==='pointerdown') ignoreClick=true;
       event?.preventDefault();
       event?.stopImmediatePropagation();
+      tourInput?.abort();
+      if (event?.type==='pointerdown') {
+        // The press that ends Explore also ends in a click. Keep that click from reaching the map.
+        const press=new AbortController();
+        window.addEventListener('click',click=>{
+          press.abort();
+          if (!click.detail) return;
+          click.stopImmediatePropagation();
+          click.preventDefault();
+        },{capture:true,signal:press.signal});
+        window.addEventListener('pointerdown',()=>press.abort(),{capture:true,signal:press.signal});
+      }
       stopTour();
       stopTour=undefined;
       tour=undefined;
@@ -622,49 +484,51 @@
       map?.triggerRepaint();
       tick().then(()=>exploreButton?.focus({preventScroll:true}));
     }
-    window.addEventListener('pointerdown',()=>ignoreClick=false,{capture:true,signal});
-    window.addEventListener('click',event=>{
-      if (ignoreClick && event.detail) {
-        ignoreClick=false;
-        event.stopImmediatePropagation();
-        event.preventDefault();
-      }
-    },{capture:true,signal});
-    for (const name of ['pointerdown','wheel','keydown','touchstart']) {
-      window.addEventListener(name,exitExplore,{capture:true,passive:false,signal});
-    }
     startExplore=()=>{
       if (!map || !ready || stopTour) return;
       shared=undefined;
-      stopTour=rt.explore(map,()=>fleet,v=>v.reported!==false && activeLines.has(v.line) && onLevel(v,clock(),false),
-        ()=>reduced.matches || lowPower, value=>{
+      stopTour=rt.explore(map,{
+        fleet:()=>fleet,
+        allowed:v=>v.reported!==false && activeLines.has(v.line) && onLevel(v,clock(),undefined,false),
+        still:()=>reduced.matches,
+        lowData:lowPower,
+        steer,
+        show:value=>{
           if (!tour) {
             layersOpen = false;
             dismiss();
             manualLink='';
             locationRequest++;
             locating=false;
-            view3d=true;
+            view3d=!lowPower;
             tour=value;
-            syncBuildingsVisibility(true);
+            syncBuildingsVisibility(view3d);
             notify('Tap or press any key to exit Explore');
             map?.getCanvas().focus({preventScroll:true});
           }
           tour=value;
-        },()=>{
+        },
+        empty:()=>{
           exitExplore();
           notify('No moving vehicles on these lines right now. Try again shortly.');
-        });
+        },
+      });
+      if (!stopTour) return;
+      // These listeners hold up scrolling and taps, so they stay only as long as the tour.
+      tourInput=new AbortController();
+      for (const name of ['pointerdown','wheel','keydown','touchstart']) {
+        window.addEventListener(name,exitExplore,{capture:true,passive:false,signal:tourInput.signal});
+      }
     };
 
     function syncModels() {
       const view=map;
       if (!view) return;
       const tilted=view.getPitch()>8;
-      if (tilted && !pickModel) {
-        meshLoad ??= import('../vehicleModel').then(({vehicleLayer})=>{
+      if (tilted && !fleetView) {
+        meshLoad ??= import('../vehicleModel').then(({vehicleView})=>{
           if (signal.aborted || view!==map) return;
-          const {layer,pick,bounds}=vehicleLayer(()=>{
+          fleetView=vehicleView(view,()=>{
             if (!models || !full) return [];
             const now=Date.now(), sample=reduced.matches?Infinity:now;
             const bounds=view.getBounds();
@@ -674,21 +538,21 @@
             const result:VehiclePose[]=[];
             for (const v of fleet) {
               if (!activeLines.has(v.line) || now-v.time>=60000) continue;
+              // Playback trails the report by at most a minute of travel, so most of the city is ruled out here.
+              if (v.point[0]<west-reach || v.point[0]>east+reach || v.point[1]<south-reach || v.point[1]>north+reach) continue;
               const [x,y]=rt.position(v.motion,sample);
               if (x<west || x>east || y<south || y>north) continue;
-              if (onLevel(v,sample)) result.push(pose(v,sample,now-v.time,x,y));
+              if (onLevel(v,sample,[x,y])) result.push(pose(v,sample,now-v.time,x,y));
             }
             return result;
           });
-          view.addLayer(layer);
-          pickModel=pick;
-          modelBounds=bounds;
           syncModels();
         }).catch(()=>{ meshLoad=undefined; });
         return;
       }
       if (models===tilted) return;
       models=tilted;
+      fleetView?.show(models);
       canvas.dataset.vehicles=String(models?0:sent.length);
       // Keep symbol placement warm for the first overhead frame.
       view.setPaintProperty('vehicles','icon-opacity',models?0:['get','alpha']);
@@ -738,7 +602,6 @@
     let sent:Vehicle[] = [];
     let sentValues = new Float64Array(0);
     let selected:Vehicle|undefined;
-    let lastDetailCheck = 0;
     let liveTimer = 0;
     let liveSession = 0;
 
@@ -750,8 +613,9 @@
       // 66 ms between redraws at zoom 14 and every frame from zoom 16.
       const metersPerPixel = 78271.5*Math.cos(map!.getCenter().lat*Math.PI/180)/2**map!.getZoom();
       const halfPixel = Math.min(100,metersPerPixel*500/30);
-      const crowd = visibleFleet.length > 250 ? 80 : visibleFleet.length > 80 ? 33 : 0;
-      return Math.max(halfPixel < 17 ? 0 : halfPixel,crowd,view3d ? 32 : 0);
+      // A crowd costs time only as icons, which are placed again on every change.
+      const crowd = models ? 0 : visibleFleet.length > 250 ? 80 : visibleFleet.length > 80 ? 33 : 0;
+      return Math.max(halfPixel < 17 ? 0 : halfPixel,crowd);
     }
 
     function kickAnimation() {
@@ -772,10 +636,6 @@
       rafId = 0;
       if (signal.aborted || document.hidden || !full || !ready) return;
       const now = Date.now();
-      if (inspected && !discrete && ts - lastDetailCheck >= 500) {
-        lastDetailCheck = ts;
-        updateDetails();
-      }
       const active = moving(now);
       if (active || following) {
         const gap = frameInterval();
@@ -961,7 +821,7 @@
       waitingForFix = Date.now()-v.time>=rt.playbackDelay;
       const info = rt.vehicleInfo(v, clock(), sectionAt);
       detail = info;
-      timetables ??= rt.createTimetableLoader();
+      timetables ??= rt.createTimetableLoader(fetch, lowPower ? 30000 : 10000);
       const req = ++rideRequest;
       const cached = v.trip ? timetables.cached(v.line) : undefined;
       rideLoading = Boolean(v.trip && !cached);
@@ -1014,11 +874,17 @@
       if (!ready || !full || document.hidden || !map) return;
       const now = Date.now();
       const sampleAt = reduced.matches ? Infinity : now;
-      if (models) map.triggerRepaint();
       if (refreshMarkers || !models || now-lastMarkers >= (lowPower ? 125 : 100)) {
         const markers=visibleFleet.filter(v=>onLevel(v,sampleAt));
         lastMarkers=now;
-        const values=new Float64Array(markers.length*4);
+        // Models hide the icons, so the icons wait until the map tilts back towards the overhead view.
+        const hidden=models && map.getPitch()>20;
+        const values=new Float64Array(hidden ? 0 : markers.length*4);
+        if (hidden) {
+          sent=markers;
+          sentValues=values;
+          return paintFrame(sampleAt,now);
+        }
         markers.forEach((v,i)=>{
           const [x,y]=rt.position(v.motion,sampleAt);
           const age=now-v.time;
@@ -1046,14 +912,21 @@
           });
         }
       }
-      followFrame(sampleAt,now);
+      paintFrame(sampleAt,now);
+    }
+
+    function paintFrame(sampleAt:number,now:number) {
+      // The map draws the models along with every change of view. While it rests, only they need drawing.
+      const steering=tour ? !reduced.matches : followFrame(sampleAt,now);
+      if (!steering && models && !map?.isMoving()) drawOver();
     }
 
     // Keeps the followed vehicle centered. The tilted view also turns with it.
+    // Returns whether the camera moved.
     function followFrame(sampleAt:number,now:number) {
-      if (!map || recentering || map.isMoving()) return;
+      if (!map || recentering || map.isMoving()) return false;
       const vehicle=chasing ? selected : fleet.find(v=>v.id===following);
-      if (!vehicle) return;
+      if (!vehicle) return false;
       const [x,y]=rt.position(vehicle.motion,sampleAt);
       let center:[number,number]=[x,y];
       let turn=0;
@@ -1064,15 +937,26 @@
       } else {
         // Glide back after a drag, a zoom or a long gap between reports.
         const from=map.project(map.getCenter()),to=map.project(center);
-        if (Math.hypot(to.x-from.x,to.y-from.y)>24) return recenterOn(center);
+        if (Math.hypot(to.x-from.x,to.y-from.y)>24) {
+          recenterOn(center);
+          return true;
+        }
       }
-      if (map.getCenter().distanceTo(originFor(center).toLngLat())<=0.015 && Math.abs(turn)<=0.05) return;
+      if (map.getCenter().distanceTo(originFor(center).toLngLat())<=0.015 && Math.abs(turn)<=0.05) return false;
+      steer(center,map.getBearing()+turn);
+      return true;
+    }
+
+    // Moves the camera along with a vehicle.
+    function steer(center:[number,number],bearing:number) {
+      if (!map) return;
+      const now=Date.now();
       // Stops and the vehicles in view are chosen again about once a second, not on every frame.
       const settle=now-lastSettled>=1000;
       if (settle) lastSettled=now;
       cameraFrame=!settle;
       try {
-        map.jumpTo({center,bearing:map.getBearing()+turn},settle ? undefined : {chase:true});
+        map.jumpTo({center,bearing},settle ? undefined : {chase:true});
       } finally {
         cameraFrame=false;
       }
@@ -1101,6 +985,10 @@
       const next = rt.vehicleInfo(vehicle,clock(),sectionAt);
       if (next.description!==detail?.description || next.level!==detail.level) detail = next;
       const table = vehicle.trip ? timetables?.cached(vehicle.line) : undefined;
+      // Stop times only change with a report, the timetable or the countdown.
+      const key = [vehicle.id,vehicle.trip,vehicle.time,!!table,rideLoading,next.description,next.level,Math.floor(Date.now()/10000)].join('|');
+      if (key === rideKey) return;
+      rideKey = key;
       rideView = rt.buildRideView(vehicle, next, table, rideLoading, Date.now());
     }
     // Wakes the frame loop when a vehicle is due to move. It runs only while the map is open.
@@ -1138,19 +1026,7 @@
       loadRuntime().then(({subscribe})=>{
         if (session !== liveSession || signal.aborted) return;
         const end = subscribe(()=>full,(values,label)=>{
-          fleet = values;
-          if (label === 'Live' || values.length > 0) {
-            const counts: Record<LayerId, number> = { rail: 0, busways: 0, rapid: 0, local: 0 };
-            for (const v of values) {
-              if (v.rail) counts.rail++;
-              else if (v.line === 'G' || v.line === 'J') counts.busways++;
-              else if (busColors.rapidLines.includes(v.line)) counts.rapid++;
-              else counts.local++;
-            }
-            liveCounts = counts;
-          } else {
-            liveCounts = undefined;
-          }
+          fleet = liveFleet = values;
           if (chasing) selected=fleet.find(v=>v.id===following);
           updateDetails();
           gps = portalDemo ? 'Sample train · Little Tokyo' : label;
@@ -1174,9 +1050,8 @@
       rafId = 0;
       unsubscribeLive();
       unsubscribeLive = () => {};
-      fleet = [];
+      fleet = liveFleet = [];
       visibleFleet = [];
-      liveCounts = undefined;
       gps = '';
       clearMarkers();
     };
@@ -1195,12 +1070,14 @@
       });
     }
     async function start(routesLoaded:(paths:VehicleNetwork)=>void) {
+      const tracks:Promise<Tracks|undefined> = fetchJson('/rail-tracks.json').catch(()=>undefined);
       const [lib, runtime, packed, style, alignment] = await Promise.all([
         within(loadEngine(),20000),
         within(loadRuntime(),20000),
         fetchJson('/network.json'),
         fetchJson('/map-style.json'),
-        fetchJson('/aligned-network.json').catch(()=>undefined),
+        // The larger file with every street. Without it, vehicles follow the timetable's own shapes.
+        lowPower ? undefined : fetchJson('/aligned-network.json').catch(()=>undefined),
       ]);
       if (signal.aborted) return;
       const {data,paths,scheduled} = runtime.mapNetwork(packed,alignment);
@@ -1214,7 +1091,7 @@
       style.layers=style.layers.filter((layer:{id:string})=>!layer.id.startsWith('railway_transit'));
       style.sources = {
         ...style.sources,
-        metro: {type:'geojson',data,maxzoom:20,tolerance:0},
+        metro: {type:'geojson',data,maxzoom:18,tolerance:.25},
         'user-location': {type:'geojson',data:{type:'FeatureCollection',features:[]}},
         vehicles: {type:'geojson',maxzoom:20,data:{type:'FeatureCollection',features:[]}},
       };
@@ -1306,16 +1183,6 @@
       view.on('sourcedata', event => {
         if (ready && !tracksReady && event.isSourceLoaded && event.sourceId==='trackwork') {
           tracksReady=true;
-          view.getSource<GeoJSONSource>('trackwork')?.getData().then(data=>{
-            if (signal.aborted) return;
-            sectionAt=runtime.railSections(data);
-            sentValues=new Float64Array(0);
-            refresh();
-            stopRefresh();
-            view.triggerRepaint();
-            updateDetails();
-            if (detail && !inspected && openStop) detail=runtime.stopInfo(openStop,sectionAt);
-          });
           routePaint(chasing ? selected?.line : undefined);
         }
         if (basemapNote && event.sourceId === 'openmaptiles' && event.tile) basemapNote = '';
@@ -1326,14 +1193,13 @@
         runtime.registerVehicleIcons(view);
         status = '';
         ready = true;
-        const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,
+        const stopView = runtime.stopLayer(view,signal,lowPower,tracks,()=>full,id=>activeLines.has(id),()=>allEnabled,
           ()=>level,stop=>stop.lines.some(line=>activeLines.has(line) &&
             (line==='B' || line==='D' || sectionAt?.(line,stop.point,26)?.tunnel)),hint=>stopHint=hint);
-        stopRefresh=stopView.update;
         const uiObstacles=():import('../trainLabels').Box[]=>{
           const base=canvas.getBoundingClientRect();
           const boxes:import('../trainLabels').Box[]=[];
-          for (const el of shell.querySelectorAll('.map-top,.map-dock,.layers-panel,.map-controls,.map-detail,.vehicle-camera,.tour-caption,.manual-link')) {
+          for (const el of shell.querySelectorAll('.map-top,.bottom-bar,.bar-tray,.mobile-filter-pill,.layers-panel,.map-controls,.map-detail,.vehicle-camera,.tour-caption,.manual-link')) {
             const rect=el.getBoundingClientRect();
             if (!rect.width || !rect.height) continue;
             boxes.push({
@@ -1347,9 +1213,19 @@
         };
         const labels=runtime.railLabels(view,stopView.stations,uiObstacles);
         signal.addEventListener('abort',()=>labels.destroy(),{once:true});
-        view.on('render',()=>{
-          if (full && ready && !tour) labels.draw(sent,clock(),models ? modelBounds?.() : undefined,following);
+        drawOver=()=>{
+          if (models) fleetView?.draw();
+          if (full && ready && !tour) labels.draw(sent,clock(),models ? fleetView : undefined,following);
           else labels.clear();
+        };
+        view.on('render',drawOver);
+        tracks.then(data=>{
+          if (!data || signal.aborted) return;
+          sectionAt=runtime.railSections(data);
+          refresh();
+          stopView.update();
+          updateDetails();
+          if (detail && !inspected && openStop) detail=runtime.stopInfo(openStop,sectionAt);
         });
         updateUserDot();
         updateFollowHalo();
@@ -1383,7 +1259,7 @@
             view.getCanvas().style.cursor='pointer';
             return;
           }
-          if (models) view.getCanvas().style.cursor=pickModel?.(point.x,point.y)?'pointer':'';
+          if (models) view.getCanvas().style.cursor=fleetView?.pick(point.x,point.y)?'pointer':'';
           else if (view.getCanvas().style.cursor==='pointer' && !view.queryRenderedFeatures(point,{layers:['vehicles','stops']}).length) {
             view.getCanvas().style.cursor='';
           }
@@ -1494,7 +1370,7 @@
             return;
           }
           const {x,y}=event.point;
-          const modelId=models ? pickModel?.(x,y) : undefined;
+          const modelId=models ? fleetView?.pick(x,y) : undefined;
           const hits=view.queryRenderedFeatures([[x-14,y-14],[x+14,y+14]],{layers:['vehicles','stops','routes']});
           function closest(layer:string) {
             let distance=Infinity;
@@ -1535,7 +1411,7 @@
             const section=sectionAt?.(f.properties.line,[tap.lng,tap.lat],26);
             return section && section.tunnel===(level==='Underground');
           })?.properties.line;
-          if (line) soloLine(line);
+          if (line) setLines(new Set([line]),true);
         });
       });
     }
@@ -1554,8 +1430,7 @@
           map?.remove();
           map = undefined;
           models=false;
-          pickModel=undefined;
-          modelBounds=undefined;
+          fleetView=undefined;
           meshLoad = undefined;
           if (signal.aborted) return;
           // There is no map to put vehicles on until Retry.
@@ -1578,8 +1453,8 @@
       updateDetails();
       refresh();
     },{signal});
-    const initial = readMapHash();
-    if (initial.open) void expand('', false, initial.lines);
+    const initial = hashLines(location.hash,allRouteIds);
+    if (initial) void expand('', false, initial);
     return () => { clearTimeout(noticeTimer); clearTimeout(followTimer); clearTimeout(promptTimer); stopLive(); controller.abort(); map?.remove(); };
   });
 </script>
@@ -1592,7 +1467,7 @@
   }
 }}/>
 <div class="preview" bind:this={slot}>
-  <dialog open bind:this={shell} tabindex="-1" class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded),'has-filter':Boolean(activeSummary)}} aria-label="Metro route explorer" oncancel={e => {
+  <dialog open bind:this={shell} tabindex="-1" class={{full,exploring:!!tour,'has-ride':!!rideView,'has-ride-expanded':Boolean(rideView && sheetExpanded),'has-filter':!allEnabled || level !== 'All levels'}} aria-label="Metro route explorer" oncancel={e => {
     e.preventDefault();
     if (manualLink) manualLink='';
     else if (layersOpen) closeLayers(true);
@@ -1655,9 +1530,8 @@
           <button type="button" disabled={atNetworkLimit} aria-label="Zoom out" onclick={() => zoomBy(-1)}><Minus size={17} aria-hidden="true"/></button>
         </div>
       </div>
-      {#if !(narrow && rideView)}
-        <BottomBar
-          bind:this={bottomBar}
+      {#if ui && !(narrow && rideView)}
+        <ui.BottomBar
           bind:layersOpen
           bind:exploreButton
           bind:layersButton
@@ -1674,37 +1548,25 @@
           {stopHint}
           {view3d}
           {level}
-          layers={layerItems}
-          routes={layerRoutes}
           {activeLines}
-          {allEnabled}
-          {railOnly}
-          {busesOnly}
-          {activeSummary}
-          {singleRoute}
+          fleet={liveFleet}
           rideOpen={Boolean(rideView)}
           {narrow}
-          onLocate={() => { closeLayers(false); locateUser(); }}
+          onLocate={() => { closeLayers(); locateUser(); }}
           onToggle3d={() => toggle3d()}
           onExplore={() => startExplore()}
           onShare={() => shareMap()}
           onRetry={() => retryMap()}
           onDismissLocationError={() => { locationError = ''; }}
-          onToggleLayer={id => toggleLayerGroup(id)}
-          onSoloLayer={id => soloLayerGroup(id)}
-          onSoloRail={() => soloRail()}
-          onSoloBuses={() => soloBuses()}
-          onToggleLine={line => toggleLine(line)}
-          onSoloLine={line => soloLine(line)}
-          onShowAll={() => showAllLayers()}
-          onClearAll={() => clearFilters()}
-          onLevelChange={next => setLevel(next)}
+          onLines={setLines}
+          onShowAll={showAllLayers}
+          onLevelChange={setLevel}
           onOpenLayers={() => { if (narrow) dismiss(); }}
         />
       {/if}
     {/if}
-    {#if rideView}
-      <RidePanel
+    {#if rideView && ui}
+      <ui.RidePanel
         bind:this={ridePanel}
         ride={rideView}
         following={Boolean(following && following === inspected)}

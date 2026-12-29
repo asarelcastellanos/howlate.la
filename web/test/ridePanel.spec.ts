@@ -113,6 +113,15 @@ test('buildRideView exposes scheduled time only when expected differs by a minut
   expect(view.calls[2].showScheduled).toBe(true);
   expect(view.calls[2].expectedText).toBe('8:23 AM');
   expect(view.calls[2].scheduledText).toBe('8:20 AM');
+
+  const info = { name: 'Bus 20', description: 'Westbound · Wilshire Blvd', level: '' };
+  // Parked at its first stop before the scheduled start.
+  const waiting = buildRideView({ ...vehicle, trip: 'waitTrip', point: [-118.2462, 34.04289] }, info, busTable, false, time);
+  expect(waiting.lateness).toEqual({ text: 'Waiting to depart · 8:30 AM', tone: 'waiting' });
+  // A trip missing from the timetable shows no times instead of a guess.
+  const unknown = buildRideView({ ...vehicle, trip: 'unknownTrip' }, info, busTable, false, time);
+  expect(unknown).toMatchObject({ unavailable: true, loading: false, calls: [], title: 'Bus 20' });
+  expect(unknown.lateness).toBeUndefined();
 });
 
 test.describe('ride panel in browser', () => {
@@ -181,6 +190,12 @@ test.describe('ride panel in browser', () => {
     await expect(wholeBtn).toHaveAttribute('aria-expanded', 'false');
     await expect(panel.locator('.ride-stops li')).toHaveCount(3);
 
+    // A tapped stop moves the map there and lets go of the bus until Follow.
+    await panel.getByRole('button', { name: /^Wilshire \/ Figueroa/ }).click();
+    await expect(panel.locator('.follow-pill')).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Follow', exact: true }).click();
+    await expect(panel.locator('.follow-pill')).toHaveText('Following');
+
     // Escape dismisses and returns focus to the map canvas.
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
@@ -197,52 +212,8 @@ test.describe('ride panel in browser', () => {
     await expect(page.locator('canvas.maplibregl-canvas')).toBeFocused();
   });
 
-  test('waiting vehicle shows Waiting to depart with departure time and no lateness', async ({ page }) => {
-    const fixedTime = at('2026-12-28T08:20:00-08:00');
-    await page.clock.setFixedTime(fixedTime);
-    const waitTable: Timetable = {
-      ...busTable,
-      stops: [
-        ['5th / Main', -11824820, 3404289],
-        ['5th / Hill', -11825020, 3404289],
-        ['5th / Grand', -11825220, 3404289],
-      ],
-      patterns: [[0, 1, 2]],
-      timings: [[0, 600, 600]],
-      trips: { waitTrip: [0, 8 * 3600 + 1800] },
-    };
-    await page.route('**/trips/20.json', route => route.fulfill({ json: waitTable }));
-    await page.route('**/positions.json*', route =>
-      route.fulfill({ json: [[22, '20', fixedTime / 1000, -118.2482, 34.04289, 1, 'waitTrip']] }),
-    );
-    const stamp = fixedTime / 1000;
-    await page.goto(`/#map=20;v=-118.2482,34.04289,15,0,0,0;t=20,waitTrip,${stamp},0`);
-    const panel = page.locator('.ride-panel');
-    await expect(panel).toBeVisible({ timeout: 10000 });
-    await expect(panel).toContainText('Waiting to depart · 8:30 AM');
-    await expect(panel).not.toContainText('early');
-    await expect(panel).not.toContainText('late');
-    await expect(panel).not.toContainText('On time');
-  });
-
-  test('unknown trip shows plain unavailable message without guessing', async ({ page }) => {
-    const fixedTime = at('2026-12-28T08:13:00-08:00');
-    await page.clock.setFixedTime(fixedTime);
-    await page.route('**/trips/20.json', route => route.fulfill({ json: busTable }));
-    await page.route('**/positions.json*', route =>
-      route.fulfill({ json: [[22, '20', fixedTime / 1000, -118.2482, 34.04289, 1, 'unknownTrip']] }),
-    );
-    const stamp = fixedTime / 1000;
-    await page.goto(`/#map=20;v=-118.2482,34.04289,15,0,0,0;t=20,unknownTrip,${stamp},0`);
-    const panel = page.locator('.ride-panel');
-    await expect(panel).toBeVisible({ timeout: 10000 });
-    await expect(panel).toContainText('Stop times are not available for this trip.');
-    await expect(panel).not.toContainText('Road service');
-    await expect(panel.locator('.ride-meta')).toHaveCount(0);
-    await expect(panel.locator('.ride-stops')).toHaveCount(0);
-  });
-
-  test('failed timetable download shows unavailable message, keeps map working, and retries on next open', async ({ page }) => {
+  test('failed timetable download on a phone shows unavailable message, keeps map working, and retries on next open', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const fixedTime = at('2026-12-28T08:13:00-08:00');
     await page.clock.setFixedTime(fixedTime);
@@ -269,5 +240,13 @@ test.describe('ride panel in browser', () => {
     await clickVehicle(page, -118.2482, 34.04289, true);
     await expect(panel).toContainText('3 min late');
     expect(requests).toBe(2);
+
+    // The handle opens the sheet over the map and closes it again.
+    const height = async () => (await panel.boundingBox())!.height;
+    const closed = await height();
+    await panel.getByRole('button', { name: 'Expand ride panel' }).click();
+    await expect.poll(height).toBeGreaterThan(closed);
+    await panel.getByRole('button', { name: 'Collapse ride panel' }).click();
+    await expect.poll(height).toBe(closed);
   });
 });

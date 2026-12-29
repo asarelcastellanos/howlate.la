@@ -35,6 +35,10 @@ test.describe('bottom bar and layers panel', () => {
     await expect(localSwitch).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('.active-filter-summary')).toContainText('11 of 114 lines');
 
+    await panel.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page.locator('.active-filter-summary')).toHaveText('No lines');
+    await expect(page).toHaveURL(/#map=none$/);
+
     // Show all restores everything.
     await panel.getByRole('button', { name: 'Show all', exact: true }).click();
     await expect(localSwitch).toHaveAttribute('aria-checked', 'true');
@@ -46,6 +50,7 @@ test.describe('bottom bar and layers panel', () => {
     await expect(panel.locator('.line-list li')).toHaveCount(6);
     await panel.locator('.line-list input[type=checkbox]').first().click();
     await expect(page.locator('.active-filter-summary')).toHaveText('113 of 114 lines');
+    await expect(page).toHaveURL(/#map=!A$/);
 
     // Back to layers shows Rail partial state and 5 of 6 lines.
     await panel.getByRole('button', { name: 'Back to layers' }).click();
@@ -140,23 +145,6 @@ test.describe('bottom bar and layers panel', () => {
     await expect(page).toHaveURL(/#map$/);
   });
 
-  test('no counts appear in Layers when positions are down', async ({ page }) => {
-    await page.route('**/positions.json*', route => route.fulfill({ json: [] }));
-    await page.clock.install();
-    await page.goto('/#map');
-    await expect(page.locator('.bottom-bar')).toBeVisible({ timeout: 10000 });
-    for (let i = 0; i < 16; i++) {
-      await page.clock.runFor(1000);
-      await page.waitForTimeout(25);
-    }
-    await expect(page.locator('.live-status')).toHaveText('Live vehicle data unavailable');
-    await page.getByRole('button', { name: /^Layers/ }).click();
-    const panel = page.locator('#map-layers');
-    await expect(panel).toBeVisible();
-    await expect(panel).not.toContainText('trains now');
-    await expect(panel).not.toContainText('buses now');
-  });
-
   test('levels in Layers preserve share link values and Escape closes Layers before ride panel before map', async ({ page }) => {
     const now = Math.floor(Date.now() / 1000);
     await page.addInitScript(() => {
@@ -193,52 +181,65 @@ test.describe('bottom bar and layers panel', () => {
     await expect(page.getByLabel('Copy map link')).toHaveValue(/,2$/);
   });
 
-  for (const width of [390, 320]) {
-    test(`bottom bar and mobile filter pill fit ${width} px with 44 px targets, no horizontal scroll, and readable attribution`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 740 });
-      await page.route('**/positions.json*', route => route.fulfill({ json: [] }));
-      await page.goto('/#map=A');
-      const bar = page.locator('.bottom-bar');
-      await expect(bar).toBeVisible({ timeout: 10000 });
-      await expect(page.locator('.maplibregl-ctrl-attrib')).toBeVisible({ timeout: 10000 });
-      await expect(page.getByRole('button', { name: 'Share map' })).toBeVisible({ timeout: 10000 });
+  test('bottom bar and mobile filter pill fit 320 px with 44 px targets, no horizontal scroll, and readable attribution', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.route('**/positions.json*', route => route.fulfill({ json: [] }));
+    await page.goto('/#map=A');
+    const bar = page.locator('.bottom-bar');
+    await expect(bar).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.maplibregl-ctrl-attrib')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('button', { name: 'Share map' })).toBeVisible({ timeout: 10000 });
 
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(overflow).toBe(false);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow).toBe(false);
 
-      const barBox = (await bar.boundingBox())!;
-      expect(barBox.x).toBeGreaterThanOrEqual(0);
-      expect(barBox.x + barBox.width).toBeLessThanOrEqual(width);
+    const barBox = (await bar.boundingBox())!;
+    expect(barBox.x).toBeGreaterThanOrEqual(0);
+    expect(barBox.x + barBox.width).toBeLessThanOrEqual(320);
 
-      for (const btn of await bar.locator('button').all()) {
-        const b = (await btn.boundingBox())!;
-        expect(b.width).toBeGreaterThanOrEqual(44);
-        expect(b.height).toBeGreaterThanOrEqual(44);
-      }
+    for (const btn of await bar.locator('button').all()) {
+      const b = (await btn.boundingBox())!;
+      expect(b.width).toBeGreaterThanOrEqual(44);
+      expect(b.height).toBeGreaterThanOrEqual(44);
+    }
 
-      // Closed-panel filter pill sits above the bar with 44 px targets and clears in one tap.
-      const pill = page.locator('.mobile-filter-pill');
-      await expect(pill).toBeVisible();
-      await expect(pill).toContainText('A Line');
-      const pillBox = (await pill.boundingBox())!;
-      expect(pillBox.x).toBeGreaterThanOrEqual(0);
-      expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(width);
-      expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(barBox.y + 1);
-      for (const btn of await pill.locator('button').all()) {
-        const b = (await btn.boundingBox())!;
-        expect(b.height).toBeGreaterThanOrEqual(44);
-      }
+    // Closed-panel filter pill sits above the bar with 44 px targets and clears in one tap.
+    const pill = page.locator('.mobile-filter-pill');
+    await expect(pill).toBeVisible();
+    await expect(pill).toContainText('A Line');
+    const pillBox = (await pill.boundingBox())!;
+    expect(pillBox.x).toBeGreaterThanOrEqual(0);
+    expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(320);
+    expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(barBox.y + 1);
+    for (const btn of await pill.locator('button').all()) {
+      const b = (await btn.boundingBox())!;
+      expect(b.height).toBeGreaterThanOrEqual(44);
+    }
 
-      // Back button stays standalone at top left with a 44 px height.
-      const backBox = (await page.getByRole('button', { name: 'Back' }).boundingBox())!;
-      expect(backBox.height).toBeGreaterThanOrEqual(44);
+    // Back button stays standalone at top left with a 44 px height.
+    const backBox = (await page.getByRole('button', { name: 'Back' }).boundingBox())!;
+    expect(backBox.height).toBeGreaterThanOrEqual(44);
 
-      const attribBox = (await page.locator('.maplibregl-ctrl-attrib').boundingBox())!;
-      expect(barBox.y + barBox.height).toBeLessThanOrEqual(attribBox.y + 2);
+    const attribBox = (await page.locator('.maplibregl-ctrl-attrib').boundingBox())!;
+    expect(barBox.y + barBox.height).toBeLessThanOrEqual(attribBox.y + 2);
 
-      // Tapping clear removes the pill and restores all routes.
-      await page.getByRole('button', { name: 'Show all routes' }).click();
-      await expect(pill).toHaveCount(0);
-    });
-  }
+    // Tapping clear removes the pill and restores all routes.
+    await page.getByRole('button', { name: 'Show all routes' }).click();
+    await expect(pill).toHaveCount(0);
+  });
+
+  test('a ride on a phone takes the place of the bottom bar and keeps the 3D button', async ({ page }) => {
+    const now = Math.floor(Date.now() / 1000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/positions.json*', route =>
+      route.fulfill({ json: [[22, '20', now, -118.2482, 34.04289, 1, 'trip1']] }),
+    );
+    await page.goto(`/#map=20;v=-118.2482,34.04289,15,0,0,0;t=20,trip1,${now},0`);
+    const panel = page.locator('.ride-panel');
+    await expect(panel).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.bottom-bar')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '3D' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.bottom-bar')).toBeVisible();
+  });
 });

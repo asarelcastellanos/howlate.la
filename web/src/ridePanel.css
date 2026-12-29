@@ -332,7 +332,7 @@ button.ride-stop-btn:hover { background:#f2f4f6 }
 
 /* Individual line list (inside opened layer or search results) */
 .line-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px }
-.line-row { display:flex; align-items:center; gap:6px; border-radius:10px; padding:3px 4px }
+.line-row { display:flex; align-items:center; gap:6px; border-radius:10px; padding:3px 4px; content-visibility:auto; contain-intrinsic-size:auto 44px }
 .line-row:hover { background:#f2f4f6 }
 .line-toggle {
   flex:1; min-width:0; display:flex; align-items:center; gap:8px; cursor:pointer;

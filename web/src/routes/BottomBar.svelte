@@ -1,163 +1,99 @@
+<script lang="ts" module>
+  const laClock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+</script>
+
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { ChevronLeft, ChevronRight, Compass, Layers, LocateFixed, Search, Share2, X } from '@lucide/svelte';
   import type { Level } from '../infrastructure';
+  import { busLines, countVehicles, findLines, layerRoutes, layers, linesSummary, railLines, shows, type LayerId, type LayerRoute } from '../layers';
+  import type { Vehicle } from '../live';
   import type { StopHint } from '../mapStops';
 
-  export type LayerId = 'rail' | 'busways' | 'rapid' | 'local';
-  export type LayerInfo = {
-    id: LayerId;
-    label: string;
-    singular: string;
-    plural: string;
-    lines: string[];
-    enabled: number;
-    state: 'on' | 'off' | 'partial';
-    count?: number;
-  };
-  export type LayerRoute = {
-    line: string;
-    rail: boolean;
-    color: string;
-    description: string;
-    layer: LayerId;
-    darkInk: boolean;
-  };
-
   let {
-    ready = false,
-    hasLive = false,
-    failed = false,
-    gps = '',
-    liveDown = false,
-    locating = false,
-    locationWait = '',
-    locationError = '',
-    hasLocation = false,
-    basemapNote = '',
-    stopHint = { text: '' },
-    view3d = false,
-    level = 'All levels',
-    layers = [],
-    routes = [],
-    activeLines = new Set<string>(),
-    allEnabled = true,
-    railOnly = false,
-    busesOnly = false,
-    activeSummary = '',
-    singleRoute = undefined,
-    rideOpen = false,
-    narrow = false,
-    layersOpen = $bindable(false),
-    exploreButton = $bindable<HTMLButtonElement | undefined>(undefined),
-    layersButton = $bindable<HTMLButtonElement | undefined>(undefined),
+    ready,
+    hasLive,
+    failed,
+    gps,
+    liveDown,
+    locating,
+    locationWait,
+    locationError,
+    hasLocation,
+    basemapNote,
+    stopHint,
+    view3d,
+    level,
+    activeLines,
+    fleet,
+    rideOpen,
+    narrow,
+    layersOpen = $bindable(),
+    exploreButton = $bindable(),
+    layersButton = $bindable(),
     onLocate,
     onToggle3d,
     onExplore,
     onShare,
     onRetry,
     onDismissLocationError,
-    onToggleLayer,
-    onSoloLayer,
-    onSoloRail,
-    onSoloBuses,
-    onToggleLine,
-    onSoloLine,
+    onLines,
     onShowAll,
-    onClearAll,
     onLevelChange,
     onOpenLayers,
   }: {
-    ready?: boolean;
-    hasLive?: boolean;
-    failed?: boolean;
-    gps?: string;
-    liveDown?: boolean;
-    locating?: boolean;
-    locationWait?: string;
-    locationError?: string;
-    hasLocation?: boolean;
-    basemapNote?: string;
-    stopHint?: StopHint;
-    view3d?: boolean;
-    level?: Level;
-    layers?: LayerInfo[];
-    routes?: LayerRoute[];
-    activeLines?: Set<string>;
-    allEnabled?: boolean;
-    railOnly?: boolean;
-    busesOnly?: boolean;
-    activeSummary?: string;
-    singleRoute?: LayerRoute;
-    rideOpen?: boolean;
-    narrow?: boolean;
-    layersOpen?: boolean;
-    exploreButton?: HTMLButtonElement | undefined;
-    layersButton?: HTMLButtonElement | undefined;
+    ready: boolean;
+    hasLive: boolean;
+    failed: boolean;
+    gps: string;
+    liveDown: boolean;
+    locating: boolean;
+    locationWait: string;
+    locationError: string;
+    hasLocation: boolean;
+    basemapNote: string;
+    stopHint: StopHint;
+    view3d: boolean;
+    level: Level;
+    activeLines: Set<string>;
+    fleet: Vehicle[];
+    rideOpen: boolean;
+    narrow: boolean;
+    layersOpen: boolean;
+    exploreButton: HTMLButtonElement | undefined;
+    layersButton: HTMLButtonElement | undefined;
     onLocate: () => void;
     onToggle3d: () => void;
     onExplore: () => void;
     onShare: () => void;
     onRetry: () => void;
-    onDismissLocationError?: () => void;
-    onToggleLayer: (id: LayerId) => void;
-    onSoloLayer: (id: LayerId) => void;
-    onSoloRail: () => void;
-    onSoloBuses: () => void;
-    onToggleLine: (line: string) => void;
-    onSoloLine: (line: string) => void;
+    onDismissLocationError: () => void;
+    onLines: (next: Set<string>, fit?: boolean) => void;
     onShowAll: () => void;
-    onClearAll: () => void;
     onLevelChange: (next: Level) => void;
-    onOpenLayers?: () => void;
+    onOpenLayers: () => void;
   } = $props();
 
-  const laClock = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Los_Angeles',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
   let laTime = $state(laClock.format(Date.now()));
   let panelEl = $state<HTMLDivElement>();
   let searchInput = $state<HTMLInputElement>();
   let openLayer = $state<LayerId | null>(null);
   let searchQuery = $state('');
 
-  const brtDescriptions: Record<string, string> = {
-    G: 'Chatsworth – North Hollywood',
-    J: 'El Monte – Harbor Gateway / San Pedro',
-  };
-  const corridorTokens: Record<string, string> = {
-    LA: 'LA', LAX: 'LAX', UCLA: 'UCLA', USC: 'USC', CSUN: 'CSUN', BRT: 'BRT',
-    DTLA: 'Downtown LA', DTWN: 'Downtown', DTW: 'Downtown', WLA: 'West LA',
-    SBAY: 'South Bay', BL: 'Blvd', AV: 'Ave', STA: 'Station', CTR: 'Center',
-    FWY: 'Fwy', HOSP: 'Hospital', MED: 'Med', TC: 'Transit Center',
-    VIA: 'via', W: 'West', E: 'East', N: 'North', S: 'South',
-  };
-
-  function routeLabel(line: string) {
-    return /^[A-Z]$/.test(line) ? `${line} Line` : `Line ${line}`;
-  }
-
-  function routeSubtitle(r: LayerRoute) {
-    if (r.rail) return `${r.line} Line`;
-    if (brtDescriptions[r.line]) return brtDescriptions[r.line];
-    return r.description
-      .replace(/\s*-\s*/g, ' – ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .replace(/[A-Za-z]+/g, word => {
-        const upper = word.toUpperCase();
-        if (corridorTokens[upper]) return corridorTokens[upper];
-        return upper[0] + upper.slice(1).toLowerCase();
-      });
-  }
-
   onMount(() => {
-    const timer = window.setInterval(() => {
-      laTime = laClock.format(Date.now());
-    }, 15000);
-    return () => clearInterval(timer);
+    const tell = () => {
+      if (!document.hidden) laTime = laClock.format(Date.now());
+    };
+    const timer = setInterval(tell, 15000);
+    document.addEventListener('visibilitychange', tell);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tell);
+    };
   });
 
   $effect(() => {
@@ -167,13 +103,9 @@
     }
   });
 
-  export function focusLayersButton() {
-    layersButton?.focus({ preventScroll: true });
-  }
-
   async function openLayersPanel() {
     layersOpen = true;
-    onOpenLayers?.();
+    onOpenLayers();
     await tick();
     panelEl?.focus({ preventScroll: true });
   }
@@ -252,36 +184,19 @@
     }
   }
 
+  // Read only while the panel is open, so a closed panel costs nothing when vehicles update.
+  let counts = $derived(gps === 'Live' || fleet.length ? countVehicles(fleet) : undefined);
+  let layerItems = $derived(layers.map(layer => {
+    const enabled = layer.lines.filter(line => activeLines.has(line)).length;
+    const state = enabled === 0 ? 'off' : enabled === layer.lines.length ? 'on' : 'partial';
+    return { ...layer, enabled, state, count: counts?.[layer.id] };
+  }));
   let searching = $derived(searchQuery.trim().length > 0);
-  let activeLayer = $derived(openLayer ? layers.find(l => l.id === openLayer) : undefined);
-  let activeLayerRoutes = $derived(openLayer ? routes.filter(r => r.layer === openLayer) : []);
-  let searchResults = $derived.by(() => {
-    const raw = searchQuery.trim().toLowerCase();
-    if (!raw) return [];
-    const key = raw.replace(/^(?:line|bus)\s+|\s+line$/g, '').trim();
-    const exact: LayerRoute[] = [];
-    const prefix: LayerRoute[] = [];
-    const other: LayerRoute[] = [];
-    for (const r of routes) {
-      const lineLow = r.line.toLowerCase();
-      const parts = lineLow.split('/');
-      if (key && (lineLow === key || parts.includes(key))) {
-        exact.push(r);
-      } else if (key && (lineLow.startsWith(key) || parts.some(p => p.startsWith(key)))) {
-        prefix.push(r);
-      } else {
-        const sub = routeSubtitle(r).toLowerCase();
-        const hay = `${lineLow} ${r.description.toLowerCase()} ${sub} ${r.rail ? `${lineLow} line` : `bus ${lineLow} line ${lineLow}`}`;
-        if (hay.includes(raw) || (key && hay.includes(key))) other.push(r);
-      }
-    }
-    return [...exact, ...prefix, ...other];
-  });
-
-  let isSoloOpenLayer = $derived(
-    Boolean(activeLayer && activeLines.size === activeLayer.lines.length && activeLayer.enabled === activeLayer.lines.length),
-  );
-  let hasActiveFilter = $derived(Boolean(activeSummary));
+  let searchResults = $derived(findLines(searchQuery));
+  let activeLayer = $derived(layerItems.find(l => l.id === openLayer));
+  let summary = $derived(linesSummary(activeLines));
+  let activeSummary = $derived([summary, level === 'All levels' ? '' : level].filter(Boolean).join(' · '));
+  let singleRoute = $derived(activeLines.size === 1 ? layerRoutes.find(r => activeLines.has(r.line)) : undefined);
   let showTray = $derived(
     Boolean(
       (liveDown && !failed) ||
@@ -292,6 +207,16 @@
       stopHint.text,
     ),
   );
+  function toggleLines(lines: string[]) {
+    const next = new Set(activeLines);
+    const allOn = lines.every(line => next.has(line));
+    for (const line of lines) {
+      if (allOn) next.delete(line);
+      else next.add(line);
+    }
+    onLines(next);
+  }
+
   const levelOptions: Level[] = ['All levels', 'Surface', 'Underground'];
 </script>
 
@@ -303,19 +228,19 @@
           <input
             type="checkbox"
             checked={activeLines.has(r.line)}
-            onchange={() => onToggleLine(r.line)}
+            onchange={() => toggleLines([r.line])}
             onkeydown={handleLineKeydown}
           />
           <span class={['line-pill', { rail: r.rail, dark: r.darkInk }]} style={`--badge:${r.color}`}>
             {r.line}
           </span>
-          <span class="line-desc">{routeSubtitle(r)}</span>
+          <span class="line-desc">{r.subtitle}</span>
         </label>
         <button
           type="button"
           class="line-only"
-          aria-label={`Only ${routeLabel(r.line)}`}
-          onclick={() => onSoloLine(r.line)}
+          aria-label={`Only ${r.name}`}
+          onclick={() => onLines(new Set([r.line]), true)}
         >
           Only
         </button>
@@ -350,8 +275,8 @@
               type="button"
               class="layers-action"
               aria-label={`Show only ${activeLayer.label}`}
-              disabled={isSoloOpenLayer}
-              onclick={() => onSoloLayer(activeLayer.id)}
+              disabled={shows(activeLines, activeLayer.lines)}
+              onclick={() => onLines(new Set(activeLayer.lines))}
             >
               Only
             </button>
@@ -362,7 +287,7 @@
               aria-checked={activeLayer.state !== 'off'}
               aria-label={activeLayer.label}
               data-state={activeLayer.state}
-              onclick={() => onToggleLayer(activeLayer.id)}
+              onclick={() => toggleLines(activeLayer.lines)}
             >
               <span class="switch-thumb" aria-hidden="true"></span>
             </button>
@@ -375,7 +300,7 @@
             <button
               type="button"
               class="layers-action"
-              disabled={allEnabled && level === 'All levels'}
+              disabled={!activeSummary}
               onclick={onShowAll}
             >
               Show all
@@ -384,7 +309,7 @@
               type="button"
               class="layers-action"
               disabled={activeLines.size === 0}
-              onclick={onClearAll}
+              onclick={() => onLines(new Set())}
             >
               Clear all
             </button>
@@ -432,29 +357,29 @@
             </div>
           {/if}
         {:else if activeLayer}
-          {@render lineRows(activeLayerRoutes)}
+          {@render lineRows(layerRoutes.filter(r => r.layer === openLayer))}
         {:else}
           <div class="layers-groups" role="group" aria-label="Line groups">
             <button
               type="button"
-              class={['group-chip', { active: railOnly }]}
-              aria-pressed={railOnly}
-              onclick={onSoloRail}
+              class={['group-chip', { active: shows(activeLines, railLines) }]}
+              aria-pressed={shows(activeLines, railLines)}
+              onclick={() => onLines(new Set(railLines))}
             >
               Rail only
             </button>
             <button
               type="button"
-              class={['group-chip', { active: busesOnly }]}
-              aria-pressed={busesOnly}
-              onclick={onSoloBuses}
+              class={['group-chip', { active: shows(activeLines, busLines) }]}
+              aria-pressed={shows(activeLines, busLines)}
+              onclick={() => onLines(new Set(busLines))}
             >
               Buses only
             </button>
           </div>
 
           <ul class="layers-list">
-            {#each layers as layer (layer.id)}
+            {#each layerItems as layer (layer.id)}
               <li class="layer-row">
                 <button
                   type="button"
@@ -513,7 +438,7 @@
                   aria-label={layer.label}
                   data-state={layer.state}
                   onkeydown={handleSwitchKeydown}
-                  onclick={() => onToggleLayer(layer.id)}
+                  onclick={() => toggleLines(layer.lines)}
                 >
                   <span class="switch-thumb" aria-hidden="true"></span>
                 </button>
@@ -560,11 +485,9 @@
       {#if locationError}
         <div class="map-note-row">
           <div class="map-note" role="status">{locationError}</div>
-          {#if onDismissLocationError}
-            <button type="button" class="tray-dismiss" aria-label="Dismiss location message" onclick={onDismissLocationError}>
-              <X size={14} aria-hidden="true" />
-            </button>
-          {/if}
+          <button type="button" class="tray-dismiss" aria-label="Dismiss location message" onclick={onDismissLocationError}>
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       {/if}
       {#if basemapNote}<div class="map-note" aria-live="polite">{basemapNote}</div>{/if}
@@ -577,7 +500,7 @@
     </div>
   {/if}
 
-  {#if narrow && hasActiveFilter && !layersOpen}
+  {#if narrow && activeSummary && !layersOpen}
     <div class="mobile-filter-pill">
       <button
         type="button"
@@ -627,7 +550,7 @@
       {/if}
     </div>
 
-    {#if !narrow && hasActiveFilter}
+    {#if !narrow && activeSummary}
       <div class={['bar-filter-group', { open: layersOpen }]}>
         <button
           type="button"
@@ -659,11 +582,11 @@
     {:else}
       <button
         type="button"
-        class={['bar-btn', { active: layersOpen, filtered: hasActiveFilter && !layersOpen }]}
+        class={['bar-btn', { active: layersOpen, filtered: activeSummary && !layersOpen }]}
         aria-label="Layers"
         aria-expanded={layersOpen}
         aria-controls="map-layers"
-        title={hasActiveFilter ? `Layers: ${activeSummary}` : 'Layers'}
+        title={activeSummary ? `Layers: ${activeSummary}` : 'Layers'}
         bind:this={layersButton}
         onclick={toggleLayersPanel}
       >
