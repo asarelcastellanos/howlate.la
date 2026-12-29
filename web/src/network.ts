@@ -34,7 +34,7 @@ export function mapNetwork(routes:PackedRoute[],alignment?:Alignment) {
   const data=unpackNetwork(routes);
   const paths=new Map<string,Point[][]>();
   const scheduled=new Map<number[][],number[][]>();
-  const arcs=alignment?.arcs.map(flat=>decode(flat,1e7));
+  const arcs=alignment?.arcs.map(flat=>decode(flat,1e6));
   for (const feature of data.features) {
     const {line}=feature.properties;
     const trips=alignment?.paths[line];

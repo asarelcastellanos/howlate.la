@@ -142,12 +142,17 @@ test('Data Saver keeps bus stops off at street level and in a 3D follow until as
   test.skip(!process.env.VITE_POSITIONS_URL, 'Requires a build configured for snapshots');
   await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true,effectiveType:'4g'}}));
   await page.route('**/positions.json*',r=>r.fulfill({json:[[22,'20',Math.floor(Date.now()/1000),-118.2482,34.04289,1]]}));
-  let requests = 0;
-  page.on('request',request=>{ if (request.url().endsWith('/bus-stops.json')) requests++; });
+  let requests = 0, streets = 0;
+  page.on('request',request=>{
+    if (request.url().endsWith('/bus-stops.json')) requests++;
+    if (request.url().endsWith('/aligned-network.json')) streets++;
+  });
   await page.goto('/');
   await openMap(page);
   await expect(stopHint(page)).toContainText('Bus stops are off to save data');
+  // The bus still shows, on the timetable's own shape.
   await expect(page.locator('.map')).toHaveAttribute('data-vehicles','1');
+  expect(streets).toBe(0);
 
   // Following a vehicle in 3D takes the camera in past zoom 19.
   const canvas = page.locator('canvas.maplibregl-canvas');
