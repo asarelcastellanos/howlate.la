@@ -1,7 +1,8 @@
 import data from './mapData.json' with {type:'json'};
 import routes from './routes.json' with {type:'json'};
 import type { Vehicle } from './live';
-import { heading, position, matchTrack } from './motion';
+import { heading, position, project } from './motion';
+import type { Tracks } from './infrastructure';
 
 export type Stop = { point: number[]; name: string; lines: string[]; rail: boolean };
 
@@ -60,32 +61,40 @@ export function stopInfo(stop:Stop,sectionAt?:SectionAt) {
 
 // Match the displayed position against the same ways used to draw the map.
 // A crossing in plan view does not imply shared track.
-export function railSections(data:import('geojson').GeoJSON) {
+export function railSections({features}:Tracks) {
+  type Section = {tunnel:boolean,lines:string};
+  type Run = {a:number[],b:number[],section:Section};
   // Bin short runs for per-frame carriage lookups at portal boundaries.
-  const cells=new Map<string,number[][][]>();
+  const cells=new Map<string,Run[]>();
   const cell=(n:number)=>Math.floor(n*400);
-  const sections=new Map<number[][],{tunnel:boolean,lines:string}>();
-  if (data.type==='FeatureCollection') for(const {geometry,properties} of data.features) {
-    if (geometry.type!=='LineString' || !properties) continue;
-    for (let i=1;i<geometry.coordinates.length;i++) {
-      const a=geometry.coordinates[i-1],b=geometry.coordinates[i];
-      const points=[a,b];
-      sections.set(points,{tunnel:properties.kind==='tunnel',lines:properties.lines});
-      for (let x=cell(Math.min(a[0],b[0])-.0003);x<=cell(Math.max(a[0],b[0])+.0003);x++) {
-        for (let y=cell(Math.min(a[1],b[1])-.0003);y<=cell(Math.max(a[1],b[1])+.0003);y++) {
-          for (const line of properties.lines) {
+  // Wider than the widest lookup below, so the right run is always in the point's own cell.
+  const reach=.0006;
+  for (const {geometry:{coordinates},properties:{kind,lines}} of features) {
+    if (kind==='label') continue;
+    const section={tunnel:kind==='tunnel',lines};
+    for (let i=1;i<coordinates.length;i++) {
+      const a=coordinates[i-1],b=coordinates[i],run={a,b,section};
+      for (let x=cell(Math.min(a[0],b[0])-reach);x<=cell(Math.max(a[0],b[0])+reach);x++) {
+        for (let y=cell(Math.min(a[1],b[1])-reach);y<=cell(Math.max(a[1],b[1])+reach);y++) {
+          for (const line of lines) {
             const key=line+x+','+y;
-            const paths=cells.get(key) ?? [];
-            paths.push(points);
-            cells.set(key,paths);
+            const runs=cells.get(key);
+            if (runs) runs.push(run);
+            else cells.set(key,[run]);
           }
         }
       }
     }
   }
-  return (line:string,point:number[],radius=3)=>{
-    const nearest=matchTrack(cells.get(line+cell(point[0])+','+cell(point[1])) ?? [],point,radius);
-    return nearest && sections.get(nearest.track.points);
+  return (line:string,point:number[],radius:3|26|50=3)=>{
+    let best:Section|undefined, error=radius**2;
+    for (const {a,b,section} of cells.get(line+cell(point[0])+','+cell(point[1])) ?? []) {
+      const {squared}=project(point,a,b);
+      if (squared>error) continue;
+      error=squared;
+      best=section;
+    }
+    return best;
   };
 }
 

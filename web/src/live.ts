@@ -21,6 +21,27 @@ export function readFix(row:unknown, now:number):{id:string,fix:Fix}|undefined {
   return {id:String(id), fix:{direction:direction === 0 || direction === 1 ? direction : undefined,line:route.line,color:route.color,rail:route.rail,time,point:[x,y]}};
 }
 
+export function matchFix(network:VehicleNetwork, fix:Fix, prior?:Motion) {
+  let paths = network.paths.get(fix.line);
+  if (!paths) return;
+  if (fix.direction !== undefined) {
+    const directions:Record<string,number[]> = data.directions;
+    paths = paths.filter((_,i)=>directions[fix.line]?.[i]===fix.direction);
+  }
+  const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
+  // Prefer the current trip within GPS jitter, but let a vehicle take
+  // the closer branch once two variants split onto different streets.
+  const match = (preferred && matchTrack([preferred],fix.point,6)) ?? matchTrack(paths,fix.point);
+  if (match || fix.direction===undefined) return match;
+  // Underground reports can follow the published shape instead of the
+  // physical track. Only widen the match for a verified trip and direction.
+  const verified=paths.filter(path=>{
+    const shape=network.scheduled.get(path);
+    return shape && matchTrack([shape],fix.point);
+  });
+  return matchTrack(verified,fix.point,fix.rail ? 250 : 75);
+}
+
 // How long an empty map keeps saying it is loading, and asking again every second.
 const patience = 15000;
 
@@ -78,26 +99,8 @@ export function subscribe(
         const {id,fix} = parsed;
         const old = fleet.get(id);
         if (old && old.time >= fix.time) continue;
-        let paths = network.paths.get(fix.line);
-        if (!paths) continue;
-        if (fix.direction !== undefined) {
-          const directions:Record<string,number[]> = data.directions;
-          paths = paths.filter((_,i)=>directions[fix.line]?.[i]===fix.direction);
-        }
         const prior = old?.line === fix.line && old.direction === fix.direction ? old.motion : undefined;
-        const preferred = prior && paths.includes(prior.track.points) ? prior.track.points : undefined;
-        // Prefer the current trip within GPS jitter, but let a vehicle take
-        // the closer branch once two variants split onto different streets.
-        let match = (preferred && matchTrack([preferred],fix.point,6)) ?? matchTrack(paths,fix.point);
-        // Underground reports can follow the published shape instead of the
-        // physical track. Only widen the match for a verified trip and direction.
-        if (!match && fix.direction!==undefined) {
-          const verified=paths.filter(path=>{
-            const shape=network.scheduled.get(path);
-            return shape && matchTrack([shape],fix.point);
-          });
-          match=matchTrack(verified,fix.point,fix.rail ? 250 : 75);
-        }
+        const match = matchFix(network,fix,prior);
         if (!match) continue;
         const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,fix.direction!==undefined);
         if (motion) fleet.set(id,{id,...fix,motion});

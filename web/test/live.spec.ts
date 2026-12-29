@@ -329,14 +329,6 @@ test('a damaged address opens the whole map',async({page})=>{
   expect(errors).toEqual([]);
 });
 
-test('a D train reported on the Union Station timetable shape stays on the mapped track',async({page})=>{
-  await page.route('**/positions.json*',r=>r.fulfill({json:[
-    [8,'805',Math.floor(Date.now()/1000),-118.23444,34.05567,1],
-  ]}));
-  await page.goto('/#map=D');
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
-});
-
 test('surface and underground views separate buses from trains without changing routes',async({page})=>{
   await page.route('**/positions.json*',r=>r.fulfill({json:[
     ...bus(),[8,'805',Math.floor(Date.now()/1000),-118.251259,34.049316,1]

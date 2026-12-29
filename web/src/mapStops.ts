@@ -1,9 +1,9 @@
-import { infrastructure, type Level } from './infrastructure';
+import { infrastructure, type Level, type Tracks } from './infrastructure';
 import type { Map as LibreMap, GeoJSONSource } from 'maplibre-gl';
 import type { Stop } from './details';
 import { stopColors } from './busColor';
 import stations from './stations.json';
-import { unpackStops } from './stopIndex';
+import { thinMarkers, unpackStops } from './stopIndex';
 
 export type StopHint = { text:string; action?:{ label:string; run:()=>void } };
 
@@ -33,6 +33,7 @@ export function stopLayer(
   map:LibreMap,
   signal:AbortSignal,
   lowData:boolean,
+  tracks:Promise<Tracks|undefined>,
   active:()=>boolean,
   hasLine:(line:string)=>boolean,
   allActive:()=>boolean,
@@ -57,7 +58,7 @@ export function stopLayer(
       19,['case',['get','rail'],6,4]],
     'circle-stroke-width':2,'circle-stroke-color':['get','stroke']
   }},'vehicles-halo');
-  const structures=infrastructure(map,signal,hasLine,level);
+  const structures=infrastructure(map,signal,lowData,tracks,hasLine,level);
   const at = (index:number):Stop => index<stations.length ? stations[index] : bus!.stop(index-stations.length);
 
   async function load() {
@@ -106,24 +107,15 @@ export function stopLayer(
         const served = all ? undefined : bus.groups.map(lines=>lines.some(hasLine));
         bus.within(w,s,e,n,i=>{ if (!served || served[group[i]]) visible.push(stations.length+i); });
       }
-      structures(visible.map(at));
+      const stops=visible.map(index=>({index,stop:at(index)}));
+      structures(stops.filter(({index})=>index>=stations.length)
+        .map(({index,stop})=>({index:index-stations.length,stop})));
       // Keep every physical stop. Thin only the screen markers, giving
       // stations first choice of space when a bus bay sits beside a platform.
-      const cells=new Map<string,{x:number,y:number,r:number}[]>();
-      const markers=visible.filter(index=>{
-        const [lng,lat]=at(index).point;
+      const markers=thinMarkers(stops.map(({index,stop:{point:[lng,lat]}})=>{
         const {x,y}=map.project([lng,lat]);
-        const r=index<stations.length ? 12 : 9;
-        const col=Math.floor(x/24),row=Math.floor(y/24);
-        for(let i=col-1;i<=col+1;i++) for(let j=row-1;j<=row+1;j++) {
-          if(cells.get(i+','+j)?.some(p=>Math.hypot(p.x-x,p.y-y)<r+p.r)) return false;
-        }
-        const key=col+','+row;
-        const cell=cells.get(key) ?? [];
-        cell.push({x,y,r});
-        cells.set(key,cell);
-        return true;
-      });
+        return {index,x,y,r:index<stations.length ? 12 : 9};
+      })).map(({index})=>index);
       // A pan that leaves the same stops in view leaves the source alone.
       if (markers.length!==shown.length || markers.some((index,i)=>index!==shown[i])) {
         shown = markers;
