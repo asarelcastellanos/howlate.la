@@ -84,7 +84,7 @@ function isTimetable(value: unknown): value is Timetable {
     !!t.trips && typeof t.trips === 'object';
 }
 
-export function createTimetableLoader(fetcher: typeof fetch = fetch) {
+export function createTimetableLoader(fetcher: typeof fetch = fetch, limit = 10000) {
   const cache = new Map<string, Timetable>();
   const pending = new Map<string, Promise<Timetable | undefined>>();
 
@@ -98,7 +98,7 @@ export function createTimetableLoader(fetcher: typeof fetch = fetch) {
     const active = pending.get(line);
     if (active) return active;
 
-    const timeout = AbortSignal.timeout(10000);
+    const timeout = AbortSignal.timeout(limit);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const req = fetcher(timetableUrl(line), { signal: combined })
       .then(async res => {

@@ -338,9 +338,11 @@
     let timetables:ReturnType<Runtime['createTimetableLoader']>|undefined;
     let rideRequest = 0;
     let rideLoading = false;
+    let rideKey = '';
     cancelRideLoad = () => {
       rideRequest++;
       rideLoading = false;
+      rideKey = '';
     };
     returnFocusToMap = () => {
       map?.getCanvas().focus({preventScroll:true});
@@ -630,7 +632,6 @@
     let sent:Vehicle[] = [];
     let sentValues = new Float64Array(0);
     let selected:Vehicle|undefined;
-    let lastDetailCheck = 0;
     let liveTimer = 0;
     let liveSession = 0;
 
@@ -665,10 +666,6 @@
       rafId = 0;
       if (signal.aborted || document.hidden || !full || !ready) return;
       const now = Date.now();
-      if (inspected && !discrete && ts - lastDetailCheck >= 500) {
-        lastDetailCheck = ts;
-        updateDetails();
-      }
       const active = moving(now);
       if (active || following) {
         const gap = frameInterval();
@@ -853,7 +850,7 @@
       waitingForFix = Date.now()-v.time>=rt.playbackDelay;
       const info = rt.vehicleInfo(v, clock(), sectionAt);
       detail = info;
-      timetables ??= rt.createTimetableLoader();
+      timetables ??= rt.createTimetableLoader(fetch, lowPower ? 30000 : 10000);
       const req = ++rideRequest;
       const cached = v.trip ? timetables.cached(v.line) : undefined;
       rideLoading = Boolean(v.trip && !cached);
@@ -1017,6 +1014,10 @@
       const next = rt.vehicleInfo(vehicle,clock(),sectionAt);
       if (next.description!==detail?.description || next.level!==detail.level) detail = next;
       const table = vehicle.trip ? timetables?.cached(vehicle.line) : undefined;
+      // Stop times only change with a report, the timetable or the countdown.
+      const key = [vehicle.id,vehicle.trip,vehicle.time,!!table,rideLoading,next.description,next.level,Math.floor(Date.now()/10000)].join('|');
+      if (key === rideKey) return;
+      rideKey = key;
       rideView = rt.buildRideView(vehicle, next, table, rideLoading, Date.now());
     }
     // Wakes the frame loop when a vehicle is due to move. It runs only while the map is open.
