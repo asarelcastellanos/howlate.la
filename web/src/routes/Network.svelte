@@ -400,6 +400,8 @@
       moveToVehicle(vehicle,false);
     };
 
+    // Two kilometres or more, in degrees.
+    const reach=.022;
     let pickModel:((x:number,y:number)=>string|undefined)|undefined;
     let models=false;
     let meshLoad:Promise<void>|undefined;
@@ -426,6 +428,8 @@
             const result:VehiclePose[]=[];
             for (const v of fleet) {
               if (!activeLines.has(v.line) || now-v.time>=60000) continue;
+              // Playback trails the report by at most a minute of travel, so most of the city is ruled out here.
+              if (v.point[0]<west-reach || v.point[0]>east+reach || v.point[1]<south-reach || v.point[1]>north+reach) continue;
               const [x,y]=rt.position(v.motion,sample);
               if (x<west || x>east || y<south || y>north) continue;
               if (onLevel(v,sample)) result.push(pose(v,sample,now-v.time,x,y));
@@ -495,8 +499,9 @@
       // 66 ms between redraws at zoom 14 and every frame from zoom 16.
       const metersPerPixel = 78271.5*Math.cos(map!.getCenter().lat*Math.PI/180)/2**map!.getZoom();
       const halfPixel = Math.min(100,metersPerPixel*500/30);
-      const crowd = visibleFleet.length > 250 ? 80 : visibleFleet.length > 80 ? 33 : 0;
-      return Math.max(halfPixel < 17 ? 0 : halfPixel,crowd,view3d ? 32 : 0);
+      // A crowd costs time only as icons, which are placed again on every change.
+      const crowd = models ? 0 : visibleFleet.length > 250 ? 80 : visibleFleet.length > 80 ? 33 : 0;
+      return Math.max(halfPixel < 17 ? 0 : halfPixel,crowd);
     }
 
     function kickAnimation() {
@@ -730,7 +735,14 @@
       if (refreshMarkers || !models || now-lastMarkers >= (lowPower ? 125 : 100)) {
         const markers=visibleFleet.filter(v=>onLevel(v,sampleAt));
         lastMarkers=now;
-        const values=new Float64Array(markers.length*4);
+        // Models hide the icons, so the icons wait until the map tilts back towards the overhead view.
+        const hidden=models && map.getPitch()>20;
+        const values=new Float64Array(hidden ? 0 : markers.length*4);
+        if (hidden) {
+          sent=markers;
+          sentValues=values;
+          return followFrame(sampleAt,now);
+        }
         markers.forEach((v,i)=>{
           const [x,y]=rt.position(v.motion,sampleAt);
           const age=now-v.time;
