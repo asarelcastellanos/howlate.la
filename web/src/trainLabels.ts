@@ -1,32 +1,23 @@
 import type { Stop } from './details';
 import type { Map as LibreMap } from 'maplibre-gl';
 import type { Vehicle } from './live';
-import { heading, matchTrack, movingBackward, offset, position } from './motion';
+import { stationsAlong } from './coast';
+import { guessed, heading, movingBackward, offset, position } from './motion';
 import { overheadScale } from './mapVehicles';
 import { badge } from './railBadge';
-import stations from './stations.json' with {type:'json'};
 
 const shortName=(name:string)=>name==='Union Station' ? name : name.replace(/ Station$/,'');
-const platforms=new WeakMap<number[][],{name:string,distance:number}[]>();
 
 export function trainCaption(v:Vehicle,now:number) {
   if (!v.rail) return;
-  const path=v.motion.track.points;
-  let stops=platforms.get(path);
-  if (!stops) {
-    stops=stations.flatMap(station=>{
-      if (!station.lines.includes(v.line)) return [];
-      const match=matchTrack([path],station.point,100);
-      return match ? [{name:shortName(station.name),distance:match.distance}] : [];
-    }).sort((a,b)=>a.distance-b.distance);
-    platforms.set(path,stops);
-  }
+  const stops=stationsAlong(v.motion.track.points,v.line);
   const here=offset(v.motion,now);
-  const at=stops.find(s=>Math.abs(s.distance-here)<=65);
-  if (at) return 'At '+at.name;
+  const at=stops.find(s=>Math.abs(s.at-here)<=65);
+  // Only a report puts a train at a station. A guess that got there still says it is next.
+  if (at && (!guessed(v.motion,now) || Math.abs(at.at-v.motion.distance)<=65)) return 'At '+shortName(at.name);
   if (v.direction===undefined || movingBackward(v.motion,now)) return;
-  const next=stops.find(s=>s.distance>here);
-  if (next) return 'Next: '+next.name+', '+Math.max(.1,(next.distance-here)/1609.344).toFixed(1)+' mi';
+  const next=stops.find(s=>s.at>=here);
+  if (next) return 'Next: '+shortName(next.name)+', '+Math.max(.1,(next.at-here)/1609.344).toFixed(1)+' mi';
 }
 
 export type Box={left:number,right:number,top:number,bottom:number};

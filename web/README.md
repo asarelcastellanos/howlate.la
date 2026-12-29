@@ -33,7 +33,7 @@ Trip timetables are separate, because Metro replaces its rail schedule every wee
 python3 scripts/trips.py gtfs_rail.zip gtfs_bus.zip
 ```
 
-This writes one file per line to `static/trips/`. `src/arrivals.ts` matches a live vehicle's trip ID and position to that file to find its next stops and how late it runs. A vehicle standing at its first stop before departure counts as waiting, not early. A trip missing from the file, or a report far from its route or times, has no status. Selecting a vehicle on the map loads its line's timetable on demand, once per line per visit, and opens a ride panel showing its destination, lateness or departure wait, progress between stops, upcoming stop times in Los Angeles time, and an expandable whole-line list. Passed stops show their scheduled times only.
+This writes one file per line to `static/trips/`, and the usual running time between rail stations to `src/stationLegs.json`. `src/arrivals.ts` matches a live vehicle's trip ID and position to that file to find its next stops and how late it runs. A vehicle standing at its first stop before departure counts as waiting, not early. A trip missing from the file, or a report far from its route or times, has no status. Selecting a vehicle on the map loads its line's timetable on demand, once per line per visit, and opens a ride panel showing its destination, lateness or departure wait, progress between stops, upcoming stop times in Los Angeles time, and an expandable whole-line list. Passed stops show their scheduled times only.
 
 Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
@@ -47,7 +47,9 @@ The full map requests positions the moment it opens, alongside the map code, rou
 
 Until the first usable fix arrives the map shows "Loading live vehicles…" and asks again every second, or every 3 seconds on Data Saver or 2G. After 15 seconds without one it reports that live data is unavailable and offers Retry, which asks again at once. During that time the first request times out after 3 seconds, later ones after 4, and each one revalidates instead of reading the browser cache. Afterward requests time out after 8 seconds and follow the snapshot's cache headers.
 
-The browser polls every 10 seconds, drops fixes after 60 seconds, pauses polling when hidden, and polls every 30 seconds on Data Saver or 2G. Playback follows report timestamps 30 seconds behind wall time, so a vehicle holds its first reported position until a later report arrives. Reduced motion shows discrete updates.
+The browser polls every 10 seconds, drops fixes after 60 seconds, pauses polling when hidden, and polls every 30 seconds on Data Saver or 2G. Playback follows report timestamps 30 seconds behind wall time, which hides most gaps between reports.
+
+When a report is later than that, `src/coast.ts` estimates where the vehicle went. A train keeps its speed, evened out with the scheduled speed between those stations, and brakes into the next station. It leaves a station only after a report says so. A bus rolls to a halt within a few seconds, since a light or a stop can hold it anywhere. A train with a single report so far appears on its way to that point. When the next report lands, the vehicle glides to it, or waits if the estimate ran ahead. Captions name a station as reached only after a report from there, and the ride panel says when a position is estimated. The scheduled speeds ship with the map, so none of this downloads anything. Reduced motion shows reported positions only.
 
 ## Stops and direction
 

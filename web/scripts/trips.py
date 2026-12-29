@@ -3,6 +3,10 @@
 Writes static/trips/<line>.json, one timetable per line. src/arrivals.ts reads
 this layout. Trips that share a stop order and running times share one entry,
 so a trip is only a reference to them and its start time.
+
+Also writes src/stationLegs.json: for each rail line, two indexes into
+src/stations.json and the usual seconds between those stations. src/coast.ts
+reads it.
 """
 
 import csv
@@ -11,9 +15,11 @@ import json
 import shutil
 import sys
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from itertools import pairwise
+from math import hypot
 from pathlib import Path
+from statistics import median
 
 OUT = Path("static/trips")
 BUSWAYS = {"901": "G", "910": "J"}
@@ -83,11 +89,42 @@ def lines(path, rail, shown):
             yield line, timetable(calls, places)
 
 
+def station_legs(line, table, stations):
+    """Medians over every trip, both directions together."""
+    served = [i for i, station in enumerate(stations) if line in station["lines"]]
+
+    def nearest(stop):
+        _, x, y = stop
+        return min(
+            served,
+            key=lambda i: hypot(
+                (stations[i]["point"][0] - x / 1e5) * 92300,
+                (stations[i]["point"][1] - y / 1e5) * 110930,
+            ),
+        )
+
+    station_of = [nearest(stop) for stop in table["stops"]]
+    trips = Counter(timing for timing, _ in table["trips"].values())
+    legs = defaultdict(list)
+    for timing, (pattern, *gaps) in enumerate(table["timings"]):
+        calls = [station_of[stop] for stop in table["patterns"][pattern]]
+        for a, b, gap in zip(calls, calls[1:], gaps, strict=False):
+            if a != b:
+                legs[min(a, b), max(a, b)] += [gap] * trips[timing]
+    return [[a, b, round(median(gaps))] for (a, b), gaps in sorted(legs.items())]
+
+
 if __name__ == "__main__":
-    shown = {route["line"] for route in json.loads(Path("src/routes.json").read_text())}
+    routes = json.loads(Path("src/routes.json").read_text())
+    shown = {route["line"] for route in routes}
     tables = [*lines(sys.argv[1], True, shown), *lines(sys.argv[2], False, shown)]
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir()
     for line, table in tables:
         name = line.replace("/", "-") + ".json"
         (OUT / name).write_text(json.dumps(table, separators=(",", ":")) + "\n")
+    stations = json.loads(Path("src/stations.json").read_text())
+    rail = {route["line"] for route in routes if route["rail"]}
+    legs = {line: station_legs(line, table, stations) for line, table in tables if line in rail}
+    packed = json.dumps(legs, separators=(",", ":"), sort_keys=True)
+    Path("src/stationLegs.json").write_text(packed + "\n")

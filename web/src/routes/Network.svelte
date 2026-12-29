@@ -399,8 +399,9 @@
       return Math.min(20.55,Math.log2(Math.min(canvas.clientWidth*.66,canvas.clientHeight*.49)*33200000/(512*(rail ? (angle==="Side"?32:18) : 12))));
     }
 
-    function vehicleAlpha(age:number) {
-      return rt.opacity(age)*(age>=rt.playbackDelay && age<45000 ? .72 : 1);
+    // A vehicle standing still because its report is over 30 seconds old is dimmed, so it looks delayed, not frozen.
+    function vehicleAlpha(vehicle:Vehicle, age:number, sample:number) {
+      return Math.min(age>=rt.playbackDelay && !rt.playing(vehicle.motion,sample) ? .72 : 1,rt.opacity(age));
     }
 
     function pose(vehicle:Vehicle, now:number, age:number,x:number,y:number):VehiclePose {
@@ -411,7 +412,7 @@
         reduced:reduced.matches,
         distance:reduced.matches ? 0 : rt.offset(vehicle.motion,now),
         cars:vehicle.rail ? rt.trainCars(vehicle.motion,now,scale).map(c=>({origin:originFor(c.point),heading:c.heading,mask:rt.tunnelMask(sectionAt,vehicle.line,c.point,c.heading,scale)})) : undefined,
-        alpha:vehicleAlpha(age)};
+        alpha:vehicleAlpha(vehicle,age,now)};
     }
 
     function cameraTarget(vehicle:Vehicle, now:number) {
@@ -887,9 +888,7 @@
         }
         markers.forEach((v,i)=>{
           const [x,y]=rt.position(v.motion,sampleAt);
-          const age=now-v.time;
-          // Gently dim vehicles whose latest Metro GPS report is over 30s old so paused markers look delayed, not frozen.
-          values.set([x,y,rt.heading(v.motion,sampleAt),vehicleAlpha(age)],i*4);
+          values.set([x,y,rt.heading(v.motion,sampleAt),vehicleAlpha(v,now-v.time,sampleAt)],i*4);
         });
         // Rebuilding the source makes MapLibre tile and place every marker again.
         // Skip it when no marker moved, turned, faded, joined or left.
@@ -981,7 +980,7 @@
       }
       const ageSec = Math.max(0, Math.round((Date.now() - vehicle.time) / 1000));
       waitingForFix = Date.now()-vehicle.time>=rt.playbackDelay;
-      signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · Waiting for Metro` : '';
+      signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · ${rt.playing(vehicle.motion,clock()) ? 'Position estimated' : 'Waiting for Metro'}` : '';
       const next = rt.vehicleInfo(vehicle,clock(),sectionAt);
       if (next.description!==detail?.description || next.level!==detail.level) detail = next;
       const table = vehicle.trip ? timetables?.cached(vehicle.line) : undefined;

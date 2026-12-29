@@ -1,4 +1,5 @@
 import type { VehicleNetwork } from './network';
+import {guessBus, guessTrain, stationsAlong} from './coast';
 import {advance, matchTrack, type Motion} from './motion';
 import {firstPositions, hasLive, requestPositions} from './positions';
 import data from './mapData.json' with {type:'json'};
@@ -107,7 +108,8 @@ export function subscribe(
         const prior = old?.line === fix.line && old.trip === fix.trip && old.direction === fix.direction ? old.motion : undefined;
         const match = matchFix(network,fix,prior);
         if (!match) continue;
-        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,fix.direction!==undefined);
+        const guess = fix.rail ? guessTrain(stationsAlong(match.track.points,fix.line)) : guessBus;
+        const motion = advance(match,fix.time,now,prior,fix.rail ? 30 : 28,fix.direction!==undefined,guess);
         if (motion) fleet.set(id,{id,...fix,motion,reported:true});
       }
     } catch {

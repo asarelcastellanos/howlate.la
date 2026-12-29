@@ -4,9 +4,12 @@ const east = 92300, north = 110930;
 const group = 32;
 type Track = {points:number[][], distances:number[], boxes:Float64Array};
 type Match = {track:Track, distance:number};
-type Sample = {time:number, distance:number};
+export type Sample = {time:number, distance:number};
+// `first` is the time of the earliest report, `time` and `distance` are the latest one, and `speed` is the
+// metres per second between the last two. `samples` is what plays, with guesses before and after the reports.
 // A directed track runs the way the feed says the vehicle travels.
-export type Motion = Match & {time:number, samples:Sample[], directed:boolean};
+export type Motion = Match & {first:number, time:number, speed?:number, samples:Sample[], directed:boolean};
+export type Guess = {before:(from:Sample)=>Sample[], after:(from:Sample,speed?:number)=>Sample[]};
 export const playbackDelay = 30000;
 const index = new WeakMap<number[][], Track>();
 
@@ -61,20 +64,28 @@ export function matchTrack(paths:number[][][], point:number[], radius=50) {
   return best;
 }
 
-// Play the recorded intervals, including dwell time. Never run past the newest fix.
-export function offset(m:Motion,now:number) {
-  const cursor = now-playbackDelay;
-  let previous = m.samples[0];
-  if (cursor<=previous.time) return previous.distance;
-  for (let i=1;i<m.samples.length;i++) {
-    const next = m.samples[i];
-    if (cursor<=next.time) {
-      const progress = (cursor-previous.time)/(next.time-previous.time);
+function distanceAt(samples:Sample[],time:number) {
+  let previous = samples[0];
+  for (const next of samples) {
+    if (time<=next.time) {
+      const progress = Math.max(0,(time-previous.time)/(next.time-previous.time || 1));
       return previous.distance+(next.distance-previous.distance)*progress;
     }
     previous = next;
   }
-  return m.distance;
+  return previous.distance;
+}
+
+// Play the recorded intervals, including dwell time. With reduced motion the time is infinite,
+// and only the newest report counts.
+export function offset(m:Motion,now:number) {
+  return now===Infinity ? m.distance : distanceAt(m.samples,now-playbackDelay);
+}
+
+// Whether the vehicle on screen stands on a guess instead of between two reports.
+export function guessed(m:Motion,now:number) {
+  const cursor = now-playbackDelay;
+  return now!==Infinity && (cursor<m.first || cursor>m.time);
 }
 
 export function playing(m:Motion,now:number) {
@@ -139,36 +150,51 @@ export function position(m:Motion,now:number) {
   return pointAt(m.track,offset(m,now));
 }
 
-export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30,directed=false):Motion|undefined {
-  const samples:Sample[] = [];
-  let distance = match.distance;
-  if (old && now-old.time<60000) {
-    if (time<=old.time) return;
-    // Keep one fix before the playback cursor to interpolate the current segment.
-    const cursor = now-playbackDelay;
-    for (let i=0;i<old.samples.length;i++) {
-      const sample = old.samples[i];
-      if (old.samples[i+1]?.time<=cursor) continue;
-      if (old.track===match.track) {
-        samples.push(sample);
-      } else {
-        // Remap buffered timestamps when a vehicle switches to a different track shape.
-        const point = position(old,sample.time+playbackDelay);
-        // As wide as the widest first match, or a train could not leave the track it is on.
-        const mapped = matchTrack([match.track.points],point,250);
-        if (mapped) samples.push({time:sample.time,distance:mapped.distance});
-      }
-    }
-    const previous = samples.at(-1);
-    if (!previous || previous.time!==old.time) return;
-    const delta = match.distance-previous.distance;
-    if (Math.abs(delta)>50+(time-old.time)*maxMetersPerSecond/1000) return;
-    // Hold steady through minor GPS drift and backward corrections. Those reach about a train's
-    // length at stations. The vehicle waits until its reports pass the held point.
-    if (Math.abs(delta)<4 || (delta<0 && delta>-(directed ? 100 : 15))) distance = previous.distance;
+// Metres per second at which a vehicle on screen may close the gap to its reports.
+const catchUp = 45;
+// A guess that ran further ahead than this is dropped at once instead of waited out.
+const lost = 400;
+
+// Without a `guess`, a vehicle rests at its newest report until the next one.
+export function advance(match:Match,time:number,now:number,old?:Motion,maxMetersPerSecond=30,directed=false,guess?:Guess):Motion|undefined {
+  // Which way an undirected vehicle travels is unknown, so nothing can be guessed.
+  if (!directed) guess = undefined;
+  if (!old || now-old.time>=60000) {
+    const report = {time,distance:match.distance};
+    return {...match,first:time,time,directed,samples:[...guess?.before(report) ?? [],report,...guess?.after(report) ?? []]};
   }
-  samples.push({time,distance});
-  return {...match,distance,time,samples,directed};
+  if (time<=old.time) return;
+  // A vehicle can switch to a different track shape. The search is as wide as the widest first match,
+  // or a train could not leave the track it is on.
+  const along = (distance:number) => old.track===match.track ? distance :
+    matchTrack([match.track.points],pointAt(old.track,distance),250)?.distance;
+  const previous = along(old.distance);
+  if (previous===undefined) return;
+  const delta = match.distance-previous;
+  if (Math.abs(delta)>50+(time-old.time)*maxMetersPerSecond/1000) return;
+  // Hold steady through minor GPS drift and backward corrections. Those reach about a train's
+  // length at stations. The vehicle waits until its reports pass the held point.
+  const held = Math.abs(delta)<4 || (delta<0 && delta>-(directed ? 100 : 15));
+  const distance = held ? previous : match.distance;
+  const speed = (distance-previous)/(time-old.time)*1000;
+  const route = [{time,distance},...guess?.after({time,distance},speed) ?? []];
+
+  // Playback carries on from the point on screen, through the reports it has yet to reach.
+  const cursor = now-playbackDelay, start = Math.max(cursor,time);
+  let samples = [...old.samples[0].time<=cursor ? [{time:cursor,distance:offset(old,now)}] : [],
+    ...old.samples.filter(sample=>sample.time>cursor && sample.time<=old.time)]
+    .flatMap(sample=>{
+      const mapped = along(sample.distance);
+      return mapped===undefined ? [] : [{time:sample.time,distance:mapped}];
+    });
+  if (samples.length && samples[samples.length-1].distance-distanceAt(route,start)>lost) samples = [];
+  for (const next of [{time:start,distance:distanceAt(route,start)},...route.filter(sample=>sample.time>start)]) {
+    const last = samples.at(-1) ?? next;
+    // Wait where a guess ran ahead, and close a gap at a believable speed.
+    const reached = distance<previous ? next.distance : Math.max(last.distance,next.distance);
+    samples.push({time:Math.max(next.time,last.time+Math.abs(reached-last.distance)/catchUp*1000),distance:reached});
+  }
+  return {...match,distance,first:old.first,time,speed,samples,directed};
 }
 
 export function opacity(age:number) {

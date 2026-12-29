@@ -62,13 +62,13 @@ test('a GPS correction at a stop neither turns nor moves a vehicle with a known 
     expect(heading(motion,now)).toBeCloseTo(90,3);
     expect((position(motion,now)[0]+118.3)*92300).toBeCloseTo(700,3);
   }
-  // Reports catch up with the held point, then carry the vehicle on.
+  // Reports catch up with the held point, then carry the vehicle on. A late one closes the gap within seconds.
   motion=advance(at(690),30000,60000,motion,30,true)!;
   motion=advance(at(760),40000,70000,motion,30,true)!;
-  expect((position(motion,70000)[0]+118.3)*92300).toBeCloseTo(760,3);
+  expect((position(motion,72000)[0]+118.3)*92300).toBeCloseTo(760,3);
   // A longer correction moves it back, still facing the way it travels.
   motion=advance(at(560),50000,80000,motion,30,true)!;
-  expect((position(motion,80000)[0]+118.3)*92300).toBeCloseTo(560,3);
+  expect((position(motion,85000)[0]+118.3)*92300).toBeCloseTo(560,3);
   expect(heading(motion,75000)).toBeCloseTo(90,3);
 });
 

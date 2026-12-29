@@ -26,11 +26,9 @@ export function caption(v:Vehicle, center:number[]) {
 export function pickVehicle(fleet:Vehicle[], now:number, sample:number, from:number[], recent:string[]=[], shot?:Vehicle, random=Math.random) {
   let best:Vehicle|undefined, score=-Infinity;
   for (const v of fleet) {
-    const previous=v.motion.samples.at(-2);
-    if (!previous || v.id===shot?.id || now-v.time>20000) continue;
-    const travel=Math.abs(previous.distance-v.motion.distance);
-    const speed=1000*travel/(v.time-previous.time);
-    if (travel<10 || speed<1 || speed>35) continue;
+    if (v.id===shot?.id || now-v.time>20000) continue;
+    const speed=Math.abs(v.motion.speed ?? 0);
+    if (speed<1 || speed>35) continue;
     if (sample!==Infinity && !playing(v.motion,sample)) continue;
     const rank=Number(v.rail!==(shot?.rail ?? false))*4 + Number(distance(from,v.point)<nearby) +
       Math.min(speed/12,1) + random()*.5 - Number(recent.includes(v.line))*2;
