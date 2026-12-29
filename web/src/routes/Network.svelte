@@ -587,6 +587,8 @@
       // Keep symbol placement warm for the first overhead frame.
       view.setPaintProperty('vehicles','icon-opacity',models?0:['get','alpha']);
       view.setPaintProperty('vehicles-halo','icon-opacity',models?0:1);
+      // The icons kept their old places while the models hid them.
+      if (!models) drawVehicles(true);
     }
 
     function beginChase(vehicle:Vehicle) {
