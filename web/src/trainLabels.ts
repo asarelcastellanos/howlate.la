@@ -31,6 +31,7 @@ export function trainCaption(v:Vehicle,now:number) {
 
 export type Box={left:number,right:number,top:number,bottom:number};
 export type VehicleFootprint={box:Box,parts:Box[],cx:number,cy:number};
+type Models={footprints:()=>Map<string,VehicleFootprint>,center:(id:string)=>[number,number]|undefined};
 
 const pillHeight=24;
 const overlaps=(a:Box,b:Box,pad=3)=>a.left<b.right+pad && b.left<a.right+pad && a.top<b.bottom+pad && b.top<a.bottom+pad;
@@ -188,26 +189,42 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
   const streetCache=new Map<string,boolean>();
   let streetCamera='';
   let lastLayout=0;
-  let lastCamera='';
   let lastFollowing='';
-  let lastStationKey='';
+  let lastStations:Stop[]=[];
+  let steered=-Infinity;
   let placed:Placed[]=[];
   let destroyed=false;
 
-  const invalidate=()=>{ lastLayout=0; };
+  // Following moves the camera on every frame. Labels then keep to their usual pace.
+  const invalidate=(event:object)=>{
+    if ('chase' in event) steered=performance.now();
+    else lastLayout=0;
+  };
   map.on('moveend',invalidate);
+  let w=0, h=0, ratio=1;
+  function resize() {
+    ratio=map.getPixelRatio();
+    canvas.width=map.getCanvas().width;
+    canvas.height=map.getCanvas().height;
+    w=canvas.width/ratio;
+    h=canvas.height/ratio;
+    lastLayout=0;
+  }
+  map.on('resize',resize);
+  resize();
 
   function clear() {
-    hits.length=0;
+    if (!placed.length) return;
     placed=[];
-    const {clientWidth:w,clientHeight:h}=map.getCanvas();
-    ctx.clearRect(0,0,w,h);
+    lastLayout=0;
+    paint();
   }
 
   function destroy() {
     if (destroyed) return;
     destroyed=true;
     map.off('moveend',invalidate);
+    map.off('resize',resize);
     hits.length=0;
     placed=[];
     memory.clear();
@@ -217,42 +234,54 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
 
   map.once('remove',destroy);
 
-  function sizeCanvas(w:number,h:number,ratio:number) {
-    const rw=Math.round(w*ratio), rh=Math.round(h*ratio);
-    if (canvas.width!==rw || canvas.height!==rh) {
-      canvas.width=rw;
-      canvas.height=rh;
+  // Each label is drawn once and then only moved. A blurred shadow costs too much for every frame.
+  const sprites=new Map<string,HTMLCanvasElement>();
+  const margin=10;
+  function spriteOf({stop,text,lines,side,width,dx,dy}:Placed) {
+    const key=[stop?'stop':'train',text,lines,side,Math.round(dx),Math.round(dy),ratio].join('|');
+    let sprite=sprites.get(key);
+    if (sprite) return {key,sprite};
+    sprite=document.createElement('canvas');
+    sprite.width=Math.ceil((width+2*margin)*ratio);
+    sprite.height=Math.ceil((pillHeight+2*margin)*ratio);
+    const ctx=sprite.getContext('2d')!;
+    ctx.scale(ratio,ratio);
+    ctx.translate(margin,margin);
+    drawPill(ctx,{left:0,right:width,top:0,bottom:pillHeight},side,-dx,-dy);
+    ctx.fillStyle='white';
+    ctx.shadowColor='#16243255';
+    ctx.shadowBlur=4;
+    ctx.fill();
+    ctx.shadowBlur=0;
+    if (text) {
+      ctx.font=stop?'bold 12px system-ui':'600 12px system-ui';
+      ctx.fillStyle='#172027';
+      ctx.textAlign='left';
+      ctx.textBaseline='middle';
+      ctx.fillText(text,20*lines.length+5,12);
     }
-    ctx.setTransform(ratio,0,0,ratio,0,0);
+    lines.forEach((line,i)=>badge(ctx,line,11+20*i,12));
+    sprites.set(key,sprite);
+    return {key,sprite};
   }
 
-  function paint(items:Placed[],w:number,h:number) {
-    ctx.clearRect(0,0,w,h);
+  function paint() {
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
     hits.length=0;
-    for (const item of items) {
+    const used=new Set<string>();
+    for (const item of placed) {
       if (item.stop) hits.push({area:item.area,stop:item.stop});
-      drawPill(ctx,item.area,item.side,item.ax,item.ay);
-      ctx.fillStyle='white';
-      ctx.shadowColor='#16243255';
-      ctx.shadowBlur=4;
-      ctx.fill();
-      ctx.shadowBlur=0;
-      if (item.text) {
-        ctx.font=item.stop?'bold 12px system-ui':'600 12px system-ui';
-        ctx.fillStyle='#172027';
-        ctx.textAlign='left';
-        ctx.textBaseline='middle';
-        ctx.fillText(item.text,item.area.left+20*item.lines.length+5,item.area.top+12);
-      }
-      item.lines.forEach((line,i)=>badge(ctx,line,item.area.left+11+20*i,item.area.top+12));
+      const {key,sprite}=spriteOf(item);
+      used.add(key);
+      // Whole device pixels keep the lettering sharp.
+      ctx.drawImage(sprite,Math.round((item.area.left-margin)*ratio),Math.round((item.area.top-margin)*ratio));
     }
+    for (const key of sprites.keys()) if (sprites.size>used.size+40 && !used.has(key)) sprites.delete(key);
   }
 
-  function draw(fleet:Vehicle[],now:number,models:Map<string,VehicleFootprint>|undefined,following:string) {
-    if (destroyed) return;
-    const {clientWidth:w,clientHeight:h}=map.getCanvas();
-    if (!w || !h) return;
-    sizeCanvas(w,h,map.getPixelRatio());
+  function draw(fleet:Vehicle[],now:number,models:Models|undefined,following:string) {
+    if (destroyed || !w || !h) return;
 
     const zoom=map.getZoom();
     const center=map.getCenter();
@@ -263,17 +292,13 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
     }
 
     const stationList=visibleStations();
-    const stationKey=stationList.map(s=>s.name).join('|');
     const perfNow=performance.now();
     const moving=map.isMoving();
     const cadence=moving ? 120 : 180;
-    const needLayout=!lastLayout || perfNow-lastLayout>=cadence || following!==lastFollowing ||
-      stationKey!==lastStationKey || (!moving && cameraKey!==lastCamera);
+    const needLayout=!lastLayout || perfNow-lastLayout>=cadence || following!==lastFollowing || stationList!==lastStations;
 
     // Fast path: keep existing label slots anchored smoothly to moving trains and panning maps.
-    if (!needLayout && placed.length) {
-      const trainById=new Map<string,Vehicle>();
-      for (const v of fleet) if (v.rail) trainById.set(v.id,v);
+    if (!needLayout) {
       const updated:Placed[]=[];
       for (const item of placed) {
         let ax=item.ax, ay=item.ay;
@@ -281,11 +306,11 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
           const pt=map.project(item.stop.point as [number,number]);
           ax=pt.x; ay=pt.y;
         } else if (item.trainId) {
-          const v=trainById.get(item.trainId);
-          if (!v) continue;
-          const fp=models?.get(v.id);
-          if (fp) { ax=fp.cx; ay=fp.cy; }
+          const middle=models?.center(item.trainId);
+          if (middle) [ax,ay]=middle;
           else {
+            const v=fleet.find(v=>v.id===item.trainId);
+            if (!v) continue;
             const [lng,lat]=position(v.motion,now);
             const pt=map.project([lng,lat]);
             ax=pt.x; ay=pt.y;
@@ -296,23 +321,25 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
         if (area.right<0 || area.left>w || area.bottom<0 || area.top>h) continue;
         updated.push({...item,ax,ay,area});
       }
-      paint(updated,w,h);
+      placed=updated;
+      paint();
       return;
     }
 
     lastLayout=perfNow;
-    lastCamera=cameraKey;
     lastFollowing=following;
-    lastStationKey=stationKey;
+    lastStations=stationList;
 
     const vehicleBoxes:Box[]=[];
     const trains:{v:Vehicle,fp:VehicleFootprint}[]=[];
+    const footprints=models?.footprints();
     const bearing=map.getBearing();
     for (const v of fleet) {
-      const [lng,lat]=position(v.motion,now);
-      const {x,y}=map.project([lng,lat]);
-      if (x<-40 || x>w+40 || y<-40 || y>h+40) continue;
-      const fp=models ? models.get(v.id) : iconFootprint(v,now,x,y,zoom,bearing);
+      let fp=footprints?.get(v.id);
+      if (!footprints) {
+        const {x,y}=map.project(position(v.motion,now) as [number,number]);
+        if (x>-40 && x<w+40 && y>-40 && y<h+40) fp=iconFootprint(v,now,x,y,zoom,bearing);
+      }
       if (!fp) continue;
       for (const p of fp.parts) vehicleBoxes.push(p);
       if (v.rail) trains.push({v,fp});
@@ -323,9 +350,10 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
     const labelPad=zoom<12 ? 10 : 5;
     const nextPlaced:Placed[]=[];
 
-    // Cache street-symbol checks per camera position and skip them during active pan/zoom.
+    // Cache street-symbol checks per camera position and skip them while the camera moves or follows.
+    const resting=!moving && perfNow-steered>300;
     function hitsStreet(cacheKey:string,area:Box) {
-      if (moving || !streets.length) return false;
+      if (!resting || !streets.length) return false;
       let hit=streetCache.get(cacheKey);
       if (hit===undefined) {
         hit=map.queryRenderedFeatures([[area.left,area.top],[area.right,area.bottom]],{layers:streets}).length>0;
@@ -441,7 +469,7 @@ export function railLabels(map:LibreMap,visibleStations:()=>Stop[],obstacles?:()
     for (const [k,m] of memory) if (perfNow-m.seenAt>15000) memory.delete(k);
 
     placed=nextPlaced;
-    paint(placed,w,h);
+    paint();
   }
 
   function at(x:number,y:number) {

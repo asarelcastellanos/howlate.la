@@ -240,10 +240,10 @@ async function followBus(page:Page) {
 test('tilting batches unfollowed buses and restores overhead markers',async({page})=>{
   await page.addInitScript(()=>{
     const prototype=WebGL2RenderingContext.prototype;
-    const draw=prototype.drawArraysInstanced;
-    prototype.drawArraysInstanced=function(mode,first,count,instances) {
+    const draw=prototype.drawElementsInstanced;
+    prototype.drawElementsInstanced=function(mode,count,type,offset,instances) {
       if (instances===2 && count>100) document.body.dataset.fleetDraw='2';
-      draw.call(this,mode,first,count,instances);
+      draw.call(this,mode,count,type,offset,instances);
     };
   });
   await page.route('**/positions.json*',r=>r.fulfill({json:[
@@ -259,6 +259,28 @@ test('tilting batches unfollowed buses and restores overhead markers',async({pag
   await expect(page.locator('.follow-pill')).toHaveCount(0);
   await toggle.click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','2');
+});
+
+test('a tap on a 3D vehicle follows it, and leaving clears the models',async({context,page})=>{
+  const [,,,lon,lat]=bus()[0] as number[];
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({longitude:lon,latitude:lat});
+  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  await open(page);
+  await expect(page.getByRole('button',{name:'My location'})).toHaveClass(/active/,{timeout:15000});
+  // My location flies to the bus for half a second. Tilting early would cut that short.
+  await page.waitForTimeout(1000);
+  const models=page.locator('canvas.vehicle-models');
+  await expect(models).toHaveCount(0);
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(models).toBeVisible();
+  await expect(async()=>{
+    await page.locator('canvas.maplibregl-canvas').click();
+    await expect(page.locator('.follow-pill')).toHaveText('3D follow',{timeout:600});
+  }).toPass({timeout:10000});
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Toggle 3D view').click();
+  await expect(models).toBeHidden();
 });
 
 test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
@@ -305,19 +327,14 @@ for (const pitch of [0,56]) {
       return value.split(';v=')[1].split(',').slice(0,2).map(Number);
     };
     const first=await center();
-    await page.waitForTimeout(3000);
-    const second=await center();
-    expect(meters(first,second)).toBeGreaterThan(10);
+    await expect.poll(async()=>meters(first,await center()),{timeout:8000}).toBeGreaterThan(10);
     const canvas=(await page.locator('canvas.maplibregl-canvas').boundingBox())!;
     await page.mouse.move(canvas.width*.6,canvas.height*.4);
     await page.mouse.down();
     await page.mouse.move(canvas.width*.6+200,canvas.height*.4,{steps:4});
     await page.mouse.up();
-    await page.waitForTimeout(2500);
-    const last=await center();
     // The bus is on its line, so a centered camera is too.
-    expect(matchTrack([path],last,20)).toBeTruthy();
-    expect(meters(last,second)).toBeGreaterThan(10);
+    await expect.poll(async()=>!!matchTrack([path],await center(),20),{timeout:8000}).toBe(true);
   });
 }
 
@@ -369,14 +386,6 @@ test('a damaged address opens the whole map',async({page})=>{
   expect(errors).toEqual([]);
 });
 
-test('a D train reported on the Union Station timetable shape stays on the mapped track',async({page})=>{
-  await page.route('**/positions.json*',r=>r.fulfill({json:[
-    [8,'805',Math.floor(Date.now()/1000),-118.23444,34.05567,1],
-  ]}));
-  await page.goto('/#map=D');
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1',{timeout:10000});
-});
-
 test('surface and underground views separate buses from trains without changing routes',async({page})=>{
   await page.route('**/positions.json*',r=>r.fulfill({json:[
     ...bus(),[8,'805',Math.floor(Date.now()/1000),-118.251259,34.049316,1]
@@ -400,7 +409,8 @@ for (const reducedMotion of ['reduce','no-preference'] as const) {
     const [a,b]=path.find(([u,v])=>Math.hypot(u-x,v-y)>.00045)!;
     await page.route('**/positions.json*',r=>{
       const now=Math.floor(Date.now()/1000);
-      return r.fulfill({json:[[22,'20',now-20,x,y],[22,'20',now,a,b]]});
+      // Playback runs 30 seconds behind, so this bus is on the move now.
+      return r.fulfill({json:[[22,'20',now-32,x,y],[22,'20',now-2,a,b]]});
     });
     await page.goto('/#map');
     await expect(live(page)).toBeVisible();

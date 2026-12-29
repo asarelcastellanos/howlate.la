@@ -1,5 +1,6 @@
 import { busColor } from './busColor';
-import type { CustomLayerInterface, MercatorCoordinate } from 'maplibre-gl';
+import type { Box, VehicleFootprint } from './trainLabels';
+import type { Map as LibreMap, MercatorCoordinate } from 'maplibre-gl';
 
 export type VehiclePose = {
   id:string;
@@ -35,9 +36,40 @@ function crossNorm(a:Vec3,b:Vec3,c:Vec3):Vec3 {
   return norm(uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx);
 }
 
+type MeshKind = 'train'|'bus'|'sign';
+
+// Neighboring faces repeat most corners. Keep each once, so the GPU shades it once.
+function weld(source:number[]) {
+  const data=new Float32Array(source);
+  // Zero and minus zero are the same corner but differ bit by bit.
+  for(let i=0;i<data.length;i++) data[i]+=0;
+  const bits=new Uint32Array(data.buffer);
+  const index=new Uint16Array(data.length/12);
+  const mask=2**Math.ceil(Math.log2(index.length*2+1))-1;
+  const table=new Int32Array(mask+1).fill(-1);
+  let count=0;
+  for(let v=0;v<index.length;v++) {
+    let hash=0;
+    for(let k=0;k<12;k++) hash=Math.imul(hash^bits[v*12+k],0x9e3779b1)^hash>>>15;
+    let slot=hash&mask;
+    const same=(other:number)=>{
+      for(let k=0;k<12;k++) if(bits[other*12+k]!==bits[v*12+k]) return false;
+      return true;
+    };
+    while(table[slot]>=0 && !same(table[slot])) slot=(slot+1)&mask;
+    if(table[slot]<0) {
+      table[slot]=count;
+      data.copyWithin(count*12,v*12,v*12+12);
+      count++;
+    }
+    index[v]=table[slot];
+  }
+  return {data:data.subarray(0,count*12),index};
+}
+
 // Local coordinates in metres. X points right, Y toward the windshield, Z up.
 // Vertex layout (12 floats): point(3), normal(3), color(4), meta(axleTag, gloss).
-function buildMesh(rail:boolean,line='') {
+function buildMesh(kind:MeshKind,line='') {
   const shadowVerts:number[]=[];
   const bodyVerts:number[]=[];
   // Zero marks the sprung body, 100 the fixed chassis, otherwise the wheel axle Y.
@@ -193,8 +225,8 @@ function buildMesh(rail:boolean,line='') {
     }
   }
 
-  // Sculpted 48-segment 3D wheel with rounded rubber tire, recessed alloy dish,
-  // 5 tapered spokes, and a 32-segment recessed wheelhouse + fender flare.
+  // Sculpted 3D wheel with rounded rubber tire, recessed alloy dish,
+  // 5 tapered spokes, and a recessed wheelhouse + fender flare.
   function busWheel(side:number,axle:number) {
     const zc=.52;
     const tireColor=0x1a222b, treadColor=0x131920, rimColor=0xcbd3db, dishColor=0x8d9aa6, hubColor=0x566473;
@@ -202,7 +234,7 @@ function buildMesh(rail:boolean,line='') {
 
     // Recessed dark wheel well + smooth rounded fender flare on the sprung body.
     axleTag=0;
-    const archSegs=32;
+    const archSegs=16;
     const bx=side*1.283;
     for(let i=0;i<archSegs;i++) {
       const t0=(i/archSegs)*Math.PI, t1=((i+1)/archSegs)*Math.PI;
@@ -234,7 +266,7 @@ function buildMesh(rail:boolean,line='') {
 
     // Rotating 3D tire + alloy rim + 5 sculpted spokes.
     axleTag=axle;
-    const segs=48;
+    const segs=24;
     // Profile along cross-section: [xOffsetFromCenter, radius, normalOutX, normalRad, color, gloss]
     const profile:[number,number,number,number,number,number][]=[
       [0.98, .50, -0.25,  0.97, treadColor, 0.05], // inner tread edge
@@ -309,10 +341,43 @@ function buildMesh(rail:boolean,line='') {
     }
   }
 
+  function finish() {
+    const shadow=weld(shadowVerts), body=weld(bodyVerts);
+    const first=shadow.data.length/12;
+    const data=new Float32Array(shadow.data.length+body.data.length);
+    data.set(shadow.data);
+    data.set(body.data,shadow.data.length);
+    const index=new Uint16Array(shadow.index.length+body.index.length);
+    index.set(shadow.index);
+    body.index.forEach((v,i)=>{ index[shadow.index.length+i]=first+v; });
+    return {data,index,shadowCount:shadow.index.length,bodyCount:body.index.length};
+  }
+
+  if(kind==='sign') {
+    axleTag=0;
+    const digits:Record<string,string>={
+      '0':'75557','1':'26227','2':'71747','3':'71717','4':'55711','5':'74717',
+      '6':'74757','7':'71111','8':'75757','9':'75717','J':'11157','G':'74457'
+    };
+    const label=line.split('/')[0];
+    for(let i=0;i<label.length;i++){
+      const glyph=digits[label[i]];
+      if(!glyph) continue;
+      for(let r=0;r<5;r++) for(let c=0;c<3;c++) {
+        if(Number(glyph[r]) & (4>>c)) {
+          // Rear LED sign + front header sign
+          box((i-(label.length-1)/2)*.48+(c-1)*.12,-6.03,2.50-r*.12,.102,.025,.102,0xffcf50,0);
+          box((i-(label.length-1)/2)*.38+(c-1)*.095,5.94,2.82-r*.095,.082,.025,.082,0xffcf50,0);
+        }
+      }
+    }
+    return finish();
+  }
+
   const paint=-1;
   const glass=0x506778, trim=0x16212c, roof=0xf4f5f2;
 
-  if(rail) {
+  if(kind==='train') {
     const stripe=paint;
     const silver=0xdce2e6, windowCol=0x506778;
     contactShadow(3.05,18.0,.6);
@@ -404,7 +469,7 @@ function buildMesh(rail:boolean,line='') {
         }
       }
     }
-    return { shadowCount: shadowVerts.length/12, bodyCount: bodyVerts.length/12, data: new Float32Array([...shadowVerts,...bodyVerts]) };
+    return finish();
   }
 
   // Soft elliptical contact shadow under bus
@@ -494,24 +559,7 @@ function buildMesh(rail:boolean,line='') {
   for(const z of [1.06,1.27]) box(0,-6.065,z,1.26,.04,.08,0x536270,.3);
   box(0,-6.065,.64,.54,.04,.18,roof,.35);
   box(0,-5.98,1.86,1.76,.06,.82,0x091018,.8);
-
-  const digits:Record<string,string>={
-    '0':'75557','1':'26227','2':'71747','3':'71717','4':'55711','5':'74717',
-    '6':'74757','7':'71111','8':'75757','9':'75717','J':'11157','G':'74457'
-  };
-  const label=line.split('/')[0];
-  for(let i=0;i<label.length;i++){
-    const glyph=digits[label[i]];
-    if(!glyph) continue;
-    for(let r=0;r<5;r++) for(let c=0;c<3;c++) {
-      if(Number(glyph[r]) & (4>>c)) {
-        // Rear LED sign + front header sign
-        box((i-(label.length-1)/2)*.48+(c-1)*.12,-6.03,2.50-r*.12,.102,.025,.102,0xffcf50,0);
-        box((i-(label.length-1)/2)*.38+(c-1)*.095,5.94,2.82-r*.095,.082,.025,.082,0xffcf50,0);
-      }
-    }
-  }
-  return { shadowCount: shadowVerts.length/12, bodyCount: bodyVerts.length/12, data: new Float32Array([...shadowVerts,...bodyVerts]) };
+  return finish();
 }
 
 export function suspension() {
@@ -533,18 +581,13 @@ export function suspension() {
 }
 
 // Test the projected box of each carriage, including the roof in a tilted view.
-function carCorners(m:Float32Array,rail:boolean,x:number,y:number,width:number,height:number) {
+export function hitsCar(m:Float32Array,rail:boolean,x:number,y:number,width:number,height:number) {
   const corners:number[][]=[];
   for(const z of [0,rail?4.3:3.8]) for(const b of [-1,1]) for(const a of [-1,1]) {
     const u=a*(rail?1.55:1.35), v=b*(rail?9:6.2);
     const clip=(i:number)=>m[i]*u+m[i+4]*v+m[i+8]*z+m[i+12];
     corners.push([(1+clip(0)/clip(3))*width/2-x,(1-clip(1)/clip(3))*height/2-y]);
   }
-  return corners;
-}
-
-export function hitsCar(m:Float32Array,rail:boolean,x:number,y:number,width:number,height:number) {
-  const corners=carCorners(m,rail,x,y,width,height);
   // A point outside the convex hull lies beyond a supporting edge.
   for(const [ax,ay] of corners) for(const [bx,by] of corners) {
     const dx=bx-ax,dy=by-ay;
@@ -554,20 +597,35 @@ export function hitsCar(m:Float32Array,rail:boolean,x:number,y:number,width:numb
   return true;
 }
 
-export function vehicleLayer(poses:()=>VehiclePose[]) {
+// Vehicles draw on their own canvas over the map. While the camera rests they can move
+// without the map drawing every street and building again.
+export function vehicleView(map:LibreMap,poses:()=>VehiclePose[]) {
   let program:WebGLProgram;
   // Per instance: clip transform, tunnel mask, suspension, heading, RGBA and outline.
   const stride=28;
   let outline:WebGLUniformLocation|null;
   const lift=suspension();
-  const batches=new Map<string,{vao:WebGLVertexArrayObject,buffer:WebGLBuffer,instances:WebGLBuffer,
-    shadowCount:number,bodyCount:number,values:number[],line:string,edge:boolean}>();
+  type Mesh={buffer:WebGLBuffer,index:WebGLBuffer,shadowCount:number,bodyCount:number,line:string};
+  type Batch={mesh:Mesh,vao:WebGLVertexArrayObject,instances:WebGLBuffer,data:Float32Array<ArrayBuffer>,count:number,edged:number};
+  const meshes=new Map<MeshKind,Mesh>();
+  // Drawn in this order, so the followed vehicle and its sign end up on top.
+  const order=['train','bus','followed-train','followed-bus','sign'] as const;
+  type BatchKey=typeof order[number];
+  const batches=new Map<BatchKey,Batch>();
+  // Entries are reused from frame to frame. Only the first `seen` belong to this one.
   const hits:{id:string,rail:boolean,m:Float32Array,radius:number}[]=[];
+  let seen=0;
   let width=0,height=0,railPriority=0;
+  const paints=new Map<string,Vec3>();
+  function paintOf(color:string) {
+    let rgb=paints.get(color);
+    if(!rgb) paints.set(color,rgb=rgbOf(parseInt(color.slice(1),16)));
+    return rgb;
+  }
   function pick(x:number,y:number) {
     let best=Infinity,id;
-    for(const hit of hits) {
-      const m=hit.m;
+    for(let i=0;i<seen;i++) {
+      const hit=hits[i], m=hit.m;
       const distance=Math.hypot((1+m[12]/m[15])*width/2-x,(1-m[13]/m[15])*height/2-y);
       const score=distance-(hit.rail?railPriority:0);
       if(score<best && distance<hit.radius+5 && hitsCar(m,hit.rail,x,y,width,height)) {
@@ -577,12 +635,35 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
     }
     return id;
   }
-  function batchFor(gl:WebGL2RenderingContext,rail:boolean,line:string) {
-    // Only the selected bus needs a route-specific LED sign.
-    const key=line?'sign':(rail?'train':'bus');
+  const canvas=document.createElement('canvas');
+  canvas.className='vehicle-models';
+  canvas.hidden=true;
+  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  const context=canvas.getContext('webgl2',{antialias:true});
+  if(!context) throw new Error('No WebGL2 for vehicles');
+  const gl=context;
+
+  function meshFor(kind:MeshKind,line:string) {
+    let mesh=meshes.get(kind);
+    if(mesh?.line===line) return mesh;
+    const built=buildMesh(kind,line);
+    mesh=Object.assign(mesh ?? {buffer:gl.createBuffer()!,index:gl.createBuffer()!},
+      {shadowCount:built.shadowCount,bodyCount:built.bodyCount,line});
+    // An index buffer binds to the current vertex array. Leave the last batch's alone.
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,built.data,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,built.index,gl.STATIC_DRAW);
+    meshes.set(kind,mesh);
+    return mesh;
+  }
+  function batchFor(key:BatchKey,line='') {
+    // Only the followed bus shows its route number.
+    const mesh=meshFor(key==='sign' ? 'sign' : key.endsWith('train') ? 'train' : 'bus',line);
     let batch=batches.get(key);
     if(!batch) {
-      const vao=gl.createVertexArray()!,buffer=gl.createBuffer()!,instances=gl.createBuffer()!;
+      const vao=gl.createVertexArray()!,instances=gl.createBuffer()!;
       gl.bindVertexArray(vao);
       function attributes(buffer:WebGLBuffer,start:number,sizes:number[],length:number) {
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
@@ -594,258 +675,299 @@ export function vehicleLayer(poses:()=>VehiclePose[]) {
           offset+=size;
         });
       }
-      attributes(buffer,0,[3,3,4,2],12);
+      attributes(mesh.buffer,0,[3,3,4,2],12);
       attributes(instances,4,[4,4,4,4,2,2,2,4,2],stride);
-      batch={vao,buffer,instances,shadowCount:0,bodyCount:0,values:[],line,edge:false};
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.index);
+      batch={mesh,vao,instances,data:new Float32Array(stride*16),count:0,edged:0};
       batches.set(key,batch);
-    }
-    if(!batch.bodyCount || line!==batch.line) {
-      const built=buildMesh(rail,line);
-      gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
-      gl.bufferData(gl.ARRAY_BUFFER,built.data,gl.STATIC_DRAW);
-      batch.shadowCount=built.shadowCount;
-      batch.bodyCount=built.bodyCount;
-      batch.line=line;
     }
     return batch;
   }
-
-  const layer:CustomLayerInterface={
-    id:'vehicle-model',type:'custom',renderingMode:'3d',
-    onAdd(_,gl) {
-      program=gl.createProgram()!;
-      function compile(type:number,source:string){
-        const shader=gl.createShader(type)!;
-        gl.shaderSource(shader,source);
-        gl.compileShader(shader);
-        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'Shader error');
-        gl.attachShader(program,shader);
-        gl.deleteShader(shader);
-      }
-      compile(gl.VERTEX_SHADER,`#version 300 es
-        layout(location=0) in vec3 point;
-        layout(location=1) in vec3 normal;
-        layout(location=2) in vec4 color;
-        layout(location=3) in vec2 meta;
-        layout(location=4) in mat4 transform;
-        layout(location=8) in vec2 mask;
-        layout(location=9) in vec2 ride;
-        layout(location=10) in vec2 dir;
-        layout(location=11) in vec4 tint;
-        layout(location=12) in vec2 rim;
-        uniform bool outline;
-        out vec3 route;
-        out float cover;
-
-        out vec3 vNormal;
-        out vec4 vColor;
-        out float vGloss;
-        void main(){
-          cover=dot(mask,vec2(point.y,1.0));
-          vec3 p=point;
-          vec3 n=normal;
-          float axle=meta.x;
-          if(axle==0.0) {
-            p.z+=ride.y;
-          } else if(axle<100.0) {
-            vec2 pivot=vec2(axle,.52);
-            float c=cos(ride.x), s=sin(ride.x);
-            mat2 rot=mat2(c,-s,s,c);
-            p.yz=pivot+rot*(p.yz-pivot);
-            n.yz=rot*n.yz;
-          }
-          // Rotate local normal into world (East, North, Up) for consistent daylight shading.
-          vNormal=normalize(vec3(n.x*dir.x+n.y*dir.y, -n.x*dir.y+n.y*dir.x, n.z));
-          route=tint.rgb;
-          vColor=vec4(color.r<0.?route:color.rgb,color.a*tint.a);
-          vGloss=meta.y;
-          if(outline) {
-            if(rim.y>0.) cover=1.;
-            p.xy+=sign(p.xy)*rim.x;
-            p.z+=sign(p.z-1.8)*rim.x;
-          }
-          gl_Position=transform*vec4(p,1.0);
-          // Keep vehicles in front of translucent buildings while
-          // preserving depth between their surfaces and articulated cars.
-          gl_Position.z=mix(-gl_Position.w,gl_Position.z,rim.y>0.?0.12:0.18+min(rim.y,0.)*.03);
-        }`);
-      compile(gl.FRAGMENT_SHADER,`#version 300 es
-        precision mediump float;
-        in vec3 vNormal;
-        in vec4 vColor;
-        in float vGloss;
-        in float cover;
-        in vec3 route;
-        uniform bool outline;
-        out vec4 pixel;
-        void main(){
-          float a=vColor.a;
-          if(outline) {
-            if(cover<0. || vGloss<0.) discard;
-            pixel=vec4(a);
-            return;
-          }
-          if(vGloss<-0.5) {
-            pixel=vec4(vColor.rgb*a,a);
-            return;
-          }
-          vec3 n=normalize(vNormal);
-          vec3 sun=normalize(vec3(0.45,-0.55,0.70));
-          vec3 fill=normalize(vec3(-0.6,0.4,0.45));
-          float diff=max(dot(n,sun),0.0);
-          float bounce=max(dot(n,fill),0.0);
-          float hemi=n.z*0.5+0.5;
-          vec3 ambient=mix(vec3(0.62,0.65,0.70),vec3(0.95,0.97,1.00),hemi);
-          vec3 lit=vColor.rgb*(ambient*0.72 + vec3(1.0,0.98,0.94)*diff*0.36 + vec3(0.84,0.90,0.98)*bounce*0.14);
-          if(distance(vColor.rgb,route)<.001) lit=mix(lit,route,.77);
-          if(vGloss>.8) lit=mix(lit,vColor.rgb,.6);
-          vec3 viewDir=normalize(vec3(0.0,-0.45,0.89));
-          vec3 halfVec=normalize(sun+viewDir);
-          float spec=pow(max(dot(n,halfVec),0.0),28.0)*vGloss*0.28;
-          lit=min(lit+vec3(spec),vec3(1.0));
-          float under=smoothstep(-.16,.16,cover);
-          float value=dot(lit,vec3(.21,.72,.07));
-          vec3 xray=mix(route*.33,route,value);
-          xray+=vec3(.13,.17,.19)*abs(n.z);
-          if(value>.78) xray=mix(xray,vec3(.95,1.,1.),.36);
-          if(max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b))>.32) xray=route;
-          a*=1.-.16*under;
-          pixel=vec4(mix(lit,xray,under)*a,a);
-        }`);
-      gl.linkProgram(program);
-      outline=gl.getUniformLocation(program,"outline");
-      if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'Vehicle shader failed');
-    },
-    render(gl,{defaultProjectionData:{mainMatrix:m}}) {
-      hits.length=0;
-      const vehicles=poses();
-      if(!vehicles.length || !(gl.canvas instanceof HTMLCanvasElement)) return;
-      width=gl.canvas.clientWidth;
-      height=gl.canvas.clientHeight;
-      for(const batch of batches.values()) { batch.values.length=0; batch.edge=false; }
-      gl.useProgram(program);
-      railPriority=Math.min(50,Math.max(0,19-vehicles[0].zoom)*10);
-      gl.disable(gl.CULL_FACE);
-      gl.enable(gl.DEPTH_TEST);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-      for(const vehicle of vehicles) {
-        const rail=!!vehicle.rail;
-        const rgb=rgbOf(parseInt((vehicle.rail || busColor(vehicle.line)).slice(1),16));
-        for(const car of vehicle.cars ?? [vehicle]) {
-          const transform=new Float32Array(16);
-          // Combine the world translation in double precision before sending local vertices to WebGL.
-          const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits()*vehicle.scale;
-          const a=car.heading*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
-          const c=ca*scale, s=sa*scale;
-          for(let i=0;i<4;i++) {
-            transform[i]=(m[i]*c+m[4+i]*s);
-            transform[4+i]=m[i]*s-m[4+i]*c;
-            transform[8+i]=m[8+i]*scale;
-            transform[12+i]=m[12+i]+m[i]*x+m[4+i]*y;
-          }
-          const w=transform[15];
-          const unit=scale*Math.hypot(m[0],m[4])*width/(2*w);
-          const radius=unit*(rail?12:9);
-          if(w<=0 || (Math.abs(transform[12]/w)-1)*width>2*radius ||
-            (Math.abs(transform[13]/w)-1)*height>2*radius) continue;
-          hits.push({id:vehicle.id,rail,m:transform,radius});
-          const line=vehicle.selected && !rail ? vehicle.line : '';
-          const batch=batchFor(gl,rail,line);
-          const d=vehicle.distance;
-          const mask='mask' in car?car.mask:[0,-1];
-          batch.edge ||= vehicle.selected || mask[0]!==0 || mask[1]>0;
-          const bounce=vehicle.selected ? lift(d,rail,vehicle.reduced,performance.now()) :
-            vehicle.reduced?0:rail?.035*Math.sin(d*.28):.058*Math.sin(d*.68);
-          batch.values.push(...transform,...mask,d/.51,bounce,ca,sa,...rgb,vehicle.alpha,
-            (vehicle.selected?2:1.25)/unit,vehicle.selected?1:rail?-1:0);
-        }
-      }
-      for(const batch of batches.values()) {
-        const {vao,instances,values,shadowCount,bodyCount}=batch;
-        if(!values.length) continue;
-        gl.bindVertexArray(vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER,instances);
-        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(values),gl.STREAM_DRAW);
-        const count=values.length/stride;
-        if(batch.edge) {
-          gl.depthMask(false);
-          gl.uniform1i(outline,1);
-          gl.drawArraysInstanced(gl.TRIANGLES,shadowCount,bodyCount,count);
-          gl.uniform1i(outline,0);
-        }
-        if(shadowCount) {
-          gl.depthMask(false);
-          gl.drawArraysInstanced(gl.TRIANGLES,0,shadowCount,count);
-        }
-        gl.depthMask(true);
-        gl.drawArraysInstanced(gl.TRIANGLES,shadowCount,bodyCount,count);
-      }
-      gl.bindVertexArray(null);
-    },
-    onRemove(_,gl) {
-      for(const batch of batches.values()) {
-        gl.deleteVertexArray(batch.vao);
-        gl.deleteBuffer(batch.buffer);
-        gl.deleteBuffer(batch.instances);
-      }
-      batches.clear();
-      gl.deleteProgram(program);
+  // Room for one more vehicle. The ones that need an outline stay at the front, so that pass can stop early.
+  function place(batch:Batch,edge:boolean) {
+    if((batch.count+1)*stride>batch.data.length) {
+      const grown=new Float32Array(batch.data.length*2);
+      grown.set(batch.data);
+      batch.data=grown;
     }
-  };
-  function bounds() {
-    const boxes=new Map<string,{box:{left:number,right:number,top:number,bottom:number},parts:{left:number,right:number,top:number,bottom:number}[],cx:number,cy:number,count:number}>();
-    for (const {id,rail,m} of hits) {
-      const entry=boxes.get(id) ?? {
-        box:{left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity},
-        parts:[],cx:0,cy:0,count:0,
-      };
+    let slot=batch.count++;
+    if(edge) {
+      batch.data.copyWithin(slot*stride,batch.edged*stride,(batch.edged+1)*stride);
+      slot=batch.edged++;
+    }
+    return slot*stride;
+  }
+
+  function setup() {
+    program=gl.createProgram()!;
+    function compile(type:number,source:string){
+      const shader=gl.createShader(type)!;
+      gl.shaderSource(shader,source);
+      gl.compileShader(shader);
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'Shader error');
+      gl.attachShader(program,shader);
+      gl.deleteShader(shader);
+    }
+    compile(gl.VERTEX_SHADER,`#version 300 es
+      layout(location=0) in vec3 point;
+      layout(location=1) in vec3 normal;
+      layout(location=2) in vec4 color;
+      layout(location=3) in vec2 meta;
+      layout(location=4) in mat4 transform;
+      layout(location=8) in vec2 mask;
+      layout(location=9) in vec2 ride;
+      layout(location=10) in vec2 dir;
+      layout(location=11) in vec4 tint;
+      layout(location=12) in vec2 rim;
+      uniform bool outline;
+      out vec3 route;
+      out float cover;
+
+      out vec3 vNormal;
+      out vec4 vColor;
+      out float vGloss;
+      void main(){
+        cover=dot(mask,vec2(point.y,1.0));
+        vec3 p=point;
+        vec3 n=normal;
+        float axle=meta.x;
+        if(axle==0.0) {
+          p.z+=ride.y;
+        } else if(axle<100.0) {
+          vec2 pivot=vec2(axle,.52);
+          float c=cos(ride.x), s=sin(ride.x);
+          mat2 rot=mat2(c,-s,s,c);
+          p.yz=pivot+rot*(p.yz-pivot);
+          n.yz=rot*n.yz;
+        }
+        // Rotate local normal into world (East, North, Up) for consistent daylight shading.
+        vNormal=normalize(vec3(n.x*dir.x+n.y*dir.y, -n.x*dir.y+n.y*dir.x, n.z));
+        route=tint.rgb;
+        vColor=vec4(color.r<0.?route:color.rgb,color.a*tint.a);
+        vGloss=meta.y;
+        if(outline) {
+          if(rim.y>0.) cover=1.;
+          p.xy+=sign(p.xy)*rim.x;
+          p.z+=sign(p.z-1.8)*rim.x;
+        }
+        gl_Position=transform*vec4(p,1.0);
+        // Keep vehicles in front of translucent buildings while
+        // preserving depth between their surfaces and articulated cars.
+        gl_Position.z=mix(-gl_Position.w,gl_Position.z,rim.y>0.?0.12:0.18+min(rim.y,0.)*.03);
+      }`);
+    compile(gl.FRAGMENT_SHADER,`#version 300 es
+      precision mediump float;
+      in vec3 vNormal;
+      in vec4 vColor;
+      in float vGloss;
+      in float cover;
+      in vec3 route;
+      uniform bool outline;
+      out vec4 pixel;
+      void main(){
+        float a=vColor.a;
+        if(outline) {
+          if(cover<0. || vGloss<0.) discard;
+          pixel=vec4(a);
+          return;
+        }
+        if(vGloss<-0.5) {
+          pixel=vec4(vColor.rgb*a,a);
+          return;
+        }
+        vec3 n=normalize(vNormal);
+        vec3 sun=normalize(vec3(0.45,-0.55,0.70));
+        vec3 fill=normalize(vec3(-0.6,0.4,0.45));
+        float diff=max(dot(n,sun),0.0);
+        float bounce=max(dot(n,fill),0.0);
+        float hemi=n.z*0.5+0.5;
+        vec3 ambient=mix(vec3(0.62,0.65,0.70),vec3(0.95,0.97,1.00),hemi);
+        vec3 lit=vColor.rgb*(ambient*0.72 + vec3(1.0,0.98,0.94)*diff*0.36 + vec3(0.84,0.90,0.98)*bounce*0.14);
+        if(distance(vColor.rgb,route)<.001) lit=mix(lit,route,.77);
+        if(vGloss>.8) lit=mix(lit,vColor.rgb,.6);
+        vec3 viewDir=normalize(vec3(0.0,-0.45,0.89));
+        vec3 halfVec=normalize(sun+viewDir);
+        float spec=pow(max(dot(n,halfVec),0.0),28.0)*vGloss*0.28;
+        lit=min(lit+vec3(spec),vec3(1.0));
+        float under=smoothstep(-.16,.16,cover);
+        float value=dot(lit,vec3(.21,.72,.07));
+        vec3 xray=mix(route*.33,route,value);
+        xray+=vec3(.13,.17,.19)*abs(n.z);
+        if(value>.78) xray=mix(xray,vec3(.95,1.,1.),.36);
+        if(max(vColor.r,max(vColor.g,vColor.b))-min(vColor.r,min(vColor.g,vColor.b))>.32) xray=route;
+        a*=1.-.16*under;
+        pixel=vec4(mix(lit,xray,under)*a,a);
+      }`);
+    gl.linkProgram(program);
+    outline=gl.getUniformLocation(program,"outline");
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'Vehicle shader failed');
+  }
+  setup();
+  // A phone can take the graphics context back while the page is in the background.
+  canvas.addEventListener('webglcontextlost',event=>event.preventDefault());
+  canvas.addEventListener('webglcontextrestored',()=>{
+    batches.clear();
+    meshes.clear();
+    setup();
+    draw();
+  });
+
+  function resize() {
+    const {width:w,height:h}=map.getCanvas();
+    canvas.width=w;
+    canvas.height=h;
+    gl.viewport(0,0,w,h);
+    width=w/map.getPixelRatio();
+    height=h/map.getPixelRatio();
+  }
+  map.on('resize',resize);
+  resize();
+  map.getCanvas().after(canvas);
+
+  // The map's own projection, noted each time the map draws.
+  let matrix:ArrayLike<number>|undefined;
+  map.addLayer({id:'vehicle-model',type:'custom',renderingMode:'3d',
+    render(_,{defaultProjectionData:{mainMatrix}}) { matrix=Float64Array.from(mainMatrix); }});
+
+  function draw() {
+    seen=0;
+    if(canvas.hidden || !matrix || gl.isContextLost()) return;
+    const m=matrix;
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    const vehicles=poses();
+    if(!vehicles.length) return;
+    for(const batch of batches.values()) batch.count=batch.edged=0;
+    gl.useProgram(program);
+    railPriority=Math.min(50,Math.max(0,19-vehicles[0].zoom)*10);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    for(const vehicle of vehicles) {
+      const rail=!!vehicle.rail;
+      const rgb=paintOf(vehicle.rail || busColor(vehicle.line));
+      const key:BatchKey=vehicle.selected ? rail?'followed-train':'followed-bus' : rail?'train':'bus';
+      for(const car of vehicle.cars ?? [vehicle]) {
+        const hit=hits[seen] ??= {id:'',rail:false,m:new Float32Array(16),radius:0};
+        const transform=hit.m;
+        // Combine the world translation in double precision before sending local vertices to WebGL.
+        const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits()*vehicle.scale;
+        const a=car.heading*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
+        const c=ca*scale, s=sa*scale;
+        for(let i=0;i<4;i++) {
+          transform[i]=(m[i]*c+m[4+i]*s);
+          transform[4+i]=m[i]*s-m[4+i]*c;
+          transform[8+i]=m[8+i]*scale;
+          transform[12+i]=m[12+i]+m[i]*x+m[4+i]*y;
+        }
+        const w=transform[15];
+        const unit=scale*Math.hypot(m[0],m[4])*width/(2*w);
+        const radius=unit*(rail?12:9);
+        if(w<=0 || (Math.abs(transform[12]/w)-1)*width>2*radius ||
+          (Math.abs(transform[13]/w)-1)*height>2*radius) continue;
+        seen++;
+        hit.id=vehicle.id;
+        hit.rail=rail;
+        hit.radius=radius;
+        const d=vehicle.distance;
+        const mask='mask' in car?car.mask:[0,-1];
+        const bounce=vehicle.selected ? lift(d,rail,vehicle.reduced,performance.now()) :
+          vehicle.reduced?0:rail?.035*Math.sin(d*.28):.058*Math.sin(d*.68);
+        const batch=batchFor(key);
+        const at=place(batch,vehicle.selected || mask[0]!==0 || mask[1]>0), {data}=batch;
+        data.set(transform,at);
+        data.set(mask,at+16);
+        data[at+18]=d/.51;
+        data[at+19]=bounce;
+        data[at+20]=ca;
+        data[at+21]=sa;
+        data.set(rgb,at+22);
+        data[at+25]=vehicle.alpha;
+        data[at+26]=(vehicle.selected?2:1.25)/unit;
+        data[at+27]=vehicle.selected?1:rail?-1:0;
+        if(vehicle.selected && !rail) {
+          const sign=batchFor('sign',vehicle.line);
+          sign.data.set(data.subarray(at,at+stride),place(sign,false));
+        }
+      }
+    }
+    for(const key of order) {
+      const batch=batches.get(key);
+      if(!batch?.count) continue;
+      const {mesh:{shadowCount,bodyCount},vao,instances,data,count,edged}=batch;
+      const body=shadowCount*2;
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,instances);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW,0,count*stride);
+      if(edged) {
+        gl.depthMask(false);
+        gl.uniform1i(outline,1);
+        gl.drawElementsInstanced(gl.TRIANGLES,bodyCount,gl.UNSIGNED_SHORT,body,edged);
+        gl.uniform1i(outline,0);
+      }
+      if(shadowCount) {
+        gl.depthMask(false);
+        gl.drawElementsInstanced(gl.TRIANGLES,shadowCount,gl.UNSIGNED_SHORT,0,count);
+      }
+      gl.depthMask(true);
+      gl.drawElementsInstanced(gl.TRIANGLES,bodyCount,gl.UNSIGNED_SHORT,body,count);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  // Screen boxes along each vehicle, so a diagonal train does not claim an empty square.
+  function footprints() {
+    const result=new Map<string,VehicleFootprint>();
+    for(let i=0;i<seen;i++) {
+      const {id,rail,m}=hits[i];
       const halfW=rail?1.55:1.35, topZ=rail?4.3:3.8;
-      const spans=rail ? [[-9,-3],[-3,3],[3,9]] : [[-6.2,0],[0,6.2]];
-      let validCar=false;
-      for (const [v0,v1] of spans) {
+      const box={left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
+      const parts:Box[]=[];
+      for(const [v0,v1] of rail ? [[-9,-3],[-3,3],[3,9]] : [[-6.2,0],[0,6.2]]) {
         const part={left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
-        let ok=true;
-        for (const z of [0,topZ]) for (const v of [v0,v1]) for (const a of [-1,1]) {
-          const u=a*halfW;
+        let ahead=true;
+        for(const z of [0,topZ]) for(const v of [v0,v1]) for(const u of [-halfW,halfW]) {
           const w=m[3]*u+m[7]*v+m[11]*z+m[15];
-          if (w<=0) { ok=false; break; }
-          const x=(1+(m[0]*u+m[4]*v+m[8]*z+m[12])/w)*width/2;
-          const y=(1-(m[1]*u+m[5]*v+m[9]*z+m[13])/w)*height/2;
-          part.left=Math.min(x,part.left);
-          part.right=Math.max(x,part.right);
-          part.top=Math.min(y,part.top);
-          part.bottom=Math.max(y,part.bottom);
+          if(w<=0) { ahead=false; continue; }
+          grow(part,(1+(m[0]*u+m[4]*v+m[8]*z+m[12])/w)*width/2,(1-(m[1]*u+m[5]*v+m[9]*z+m[13])/w)*height/2);
         }
-        if (!ok || !Number.isFinite(part.left)) continue;
-        validCar=true;
-        entry.parts.push(part);
-        entry.box.left=Math.min(part.left,entry.box.left);
-        entry.box.right=Math.max(part.right,entry.box.right);
-        entry.box.top=Math.min(part.top,entry.box.top);
-        entry.box.bottom=Math.max(part.bottom,entry.box.bottom);
+        if(!ahead) continue;
+        parts.push(part);
+        grow(box,part.left,part.top);
+        grow(box,part.right,part.bottom);
       }
-      if (validCar) {
-        const cz=topZ/2;
-        const cw=m[11]*cz+m[15];
-        if (cw>0) {
-          entry.cx+=(1+(m[8]*cz+m[12])/cw)*width/2;
-          entry.cy+=(1-(m[9]*cz+m[13])/cw)*height/2;
-          entry.count++;
-        }
+      if(!parts.length) continue;
+      const other=result.get(id);
+      if(other) {
+        other.parts.push(...parts);
+        grow(other.box,box.left,box.top);
+        grow(other.box,box.right,box.bottom);
+        continue;
       }
-      if (entry.parts.length) boxes.set(id,entry);
-    }
-    const result=new Map<string,{box:{left:number,right:number,top:number,bottom:number},parts:{left:number,right:number,top:number,bottom:number}[],cx:number,cy:number}>();
-    for (const [id,e] of boxes) {
-      result.set(id,{
-        box:e.box,
-        parts:e.parts,
-        cx:e.count ? e.cx/e.count : (e.box.left+e.box.right)/2,
-        cy:e.count ? e.cy/e.count : (e.box.top+e.box.bottom)/2,
-      });
+      const [cx,cy]=center(id)!;
+      result.set(id,{box,parts,cx,cy});
     }
     return result;
   }
-  return {layer,pick,bounds};
+  function grow(box:Box,x:number,y:number) {
+    box.left=Math.min(box.left,x);
+    box.right=Math.max(box.right,x);
+    box.top=Math.min(box.top,y);
+    box.bottom=Math.max(box.bottom,y);
+  }
+  // The middle of a vehicle on screen, halfway up. A train's two cars share one.
+  function center(id:string):[number,number]|undefined {
+    let x=0,y=0,cars=0;
+    for(let i=0;i<seen;i++) {
+      const {id:other,rail,m}=hits[i];
+      if(other!==id) continue;
+      const z=rail?2.15:1.9, w=m[11]*z+m[15];
+      x+=(1+(m[8]*z+m[12])/w)*width/2;
+      y+=(1-(m[9]*z+m[13])/w)*height/2;
+      cars++;
+    }
+    return cars ? [x/cars,y/cars] : undefined;
+  }
+
+  return {draw,pick,footprints,center,show(shown:boolean) { canvas.hidden=!shown; }};
 }

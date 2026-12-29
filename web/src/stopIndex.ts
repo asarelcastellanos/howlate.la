@@ -58,3 +58,21 @@ export function unpackStops(data:PackedStops) {
     stop:(i:number)=>({point:[xs[i],ys[i]],name:data.names[names[i]],lines:groups[data.s[i]],rail:false}),
   };
 }
+
+// Two markers never overlap. The first one listed keeps its place, so stations go before bus stops.
+export function thinMarkers<T extends {x:number,y:number,r:number}>(markers:T[]) {
+  const cells=new Map<number,T[]>();
+  // Far more columns than a screen has, so each cell gets its own number.
+  const key=(col:number,row:number)=>row*65536+col;
+  return markers.filter(marker=>{
+    const {x,y,r}=marker;
+    const col=Math.floor(x/24),row=Math.floor(y/24);
+    for(let i=col-1;i<=col+1;i++) for(let j=row-1;j<=row+1;j++) {
+      if(cells.get(key(i,j))?.some(p=>Math.hypot(p.x-x,p.y-y)<r+p.r)) return false;
+    }
+    const cell=cells.get(key(col,row));
+    if (cell) cell.push(marker);
+    else cells.set(key(col,row),[marker]);
+    return true;
+  });
+}

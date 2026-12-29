@@ -5,7 +5,7 @@ if (typeof document !== 'undefined') {
   sheet.textContent = rideStyles;
   document.head.append(sheet);
 }
-export { vehicleInfo, stopInfo, railSections } from './details';
+export { vehicleInfo, stopInfo, railSections, tunnelMask } from './details';
 export { stopLayer } from './mapStops';
 export { registerVehicleIcons, vehicleIconName, vehicleSize } from './mapVehicles';
 export { heading, opacity, playing, position, modelScale, trainCars, offset, playbackDelay } from './motion';
