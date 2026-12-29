@@ -6,6 +6,7 @@
 
   import type { Stop } from '../details';
   import type { StopHint } from '../mapStops';
+  import type { Level, Tracks } from '../infrastructure';
   import type { VehiclePose } from '../vehicleModel';
   import City from './City.svelte';
   import type { Vehicle } from '../live';
@@ -36,7 +37,7 @@
   let locationWait = $state('');
   let locationError = $state('');
   let hasLocation = $state(false);
-  let level=$state<import('../infrastructure').Level>('All levels');
+  let level=$state<Level>('All levels');
   let view3d = $state(false);
   let atNetworkLimit = $state(false);
   let waitingForFix = $state(false);
@@ -309,7 +310,6 @@
     let map: Map | undefined;
 
     let tracksReady=false;
-    let stopRefresh=()=>{};
     function routePaint(focus?:string) {
       if (!map) return;
       const bus:number|ExpressionSpecification=focus ? ['case',['==',['get','line'],focus],.8,.08] : 1;
@@ -829,6 +829,7 @@
       });
     }
     async function start(routesLoaded:(paths:VehicleNetwork)=>void) {
+      const tracks:Promise<Tracks|undefined> = fetchJson('/rail-tracks.json').catch(()=>undefined);
       const [lib, runtime, packed, style, alignment] = await Promise.all([
         within(loadEngine(),20000),
         within(loadRuntime(),20000),
@@ -939,16 +940,6 @@
       view.on('sourcedata', event => {
         if (ready && !tracksReady && event.isSourceLoaded && event.sourceId==='trackwork') {
           tracksReady=true;
-          view.getSource<GeoJSONSource>('trackwork')?.getData().then(data=>{
-            if (signal.aborted) return;
-            sectionAt=runtime.railSections(data);
-            sentValues=new Float64Array(0);
-            refresh();
-            stopRefresh();
-            view.triggerRepaint();
-            updateDetails();
-            if (detail && !inspected && openStop) detail=runtime.stopInfo(openStop,sectionAt);
-          });
           routePaint(chasing ? selected?.line : undefined);
         }
         if (basemapNote && event.sourceId === 'openmaptiles' && event.tile) basemapNote = '';
@@ -959,10 +950,17 @@
         runtime.registerVehicleIcons(view);
         status = '';
         ready = true;
-        const stopView = runtime.stopLayer(view,signal,lowPower,()=>full,id=>activeLines.has(id),()=>allEnabled,
+        const stopView = runtime.stopLayer(view,signal,lowPower,tracks,()=>full,id=>activeLines.has(id),()=>allEnabled,
           ()=>level,stop=>stop.lines.some(line=>activeLines.has(line) &&
             (line==='B' || line==='D' || sectionAt?.(line,stop.point,26)?.tunnel)),hint=>stopHint=hint);
-        stopRefresh=stopView.update;
+        tracks.then(data=>{
+          if (!data || signal.aborted) return;
+          sectionAt=runtime.railSections(data);
+          refresh();
+          stopView.update();
+          updateDetails();
+          if (detail && !inspected && openStop) detail=runtime.stopInfo(openStop,sectionAt);
+        });
         updateUserDot();
         updateFollowHalo();
         view.on('movestart', event => {

@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import type { Tracks } from '../src/infrastructure';
 
 for (const width of [375,1280]) {
   test('inspect downtown stops and vehicles at '+width,async({context,page})=>{
@@ -135,8 +137,8 @@ test('every station and train on mapped track has a level, and none is guessed',
   const {stopInfo,vehicleInfo,railSections}=await import('../src/details');
   const {advance,matchTrack}=await import('../src/motion');
   const {default:stations}=await import('../src/stations.json',{with:{type:'json'}});
-  const {default:tracks}=await import('../static/rail-infrastructure.json',{with:{type:'json'}});
-  const sectionAt=railSections(tracks as import('geojson').GeoJSON);
+  const tracks:Tracks=JSON.parse(readFileSync(new URL('../static/rail-tracks.json',import.meta.url),'utf8'));
+  const sectionAt=railSections(tracks);
   const levels=new Map(stations.map(s=>[s.name,stopInfo(s,sectionAt).level]));
   const other=[...levels].filter(([,level])=>level!=='Underground' && level!=='Above ground');
   expect(other).toEqual([['Union Station','A above ground · B, D underground']]);
@@ -148,7 +150,7 @@ test('every station and train on mapped track has a level, and none is guessed',
   }
   const train=(line:string,point:number[])=>({id:'1',line,rail:true,point,color:'',time:1000,
     motion:advance(matchTrack([[point,[point[0]+.00001,point[1]]]],point)!,1000,1000)!});
-  const track=(line:string,kind:string)=>tracks.features.find(f=>f.properties.lines===line && f.properties.kind===kind)!.geometry.coordinates[0] as number[];
+  const track=(line:string,kind:string)=>tracks.features.find(f=>f.properties.lines===line && f.properties.kind===kind)!.geometry.coordinates[0];
   expect(vehicleInfo(train('C',track('C','track')),1000,sectionAt).level).toBe('Above ground');
   expect(vehicleInfo(train('B',track('B','tunnel')),1000,sectionAt).level).toBe('Underground');
   // No track data yet, or a train away from any mapped track.

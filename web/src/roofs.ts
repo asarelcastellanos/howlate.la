@@ -10,6 +10,19 @@ export function roofs(map:Map, visible:()=>Roof[]):CustomLayerInterface {
   let program:WebGLProgram, vao:WebGLVertexArrayObject, buffer:WebGLBuffer;
   let matrix:WebGLUniformLocation|null, profile:WebGLUniformLocation|null;
   let count=0;
+  const arcs=24;
+  const places=new WeakMap<Roof,{x:number,y:number,unit:number,c:number,s:number}>();
+  function placeOf(roof:Roof) {
+    let place=places.get(roof);
+    if (!place) {
+      const [lng,lat,a]=roof.vault;
+      const {x,y}=MercatorCoordinate.fromLngLat([lng,lat]);
+      const unit=new MercatorCoordinate(x,y).meterInMercatorCoordinateUnits();
+      place={x,y,unit,c:Math.cos(a)*unit,s:Math.sin(a)*unit};
+      places.set(roof,place);
+    }
+    return place;
+  }
   const transform=new Float32Array(16);
   return {
     id:'curved-roofs',type:'custom',renderingMode:'3d',
@@ -57,8 +70,8 @@ export function roofs(map:Map, visible:()=>Roof[]):CustomLayerInterface {
       profile=gl.getUniformLocation(program,'profile');
       const data:number[]=[];
       const quad=(a:number[],b:number[],c:number[],d:number[])=>data.push(...a,...b,...c,...a,...c,...d);
-      for(let i=0;i<48;i++){
-        const a=-Math.cos(i*Math.PI/48),b=-Math.cos((i+1)*Math.PI/48);
+      for(let i=0;i<arcs;i++){
+        const a=-Math.cos(i*Math.PI/arcs),b=-Math.cos((i+1)*Math.PI/arcs);
         for (const z of [0,1]) quad([-1,a,z],[1,a,z],[1,b,z],[-1,b,z]);
         for (const x of [-1,1]) quad([x,a,0],[x,b,0],[x,b,1],[x,a,1]);
       }
@@ -77,23 +90,22 @@ export function roofs(map:Map, visible:()=>Roof[]):CustomLayerInterface {
       const zoom=map.getZoom();
       if(zoom<15) return;
       const bounds=map.getBounds();
+      const seen=visible().filter(({vault,portal})=>(!portal || zoom>=16) && bounds.contains([vault[0],vault[1]]));
+      if (!seen.length) return;
       gl.useProgram(program);
       gl.bindVertexArray(vao);
       gl.disable(gl.CULL_FACE);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
-      for(const {vault,portal,lines} of visible()){
-        const [lng,lat,a,length,width,base,rise,skin]=vault;
-        if((portal && zoom<16) || !bounds.contains([lng,lat])) continue;
-        const origin=MercatorCoordinate.fromLngLat([lng,lat]);
-        const unit=origin.meterInMercatorCoordinateUnits();
-        const c=Math.cos(a)*unit,s=Math.sin(a)*unit;
+      for(const roof of seen){
+        const {vault:[,,,length,width,base,rise,skin],portal,lines}=roof;
+        const {x,y,unit,c,s}=placeOf(roof);
         const vertical=lines && !portal ? 1+Math.max(0,18-zoom)/3 : 1;
         for(let i=0;i<4;i++){
           transform[i]=(m[i]*c-m[4+i]*s)*length/2;
           transform[i+4]=(-m[i]*s-m[4+i]*c)*width/2;
           transform[i+8]=m[i+8]*unit*vertical;
-          transform[i+12]=m[i+12]+m[i]*origin.x+m[i+4]*origin.y;
+          transform[i+12]=m[i+12]+m[i]*x+m[i+4]*y;
         }
         gl.uniformMatrix4fv(matrix,false,transform);
         gl.uniform4f(profile,base,rise,skin,portal?1:0);

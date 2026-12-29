@@ -47,7 +47,7 @@ The downtown preview shows rail stations and vehicles. Bus stops are exclusive t
 
 The route generator groups platforms by parent station. It uses Metro’s stop times to list services and shows a destination on rail lines when the line and direction have one distinct scheduled destination (plus multi-branch fallbacks in `src/details.ts`). Bus details show the route corridor. Bus and train icons point along the matched route shape. The compass label follows the displayed position. When the feed gives no direction, the icon still follows the matched shape and its details say "Direction unavailable".
 
-Trains and stations read "Underground" or "Above ground" from the mapped track in `static/rail-infrastructure.json`, the same track the map draws. Above ground covers street, elevated and open-cut track. A station whose lines differ names each one. When a position matches no mapped track, or for buses and bus stops, no level line is shown. Metro documents the [B and D subways](https://www.metro.net/about/project-delivery/tunneling/), so every B and D station reads as underground. The feed supplies no live altitude.
+Trains and stations read "Underground" or "Above ground" from the mapped track in `static/rail-tracks.json`, the same track the map draws. Above ground covers street, elevated and open-cut track. A station whose lines differ names each one. When a position matches no mapped track, or for buses and bus stops, no level line is shown. Metro documents the [B and D subways](https://www.metro.net/about/project-delivery/tunneling/), so every B and D station reads as underground. The feed supplies no live altitude.
 
 ## Snapshot configuration
 
