@@ -7,6 +7,7 @@ import routes from '../src/routes.json' with { type:'json' };
 import { advance, heading, matchTrack, playbackDelay, position } from '../src/motion';
 import data from '../src/mapData.json' with {type:'json'};
 import { mapNetwork, unpackNetwork } from '../src/network';
+import { matchFix, readFix } from '../src/live';
 
 const read = (name:string)=>JSON.parse(readFileSync(new URL('../static/'+name,import.meta.url),'utf8'));
 const packed:PackedStops = read('bus-stops.json');
@@ -178,12 +179,28 @@ test('opposing D trains at the same reported point follow separate tracks',()=>{
   expect(Math.abs(poses[0].point[0]-poses[1].point[0])).toBeGreaterThan(.00005);
 });
 
+test('a D train reported on the Union Station timetable shape is placed on the mapped track',()=>{
+  const {fix}=readFix([8,'805',1000,-118.23444,34.05567,1],1000000)!;
+  const onward=matched.paths.get('D')!.filter((_,i)=>directions.D[i]===1);
+  // Too far from its own track for a plain match.
+  expect(matchTrack(onward,fix.point)).toBeUndefined();
+  expect(onward).toContain(matchFix(matched,fix)!.track.points);
+});
+
+test('without the street file every line keeps its timetable shapes',()=>{
+  const plain=mapNetwork(read('network.json'));
+  expect(plain.paths.size).toBe(114);
+  expect(plain.scheduled.size).toBe(0);
+  const {fix}=readFix([1,'2',1000,-118.27091,34.06576,0],1000000)!;
+  expect(matchFix(plain,fix)).toBeDefined();
+});
+
 test('Sunset buses split around the median and rejoin at both ends',()=>{
   const trips=matched.paths.get('2')!;
   const lanes=[0,1].map(dir=>{
     const path=trips.filter((_,i)=>directions['2'][i]===dir).sort((a,b)=>b.length-a.length)[0];
-    const a=path.findIndex(([x])=>x===-118.3812135);
-    const b=path.findIndex(([x])=>x===-118.3787034);
+    const at=(target:number)=>path.findIndex(([x])=>Math.abs(x-target)<1e-6);
+    const a=at(-118.3812135), b=at(-118.3787034);
     expect(Math.min(a,b)).toBeGreaterThan(0);
     const lane=path.slice(Math.min(a,b),Math.max(a,b)+1);
     const start=advance(matchTrack([lane],lane[0])!,1000,1000)!;

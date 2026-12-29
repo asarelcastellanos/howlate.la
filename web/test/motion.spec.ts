@@ -23,6 +23,15 @@ test('hold doubtful reports, travel around bends and expire',()=>{
   expect(reset.samples).toHaveLength(1);
 });
 
+test('a train placed on another track keeps its buffered reports',()=>{
+  // About 150 meters apart, as when a report first lands on the far track.
+  const near=[[0,0],[0.01,0]], far=[[0,0.00135],[0.01,0.00135]];
+  const first=advance(matchTrack([near],[0.001,0])!,1000,1000)!;
+  const next=advance(matchTrack([far],[0.002,0.00135])!,11000,11000,first)!;
+  expect(next.samples.map(sample=>sample.time)).toEqual([1000,11000]);
+  expect(position(next,36000)[1]).toBeCloseTo(0.00135,8);
+});
+
 test('suppress stop-level GPS drift and smoothly blend heading around turns',()=>{
   const paths = [[[0,0],[0.001,0],[0.001,0.001]]];
   const at = (x:number,y:number)=>matchTrack(paths,[x,y])!;

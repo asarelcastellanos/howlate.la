@@ -86,10 +86,10 @@ export function railSections({features}:Tracks) {
       }
     }
   }
-  return (line:string,[x,y]:number[],radius:3|26|50=3)=>{
+  return (line:string,point:number[],radius:3|26|50=3)=>{
     let best:Section|undefined, error=radius**2;
-    for (const {a,b,section} of cells.get(line+cell(x)+','+cell(y)) ?? []) {
-      const {squared}=project([x,y],a,b);
+    for (const {a,b,section} of cells.get(line+cell(point[0])+','+cell(point[1])) ?? []) {
+      const {squared}=project(point,a,b);
       if (squared>error) continue;
       error=squared;
       best=section;

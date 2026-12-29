@@ -1,6 +1,8 @@
 // Local meters per degree near Los Angeles.
 const east = 92300, north = 110930;
-type Track = {points:number[][], distances:number[]};
+// Segments are searched in groups, each with its own west, south, east and north edge.
+const group = 32;
+type Track = {points:number[][], distances:number[], boxes:Float64Array};
 type Match = {track:Track, distance:number};
 type Sample = {time:number, distance:number};
 export type Motion = Match & {time:number, samples:Sample[]};
@@ -15,25 +17,44 @@ function trackFor(points:number[][]) {
     const [x,y] = points[i], [a,b] = points[i-1];
     distances.push(distances[i-1]+Math.hypot((x-a)*east,(y-b)*north));
   }
-  const track = {points,distances};
+  const boxes = new Float64Array(Math.ceil((points.length-1)/group)*4);
+  for (let i=0;i<boxes.length;i+=4) {
+    let west=Infinity, south=Infinity, right=-Infinity, top=-Infinity;
+    // Neighboring groups share the point where they meet.
+    for (const [x,y] of points.slice(i/4*group,(i/4+1)*group+1)) {
+      west=Math.min(west,x); south=Math.min(south,y); right=Math.max(right,x); top=Math.max(top,y);
+    }
+    boxes.set([west,south,right,top],i);
+  }
+  const track = {points,distances,boxes};
   index.set(points,track);
   return track;
 }
 
-export function matchTrack(paths:number[][][], [x,y]:number[], radius=50) {
+// How far along the segment from a to b the nearest point lies, and its squared distance.
+export function project(point:number[],a:number[],b:number[]) {
+  const dx = (b[0]-a[0])*east, dy = (b[1]-a[1])*north;
+  const u = (point[0]-a[0])*east, v = (point[1]-a[1])*north;
+  const t = Math.min(1,Math.max(0,(dx*u+dy*v)/(dx*dx+dy*dy || 1)));
+  return {along:t*Math.hypot(dx,dy),squared:(u-dx*t)**2+(v-dy*t)**2};
+}
+
+export function matchTrack(paths:number[][][], point:number[], radius=50) {
+  const [x,y] = point;
   let best:Match|undefined;
   let error = radius ** 2;
   for (const points of paths) {
-    const track = trackFor(points);
-    for (let i=1;i<points.length;i++) {
-      const [a,b] = points[i-1];
-      const dx = (points[i][0]-a)*east, dy = (points[i][1]-b)*north;
-      const u = (x-a)*east, v = (y-b)*north;
-      const t = Math.min(1,Math.max(0,(dx*u+dy*v)/(dx*dx+dy*dy || 1)));
-      const squared = (u-dx*t)**2+(v-dy*t)**2;
-      if (squared > error) continue;
-      error = squared;
-      best = {track,distance:track.distances[i-1]+t*Math.hypot(dx,dy)};
+    const track = trackFor(points), {boxes} = track;
+    for (let g=0;g<boxes.length;g+=4) {
+      const outX = Math.max(boxes[g]-x,0,x-boxes[g+2])*east, outY = Math.max(boxes[g+1]-y,0,y-boxes[g+3])*north;
+      if (outX**2+outY**2 > error) continue;
+      const first = g/4*group, last = Math.min(points.length-1,first+group);
+      for (let i=first+1;i<=last;i++) {
+        const {along,squared} = project(point,points[i-1],points[i]);
+        if (squared > error) continue;
+        error = squared;
+        best = {track,distance:track.distances[i-1]+along};
+      }
     }
   }
   return best;
@@ -131,7 +152,8 @@ export function advance(match:Match,time:number,now:number,old?:Motion,maxMeters
       } else {
         // Remap buffered timestamps when a vehicle switches to a different track shape.
         const point = position(old,sample.time+playbackDelay);
-        const mapped = matchTrack([match.track.points],point);
+        // As wide as the widest first match, or a train could not leave the track it is on.
+        const mapped = matchTrack([match.track.points],point,250);
         if (mapped) samples.push({time:sample.time,distance:mapped.distance});
       }
     }

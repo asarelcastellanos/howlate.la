@@ -835,7 +835,8 @@
         within(loadRuntime(),20000),
         fetchJson('/network.json'),
         fetchJson('/map-style.json'),
-        fetchJson('/aligned-network.json').catch(()=>undefined),
+        // The larger file with every street. Without it, vehicles follow the timetable's own shapes.
+        lowPower ? undefined : fetchJson('/aligned-network.json').catch(()=>undefined),
       ]);
       if (signal.aborted) return;
       const {data,paths,scheduled} = runtime.mapNetwork(packed,alignment);
@@ -849,7 +850,7 @@
       style.layers=style.layers.filter((layer:{id:string})=>!layer.id.startsWith('railway_transit'));
       style.sources = {
         ...style.sources,
-        metro: {type:'geojson',data,maxzoom:20,tolerance:0},
+        metro: {type:'geojson',data,maxzoom:18,tolerance:.25},
         'user-location': {type:'geojson',data:{type:'FeatureCollection',features:[]}},
         vehicles: {type:'geojson',data:{type:'FeatureCollection',features:[]}},
       };
