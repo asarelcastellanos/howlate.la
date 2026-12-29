@@ -32,6 +32,11 @@ def lnglat(x, y):
     return [round(x / 92300 - 118, 7), round(y / 110930 + 34, 7)]
 
 
+def track_point(x, y):
+    # The same rounding as corridors.py, so vehicle paths and drawn tracks share points.
+    return [round((x / 92300 - 118) * 1e6) / 1e6, round((y / 110930 + 34) * 1e6) / 1e6]
+
+
 roads, stops, tracks, platforms = [], [], [], []
 highways = {
     "primary",
@@ -81,7 +86,8 @@ for obj in osmium.FileProcessor(pbf).with_locations().with_filter(osmium.filter.
     else:
         tracks.append((LineString(points), lines, underground))
 
-features = []
+structures = []
+roofs = []
 
 
 def add(shape, lines, kind, **props):
@@ -91,22 +97,15 @@ def add(shape, lines, kind, **props):
         for part in shape.geoms:
             add(part, lines, kind, **props)
         return
-    if shape.geom_type == "Polygon":
-        coords = [[lnglat(x, y) for x, y in shape.exterior.coords]]
-        coords.extend([[lnglat(x, y) for x, y in hole.coords] for hole in shape.interiors])
-    else:
-        coords = [lnglat(x, y) for x, y in shape.coords]
-    features.append(
+    coords = [[lnglat(x, y) for x, y in shape.exterior.coords]]
+    coords.extend([[lnglat(x, y) for x, y in hole.coords] for hole in shape.interiors])
+    structures.append(
         dict(
             type="Feature",
             properties=dict(lines=lines, kind=kind, **props),
-            geometry=dict(type=shape.geom_type, coordinates=coords),
+            geometry=dict(type="Polygon", coordinates=coords),
         )
     )
-
-
-for path, lines, underground in tracks:
-    add(path, lines, "tunnel" if underground else "track")
 
 
 # Pair tracks at each transition, keeping the actual rail alignment intact.
@@ -168,19 +167,20 @@ def portal(point, direction, lines, half):
         box(-0.62, -half - 0.8, depth, half + 0.8), direction, origin=(0, 0), use_radians=True
     )
     roof = affinity.translate(roof, x, y)
-    add(
-        roof,
-        lines,
-        "portal",
-        vault=[
-            *lnglat(roof.centroid.x, roof.centroid.y),
-            direction,
-            depth + 0.62,
-            2 * half + 1.6,
-            4.45,
-            2.35,
-            0.56,
-        ],
+    roofs.append(
+        dict(
+            lines=lines,
+            portal=True,
+            vault=[
+                *lnglat(roof.centroid.x, roof.centroid.y),
+                direction,
+                depth + 0.62,
+                2 * half + 1.6,
+                4.45,
+                2.35,
+                0.56,
+            ],
+        )
     )
 
 
@@ -259,12 +259,8 @@ def draw_platform(platform, lines, covered):
                 color="#607986",
             )
         roof = footprint(x, span, width)
-        add(
-            roof,
-            lines,
-            "station-roof",
-            vault=[*lnglat(roof.centroid.x, roof.centroid.y), angle, span, width, 4.58, 0.4, 0.18],
-        )
+        vault = [*lnglat(roof.centroid.x, roof.centroid.y), angle, span, width, 4.58, 0.4, 0.18]
+        roofs.append(dict(lines=lines, vault=vault))
 
 
 for platform, lines, covered in platforms:
@@ -275,26 +271,68 @@ def write(name, data):
     Path("static", name).write_text(json.dumps(data, separators=(",", ":")) + "\n")
 
 
-write("rail-infrastructure.json", dict(type="FeatureCollection", features=features))
+def tunnel_labels(paths, portals):
+    # Keep the words clear of each tunnel mouth, and skip runs too short to hold them.
+    mouths = unary_union([Point(p).buffer(55) for p in portals])
+    for path, lines in paths:
+        clear = path.difference(mouths)
+        for run in getattr(clear, "geoms", [clear]):
+            if run.length >= 25:
+                yield run, lines
+
+
+# Tracks load with the map. Structures wait for street level.
+write(
+    "rail-tracks.json",
+    dict(
+        type="FeatureCollection",
+        features=[
+            dict(
+                type="Feature",
+                properties=dict(lines=lines, kind=kind),
+                geometry=dict(
+                    type="LineString", coordinates=[track_point(x, y) for x, y in path.coords]
+                ),
+            )
+            for path, lines, kind in [
+                *[(path, lines, "tunnel" if tunnel else "track") for path, lines, tunnel in tracks],
+                *[
+                    (run, lines, "label")
+                    for run, lines in tunnel_labels(
+                        [(path, lines) for path, lines, tunnel in tracks if tunnel],
+                        [local(*r["vault"][:2]) for r in roofs if r.get("portal")],
+                    )
+                ],
+            ]
+        ],
+    ),
+)
+write("rail-structures.json", dict(type="FeatureCollection", features=structures, roofs=roofs))
+
+
+def furniture(bearing, shelter, bench, side):
+    # One number a stop, in the order of bus-stops.json. The site unpacks it in infrastructure.ts.
+    return bearing << 4 | bool(shelter) << 3 | bool(bench) << 2 | side + 1
+
+
 # Associate amenities only with a nearby mapped stop, never across an intersection.
 tree = STRtree([s[0] for s in stops])
 streets = STRtree(roads)
 bus = json.loads(Path("static/bus-stops.json").read_text())
 x = y = 0
-points = {}
+points = []
 for dx, dy in zip(bus["x"], bus["y"], strict=True):
     x += dx
     y += dy
-    points[f"{x},{y}"] = Point(local(x / 1e5, y / 1e5))
+    points.append(Point(local(x / 1e5, y / 1e5)))
 
 # Reserve the widest rendered footprint, including clearance at wider zooms.
 # Opposite curbs have opposite normals, independent of OSM way direction.
 obstacles = STRtree([p for p, _, _ in platforms] + [t for t, _, tunnel in tracks if not tunnel])
-points_list = list(points.values())
-poles = STRtree(points_list)
+poles = STRtree(points)
 reserved = {}
-amenities = {}
-for i, (key, point) in enumerate(points.items()):
+amenities = []
+for i, point in enumerate(points):
     stop, shelter, bench = stops[tree.nearest(point)]
     if point.distance(stop) > 10:
         shelter = bench = False
@@ -306,10 +344,10 @@ for i, (key, point) in enumerate(points.items()):
         angle += math.pi
     bearing = round(math.degrees(angle)) % 360
     neighbors = poles.query(point, predicate="dwithin", distance=48)
-    if any(j in reserved and point.distance(points_list[j]) < 3.4 for j in neighbors) or len(
+    if any(j in reserved and point.distance(points[j]) < 3.4 for j in neighbors) or len(
         obstacles.query(point, predicate="dwithin", distance=1.7)
     ):
-        amenities[key] = [bearing, 0, 0, 0]
+        amenities.append(furniture(bearing, 0, 0, 0))
         continue
     reserved[i] = point
     side = 1
@@ -327,7 +365,7 @@ for i, (key, point) in enumerate(points.items()):
             if any(
                 j != i
                 and (
-                    area.distance(points_list[j]) < 1.65
+                    area.distance(points[j]) < 1.65
                     or (j in reserved and area.intersects(reserved[j]))
                 )
                 for j in neighbors
@@ -337,5 +375,5 @@ for i, (key, point) in enumerate(points.items()):
             break
         else:
             shelter = bench = False
-    amenities[key] = [bearing, int(shelter), int(bench), side]
+    amenities.append(furniture(bearing, shelter, bench, side))
 write("stop-furniture.json", amenities)
