@@ -278,10 +278,10 @@ test('a tap on a 3D vehicle follows it, and leaving clears the models',async({co
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({longitude:lon,latitude:lat});
   await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
+  // The camera jumps to the bus, so there is no flight for the tilt to cut short.
+  await page.emulateMedia({reducedMotion:'reduce'});
   await open(page);
   await expect(page.getByRole('button',{name:'Near me'})).toHaveClass(/active/,{timeout:15000});
-  // Near me flies to the bus for half a second. Tilting early would cut that short.
-  await page.waitForTimeout(1000);
   const models=page.locator('canvas.vehicle-models');
   await expect(models).toHaveCount(0);
   await page.getByLabel('Toggle 3D view').click();

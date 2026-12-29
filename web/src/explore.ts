@@ -56,9 +56,9 @@ export function explore(map:Map, {fleet,allowed,still,lowData,steer,show,empty}:
     const now=Date.now();
     return pickVehicle(fleet().filter(allowed),now,still()?Infinity:now+travel,map.getCenter().toArray(),recent,shot);
   };
-  // A still camera only has to know when to move on.
+  // A still camera only has to know when to move on. Data Saver moves it as often as the map redraws there.
   function wait() {
-    if (still()) timer=window.setTimeout(()=>update(performance.now()),500);
+    if (still() || lowData) timer=window.setTimeout(()=>update(performance.now()),still() ? 500 : 50);
     else frame=requestAnimationFrame(update);
   }
   function visit(vehicle:Vehicle, travel:number) {
