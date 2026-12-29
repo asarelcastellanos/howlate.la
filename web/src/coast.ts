@@ -48,8 +48,11 @@ export function guessTrain(stations: Station[]): Guess {
       return start < distance ? [{ time: time - (distance - start) / speed * 1000, distance: start }] : [];
     },
     after({ time, distance }, speed) {
-      if (speed === undefined ? stations.some(s => Math.abs(s.at - distance) < platform) : speed < 1) return [];
-      const next = stations.find(station => station.at > distance + 5);
+      if (speed !== undefined && speed < 1) return [];
+      // A moving train just short of a station still rolls up to it.
+      const short = speed === undefined ? platform : 5;
+      if (stations.some(({ at }) => distance > at - short && distance < at + platform)) return [];
+      const next = stations.find(station => station.at > distance);
       if (!next) return [];
       const cruise = believable(speed === undefined ? next.speed : (speed + next.speed) / 2);
       const brake = Math.min(next.at - distance, cruise ** 2 / (2 * braking));

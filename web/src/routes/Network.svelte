@@ -982,7 +982,8 @@
       }
       const ageSec = Math.max(0, Math.round((Date.now() - vehicle.time) / 1000));
       waitingForFix = Date.now()-vehicle.time>=rt.playbackDelay;
-      signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · ${rt.playing(vehicle.motion,clock()) ? 'Position estimated' : 'Waiting for Metro'}` : '';
+      const estimated = rt.guessed(vehicle.motion,clock()) && Math.abs(rt.offset(vehicle.motion,clock())-vehicle.motion.distance)>1;
+      signalNote = waitingForFix ? `Last GPS ${ageSec}s ago · ${estimated ? 'Position estimated' : 'Waiting for Metro'}` : '';
       const next = rt.vehicleInfo(vehicle,clock(),sectionAt);
       if (next.description!==detail?.description || next.level!==detail.level) detail = next;
       const table = vehicle.trip ? timetables?.cached(vehicle.line) : undefined;

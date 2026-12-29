@@ -187,11 +187,14 @@ export function advance(match:Match,time:number,now:number,old?:Motion,maxMeters
       const mapped = along(sample.distance);
       return mapped===undefined ? [] : [{time:sample.time,distance:mapped}];
     });
-  if (samples.length && samples[samples.length-1].distance-distanceAt(route,start)>lost) samples = [];
+  if (guess && samples.length && samples[samples.length-1].distance-distanceAt(route,start)>lost) samples = [];
+  // Reports that went back take the vehicle back. Otherwise it waits where a guess ran ahead.
+  const back = !directed || distance<previous ||
+    old.samples.some((sample,i)=>i>0 && sample.time>cursor && sample.distance<old.samples[i-1].distance);
   for (const next of [{time:start,distance:distanceAt(route,start)},...route.filter(sample=>sample.time>start)]) {
     const last = samples.at(-1) ?? next;
-    // Wait where a guess ran ahead, and close a gap at a believable speed.
-    const reached = distance<previous ? next.distance : Math.max(last.distance,next.distance);
+    // Close a gap at a believable speed.
+    const reached = back ? next.distance : Math.max(last.distance,next.distance);
     samples.push({time:Math.max(next.time,last.time+Math.abs(reached-last.distance)/catchUp*1000),distance:reached});
   }
   return {...match,distance,first:old.first,time,speed,samples,directed};

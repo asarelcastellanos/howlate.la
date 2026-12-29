@@ -8,7 +8,7 @@ if (typeof document !== 'undefined') {
 export { vehicleInfo, stopInfo, railSections, tunnelMask } from './details';
 export { stopLayer } from './mapStops';
 export { registerVehicleIcons, vehicleIconName, vehicleSize } from './mapVehicles';
-export { heading, opacity, playing, position, modelScale, trainCars, offset, playbackDelay } from './motion';
+export { guessed, heading, opacity, playing, position, modelScale, trainCars, offset, playbackDelay } from './motion';
 export { subscribe } from './live';
 export { mapNetwork } from './network';
 export { explore } from './explore';

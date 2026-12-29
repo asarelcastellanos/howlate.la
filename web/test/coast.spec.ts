@@ -27,6 +27,8 @@ test('a train with a late report runs on, slows and stops at the next station', 
 
 test('only a report takes a train out of a station', () => {
   expect(shown(report(1000, 10, report(1000, 0)), 60)).toBeCloseTo(1000, 3);
+  // One that has just pulled in stays too, even if it stopped a little past the marker.
+  for (const arrived of [1000, 1020]) expect(shown(report(arrived, 10, report(850, 0)), 60)).toBeCloseTo(arrived, 3);
   expect(shown(report(1010, 0), 60)).toBeCloseTo(1010, 3);
 });
 
@@ -54,6 +56,26 @@ test('a late report never makes a vehicle jump, whether the guess ran ahead or f
       last = here;
     }
   }
+});
+
+test('a guess far beyond the next report is dropped', () => {
+  const motion = report(1300, 20, report(1050, 0));
+  expect(shown(motion, 70) - 1350).toBeGreaterThan(400);
+  const next = report(1350, 60, motion, train, 100);
+  expect(shown(next, 70)).toBeLessThan(1600);
+});
+
+test('a vehicle without a direction follows its reports both ways', () => {
+  const plain = (meters: number, second: number, old?: Motion, now = second) =>
+    advance(at(meters), second * 1000, now * 1000, old, 28, false, guessBus)!;
+  // Longer than the distance at which a guess is dropped, but nothing here is a guess.
+  const long = plain(1000, 21, plain(1450, 0));
+  expect(shown(long, 0)).toBeCloseTo(1450, 3);
+  expect(shown(long, 10)).toBeGreaterThan(1200);
+  // It stops while playback is still on its way there.
+  const stopped = plain(800, 20, plain(800, 10, plain(1000, 0)), 35);
+  expect(shown(stopped, 5)).toBeCloseTo(900, 3);
+  expect(shown(stopped, 30)).toBeCloseTo(800, 3);
 });
 
 test('a bus with a late report rolls to a halt instead of stopping dead', () => {
