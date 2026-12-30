@@ -17,7 +17,7 @@ test('the About page is served as HTML and describes itself',async({request})=>{
   const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
   expect(description).toMatch(/^An independent record of how LA Metro/);
   expect(html).toContain(`<meta property="og:description" content="${description}"`);
-  expect(html).toContain('Why this exists');
+  expect(html).toContain('Why I built it');
 });
 
 test('About opens from the homepage and its logo leads back, on desktop and mobile',async({page})=>{

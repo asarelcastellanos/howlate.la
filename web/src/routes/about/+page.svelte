@@ -4,7 +4,7 @@
   import Footer from '../Footer.svelte';
   import '../site.css';
 
-  const summary = 'An independent record of how LA Metro buses and trains run against the timetable, live and over time.';
+  const summary = 'An independent record of how LA Metro buses and trains run against the timetable.';
 </script>
 
 <svelte:head>
@@ -34,36 +34,38 @@
 <main>
   <article>
     <h1>About HowLate.LA</h1>
-    <p>{summary}</p>
+    <p>{summary} The site includes a live map, on-time results by line, published data, and planned commute comparisons.</p>
 
     <section>
-      <h2>Why this exists</h2>
+      <h2>Why I built it</h2>
       <p>I spent my childhood and early adulthood riding public transit, so I know unreliable service well.</p>
-      <p>Transit apps are great at showing where your bus is now, and Metro reports how its system does overall. I wanted an independent record of the days already gone by: how late a line tends to run, at which stops, and at what hour. I built HowLate.LA to share that history with riders, journalists, researchers, and anyone else who wants to look.</p>
+      <p>Transit apps are great at showing where your bus is right now, and LA Metro reports how its system does overall. I wanted an independent public record of the days already gone by: how late a line tends to run, at which stops, and at what hour. I built HowLate.LA to share that history with riders, journalists, researchers, and anyone else who wants to look.</p>
     </section>
 
     <section>
       <h2>How it works</h2>
       <ol>
-        <li>{@render stop(true)}<strong>Record.</strong> Buses and trains report their locations around the clock. HowLate.LA maps them live and saves the reports.</li>
-        <li>{@render stop(true)}<strong>Compare.</strong> HowLate.LA checks each day against that day's timetable. On time means no more than 1 minute early or 5 minutes late at a scheduled stop.</li>
-        <li>{@render stop(false)}<strong>Publish.</strong> New line results come out every morning, free for anyone to use.</li>
+        <li>{@render stop(true)}<strong>Record.</strong> LA Metro buses and trains report their locations around the clock. HowLate.LA maps them live and saves the reports.</li>
+        <li>{@render stop(true)}<strong>Compare.</strong> HowLate.LA checks each day's saved reports against that day's timetable. On time means no more than 1 minute early or 5 minutes late at a scheduled stop.</li>
+        <li>{@render stop(false)}<strong>Publish.</strong> New totals by line, stop, and hour come out every morning. They appear on the line pages, in the published results, and in planned commute comparisons.</li>
       </ol>
     </section>
 
     <section>
-      <h2>What the numbers can't tell you</h2>
-      <p>GPS reports go missing, and some are wrong. Some bus stop times are estimated from the reports before and after. The archive starts in August 2026 and doesn't cover earlier years. These aren't LA Metro's official figures and may differ.</p>
+      <h2>What the record covers</h2>
+      <p>The record starts in August 2026 and shows totals by line, stop, and hour.</p>
+      <p>GPS isn't perfect, so some stops are missed and HowLate.LA estimates some bus stop times from nearby reports. Results can differ from LA Metro's own figures.</p>
     </section>
 
     <section>
-      <h2>Free to use</h2>
-      <p>Published results are free to use, including commercially, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> with credit to HowLate.LA. Live vehicle positions aren't offered for reuse. The code is open source on <a href="https://github.com/asarelcastellanos/howlate.la">GitHub</a>.</p>
+      <h2>Use the data and code</h2>
+      <p>Published results are free to use, including commercially, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> with credit to HowLate.LA. The code is open source on <a href="https://github.com/asarelcastellanos/howlate.la">GitHub</a>.</p>
+      <p>Live vehicle positions and the raw position archive aren't offered for download or reuse. That data belongs to LA Metro, and its <a href="https://developer.metro.net/terms-conditions/">terms</a> limit passing it on.</p>
     </section>
 
     <section>
-      <h2>Who makes it</h2>
-      <p>HowLate.LA is made by <a href="https://asarelcastellanos.com">Asarel Castellanos</a>. It's an independent project, not affiliated with or endorsed by LA Metro.</p>
+      <h2>Who is behind it</h2>
+      <p>I'm <a href="https://asarelcastellanos.com">Asarel Castellanos</a>. HowLate.LA is an independent project, not affiliated with or endorsed by LA Metro.</p>
       <p>Found a mistake or have a question? <a href="https://x.com/asarelathome">Message me on X</a> or <a href="https://github.com/asarelcastellanos/howlate.la/issues">open an issue on GitHub</a>.</p>
     </section>
   </article>
