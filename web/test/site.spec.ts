@@ -113,11 +113,8 @@ test('the About train stops at each station and respects reduced motion',async({
         const trains = [...el.querySelectorAll('.train')].filter(train=>getComputedStyle(train.parentElement!).opacity === '1');
         if (trains.length !== 1) return Infinity;
         const train = trains[0].getBoundingClientRect();
-        const stop = el.children[i];
-        const box = stop.getBoundingClientRect();
-        const circle = getComputedStyle(stop,'::after');
-        const radius = parseFloat(circle.width)/2 + parseFloat(circle.borderLeftWidth);
-        return Math.hypot(train.x+train.width/2-box.x-radius,train.y+train.height/2-box.y-parseFloat(circle.top)-radius);
+        const stop = el.children[i].querySelector('circle')!.getBoundingClientRect();
+        return Math.hypot(train.x+train.width/2-stop.x-stop.width/2,train.y+train.height/2-stop.y-stop.height/2);
       },index)).toBeLessThan(1);
     };
     await atStation(0,0);

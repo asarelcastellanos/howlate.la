@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Train from '../Train.svelte';
   import Header from '../Header.svelte';
   import Footer from '../Footer.svelte';
   import '../site.css';
@@ -14,6 +15,21 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HowLate.LA">
 </svelte:head>
+{#snippet stop(departs:boolean)}
+  <svg class="station" width="18" height="18" aria-hidden="true">
+    <circle cx="9" cy="9" r="7" fill="white" stroke="#22272b" stroke-width="2.6"/>
+  </svg>
+  {#if departs}
+    <span class="segment" aria-hidden="true">
+      <svg class="train" width="18" height="42" fill="var(--ink)">
+        <g transform="translate(9 21) rotate(180) scale(.54)">
+          <Train color="#0072bc"/>
+        </g>
+      </svg>
+    </span>
+  {/if}
+{/snippet}
+
 <Header/>
 <main>
   <article>
@@ -29,9 +45,9 @@
     <section>
       <h2>How it works</h2>
       <ol>
-        <li><span class="segment" aria-hidden="true"><span class="train"></span></span><strong>Record.</strong> Buses and trains report their locations around the clock. HowLate.LA maps them live and saves the reports.</li>
-        <li><span class="segment" aria-hidden="true"><span class="train"></span></span><strong>Compare.</strong> HowLate.LA checks each day against that day's timetable. On time means no more than 1 minute early or 5 minutes late at a scheduled stop.</li>
-        <li><strong>Publish.</strong> New line results come out every morning, free for anyone to use.</li>
+        <li>{@render stop(true)}<strong>Record.</strong> Buses and trains report their locations around the clock. HowLate.LA maps them live and saves the reports.</li>
+        <li>{@render stop(true)}<strong>Compare.</strong> HowLate.LA checks each day against that day's timetable. On time means no more than 1 minute early or 5 minutes late at a scheduled stop.</li>
+        <li>{@render stop(false)}<strong>Publish.</strong> New line results come out every morning, free for anyone to use.</li>
       </ol>
     </section>
 
@@ -66,20 +82,14 @@
   li { position:relative; padding-left:40px }
   li:not(:last-child) { padding-bottom:24px }
   li:not(:last-child)::before {
-    content:""; position:absolute; left:7px; top:.5lh; height:100%; border-left:10px solid var(--ink);
+    content:""; position:absolute; left:9px; top:.5lh; height:100%; width:5.6px;
+    transform:translateX(-50%); background:#0072bc;
   }
-  li::after {
-    content:""; position:absolute; left:0; top:calc(.5lh - 12px);
-    width:18px; height:18px; border:3px solid var(--ink); border-radius:50%; background:white;
-  }
+  .station { position:absolute; left:0; top:calc(.5lh - 9px) }
   .segment {
-    position:absolute; z-index:1; left:0; top:calc(.5lh - 18px); width:24px; height:100%;
-    pointer-events:none;
+    position:absolute; z-index:1; left:0; top:calc(.5lh - 21px); height:100%; pointer-events:none;
   }
-  .train {
-    display:block; height:36px; border:3px solid var(--ink); border-radius:8px;
-    background:#00968c; box-shadow:inset 0 0 0 2px white;
-  }
+  .train { display:block }
   li + li .segment { opacity:0 }
   @media(prefers-reduced-motion:no-preference) {
     @supports (animation-timeline:view()) {
