@@ -96,3 +96,36 @@ test('the 404 page centers its message in the space under the header',async({pag
     expect((heading.y+link.y+link.height)/2,`down at ${view.width}`).toBeCloseTo((header.y+header.height+view.height)/2,0);
   }
 });
+
+test('the About train stops at each station and respects reduced motion',async({page})=>{
+  for (const [width,height] of [[1440,900],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.goto('/about');
+    const list = page.locator('article ol');
+    const {top,bottom} = await list.evaluate(el=>{
+      const box = el.getBoundingClientRect();
+      return {top:box.top+scrollY,bottom:box.bottom+scrollY};
+    });
+    const atStation = async(progress:number,index:number)=>{
+      await page.evaluate(y=>scrollTo(0,y),bottom-height+progress*(height-bottom+top));
+      await expect.poll(()=>list.evaluate((el,i)=>{
+        const trains = [...el.querySelectorAll('.train')].filter(train=>getComputedStyle(train.parentElement!).opacity === '1');
+        if (trains.length !== 1) return Infinity;
+        const train = trains[0].getBoundingClientRect();
+        const stop = el.children[i];
+        const box = stop.getBoundingClientRect();
+        const circle = getComputedStyle(stop,'::after');
+        const radius = parseFloat(circle.width)/2 + parseFloat(circle.borderLeftWidth);
+        return Math.hypot(train.x+train.width/2-box.x-radius,train.y+train.height/2-box.y-parseFloat(circle.top)-radius);
+      },index)).toBeLessThan(1);
+    };
+    await atStation(0,0);
+    await atStation(.525,1);
+    await atStation(.85,2);
+    await atStation(0,0);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await atStation(.525,0);
+    await atStation(.85,0);
+  }
+});
