@@ -6,13 +6,23 @@ export type Direction = {id:number;to:string;n:number;sched:number;all:Score & {
 export type Report = {label:string;first_day:string;last_day:string;directions:Direction[]};
 
 export const count = (n:number) => n.toLocaleString('en-US');
-export const pct = (n:number) => n.toFixed(1)+'%';
-export const shares = (s:Score) => [Math.max(0,100-s.ontime-s.pct5),s.ontime,s.pct5];
+export const pct = (n:number) => Math.round(n)+'%';
+// Apportion whole points by largest remainder. Work in tenths so ties are
+// deterministic even when a source percentage has no exact binary representation.
+export function shares(s:Score){
+  const on=Math.round(s.ontime*10),late=Math.round(s.pct5*10);
+  const values=[1000-on-late,on,late];
+  const out=values.map(v=>Math.floor(v/10));
+  const order=[1,0,2].sort((a,b)=>values[b]%10-values[a]%10);
+  const remaining=100-out.reduce((sum,x)=>sum+x,0);
+  for(const i of order.slice(0,remaining)) out[i]++;
+  return out;
+}
 export const days = 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday'.split(' ');
 export const hour = (h:number) => (h%12||12)+(h%24<12?' am':' pm');
-export const when = (h:number) => days[Math.floor(h/24)]+' at '+hour(h);
+export const when = (h:number) => days[Math.floor(h/24)]+'s at '+hour(h);
 export const date = (s:string) => new Date(s+'T12:00Z').toLocaleDateString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',year:'numeric'});
-export const statement = (s:Score) => pct(s.ontime)+' of timed arrivals were on time.';
+export const statement = (s:Score) => pct(shares(s)[1])+' of timed arrivals were on time.';
 export const delay = (s:number) => {
   const a=Math.abs(s);
   if(a<30) return 'right around the schedule';
@@ -27,8 +37,14 @@ export const labels=['early','on time','late'];
 export function focus(score:Score){
   const values=shares(score);
   const index=values.indexOf(Math.max(...values));
-  return {value:pct(values[index]),label:labels[index],sentence:'of timed arrivals were '+labels[index]+'.',
-    rest:values.map((x,i)=>pct(x)+' '+labels[i]).filter((_,i)=>i!==index).join(', ')};
+  return {value:pct(values[index]),label:labels[index],index};
+}
+// The sentence above a split bar. The bar prints the shares, so this one has no figures.
+export function verdict({ontime,pct5}:Score){
+  const rest=100-ontime-pct5;
+  const most=ontime>50?labels[1]:pct5>50?labels[2]:rest>50?labels[0]:'';
+  if(most) return 'Most timed arrivals were '+most+'.';
+  return (ontime===50?'Half':'Fewer than half')+' of timed arrivals were on time.';
 }
 export function timing(cell:Delay){
   let limit='by the scheduled time';
@@ -42,8 +58,6 @@ export function timing(cell:Delay){
   return 'Typically '+delay(cell.med)+', and 9 in 10 arrive '+limit+'.';
 }
 
-export const colors=['#0069a5','#838889','#b04611'];
-export type Bar={label:string;score?:Score};
 export function groups(stops:Stop[],patterns:string[][]=[]){
   const remaining=new Map(stops.map(s=>[s.id,s]));
   if(!patterns.length) return [{name:'All stops, alphabetical',track:false,items:[...stops].sort((a,b)=>a.name.localeCompare(b.name))}];
@@ -62,8 +76,3 @@ export function groups(stops:Stop[],patterns:string[][]=[]){
   if(remaining.size) result.push({name:'Outside the current timetable',track:false,items:[...remaining.values()]});
   return result;
 }
-export const stopBars=(items:Stop[]):Bar[]=>items.map(s=>({label:s.name,score:s.n>=stopMinimum?s.all:undefined}));
-
-export const ticks = [0,6,12,18,23].map(h=>({
-  position:(h+.5)*100/24, label:h===12?'Noon':hour(h)
-}));

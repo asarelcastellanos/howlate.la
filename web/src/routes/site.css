@@ -328,3 +328,13 @@ main > .preview { margin:0; width:100%; aspect-ratio:1000/580; border-radius:0 0
   .to-map svg { animation:map-invite 2.4s ease-in-out 2 }
 }
 @keyframes map-invite { 50% { transform:translateY(3px) } }
+
+/* Arrival status. Cards read these same properties when rendering an image. */
+:root {
+  --on-time:#2AA148;
+  --on-time-text:#1B7F36;
+  --early:#D67A00;
+  --late:#CC1F1A;
+  --no-data:#6F757B;
+  --no-data-bg:#ECEEF0;
+}
