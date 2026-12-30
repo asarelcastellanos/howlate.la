@@ -60,7 +60,7 @@
     <section>
       <h2>Use the data and code</h2>
       <p>Published results are free to use, including commercially, under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> with credit to HowLate.LA. The code is open source on <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la">GitHub</a>.</p>
-      <p>Live vehicle positions and the raw position archive aren't offered for download or reuse. That data belongs to LA Metro, and its <a target="_blank" rel="noopener" href="https://developer.metro.net/terms-conditions/">terms</a> limit passing it on.</p>
+      <p>Live vehicle positions and the raw archive are not available for download or reuse. Terms from <a target="_blank" rel="noopener" href="https://developer.metro.net/terms-conditions/">LA Metro</a> and <a target="_blank" rel="noopener" href="https://www.goswift.ly/api-license-agreement">Swiftly</a>, which delivers the live feed, restrict redistribution. Caltrans publishes <a target="_blank" rel="noopener" href="https://tides.dds.dot.ca.gov/">historical positions</a> for LA Metro buses and trains, though you need a Google Cloud account to pay for downloads.</p>
     </section>
 
     <section>
