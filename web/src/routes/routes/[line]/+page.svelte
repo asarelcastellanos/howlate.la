@@ -473,6 +473,9 @@
   .wait{height:44px;display:flex;align-items:center;color:#52575d}
   .week-shell{display:grid;grid-template-columns:repeat(7,1fr);height:50px;gap:4px;margin-top:24px}
   .stop-shell{padding-bottom:141px}
+  section.message{display:block;max-width:560px;margin-inline:auto;text-align:center}
+  .message h2{margin:24px 0 16px}
+  section.message>div+div{margin-top:16px}
   .retry{padding:0 22px;background:var(--ink);color:white;text-decoration:none;border-radius:24px}
   .retry:hover{background:#42484e}
   .skeleton .note{color:transparent}
@@ -497,7 +500,7 @@
     section{padding:30px 0}
     section>h2{margin-bottom:28px}
     .pair>div+div{margin-top:22px}
-    .intro>div:first-child,.message>div{text-align:center}
+    .intro>div:first-child{text-align:center}
     .headline em{margin-inline:auto}
     section.skeleton:last-of-type{padding-bottom:238px}
     .stop-shell{padding-bottom:151px}
