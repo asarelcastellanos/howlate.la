@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tick, onDestroy } from 'svelte';
-  import { count, days, focus, colors, shares, labels, pct, type Bar, type Score } from './report';
+  import { ticks, count, days, focus, colors, shares, labels, pct, type Bar, type Score } from './report';
   import Bars from './Bars.svelte';
   type Card = {score:Score;context:string;url:string;n:number;bars:Bar[];index:number};
   let {name, ends, to, dates, r}:{name:string;ends:string;to:string;dates:string;r:{line:string;color:string;rail:boolean}}=$props();
 
   const width=$derived(Math.max(130,r.line.length*46+36));
   let card=$state<Card>(), dialog:HTMLDialogElement, svg=$state<SVGSVGElement>()!;
+  const hourly=$derived(card && days.some(day=>card?.context.startsWith(day+" at ")));
   const lead=$derived(card?focus(card.score):undefined);
   const beside=$derived(120+97*(Math.round(parseFloat(lead?.value??'0'))+'%').length);
   const letter=$derived(/^[A-Z]$/.test(r.line));
@@ -60,9 +61,15 @@
         <g transform="translate(72 396) scale(1.056 1.1)">
           <Bars bars={card.bars} index={card.index}/>
         </g>
-        {#each [card.bars[0].label,card.bars[card.bars.length-1].label] as end,i}
-          <text x={72+i*1056} y="652" font-size="28" font-weight="400" fill="#52575d" text-anchor={i?'end':'start'}>{end}</text>
-        {/each}
+        {#if hourly}
+          {#each ticks as tick}
+            <text x={72+10.56*tick.position} y="652" font-size="28" font-weight="400" fill="#52575d" text-anchor="middle">{tick.label}</text>
+          {/each}
+        {:else}
+          {#each [card.bars[0].label,card.bars[card.bars.length-1].label] as end,i}
+            <text x={72+i*1056} y="652" font-size="28" font-weight="400" fill="#52575d" text-anchor={i?'end':'start'}>{end}</text>
+          {/each}
+        {/if}
         <text x="72" y="722" font-size={Math.min(56,1740/card.context.length)}>{card.context}</text>
         <text x="72" y="856" font-size="148" letter-spacing="-6">{Math.round(parseFloat(lead.value))}%</text>
         <text x={beside} y="789" font-size="49">of timed arrivals</text>
@@ -86,12 +93,20 @@
   {/if}
 </dialog>
 <style>
-  dialog{width:min(95vw,540px,85dvh);height:fit-content;max-height:100dvh;margin:auto;padding:8px 20px 20px;border-radius:16px;color:var(--ink);overflow-wrap:anywhere}
+  dialog{width:min(95vw,540px,85dvh);height:fit-content;max-height:100dvh;margin:auto;padding:8px 16px 10px;border-radius:16px;color:var(--ink);overflow-wrap:anywhere}
   dialog::backdrop{background:#1c202580}
   svg{display:block;width:100%;height:auto}
   button,a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
-  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-  .actions>*{padding:0 20px;border-radius:32px;border:1px solid var(--ink);font-weight:700}
+  .actions{display:flex;gap:8px;margin-top:16px}
+  dialog>button{display:flex;margin:0 0 8px auto;padding:0 14px;border-radius:24px;background:var(--paper);border:1px solid var(--rule)}
+  button,a{justify-content:center}
+  dialog :is(button,a):hover:not(:disabled){background:#edf3f8;color:var(--ink)}
+  dialog :is(button,a):active:not(:disabled){background:var(--rule);transform:translateY(1px)}
+  dialog :is(button,a):focus-visible{outline:3px solid #0072bc;outline-offset:2px}
+  dialog [role=status]{min-height:24px;text-align:center;padding:8px 0 0;font-size:14px}
+  @media(max-width:450px){dialog{padding-inline:12px}.actions{gap:6px;font-size:14px}}
+  @media(max-width:340px){.actions{font-size:13px;gap:4px}}
+  .actions>*{flex:1 1 auto;white-space:nowrap;padding:0 6px;border-radius:32px;border:1px solid var(--ink);font-weight:700}
   .actions>:first-child{background:var(--ink);color:white}
-  .actions>:disabled{opacity:.5}
+  .actions>:disabled{background:var(--rule);color:#52575d;cursor:default;border-color:var(--rule)}
 </style>

@@ -63,3 +63,7 @@ export function groups(stops:Stop[],patterns:string[][]=[]){
   return result;
 }
 export const stopBars=(items:Stop[]):Bar[]=>items.map(s=>({label:s.name,score:s.n>=stopMinimum?s.all:undefined}));
+
+export const ticks = [0,6,12,18,23].map(h=>({
+  position:(h+.5)*100/24, label:h===12?'Noon':hour(h)
+}));

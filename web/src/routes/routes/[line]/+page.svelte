@@ -186,7 +186,7 @@
         </div>
         <div class="answer">
           <h3 class="selected" aria-live="polite">{selected.name}</h3>
-          <p>{selected===lowest?(!query.get('stop')?'Shown first: least on time before the last stop':'Least on time before the last stop'):group.name} · All hours</p>
+          <p>{selected===lowest?(!query.get('stop')?'Shown first: least on time before the last stop':'Least on time before the last stop'):group.name} <span class="together">· All hours</span></p>
           {#if selected.n>=stopMinimum}
             {@render stats(selected.all)}
             {#if /layover/i.test(selected.name)}<p>Layover stop. Check where to board.</p>
@@ -269,7 +269,7 @@
     <section>
       <h2 id="method" tabindex="-1">How we count</h2>
       <div>
-        <p>{data.name} toward {to} · {dates} · Updated every morning</p>
+        <p>{data.name} toward {to} · {dates} <span class="together">· Updated every morning</span></p>
         <p>We timed {count(d.n)} of {count(d.sched)} scheduled arrivals{d.all.est?', including '+count(d.all.est)+' estimated between position reports':''}. We couldn’t time the other {count(d.sched-d.n)}. Missing data doesn’t mean a {data.r.rail?'train':'bus'} didn’t run.</p>
         <details><summary>Why Metro’s figures may differ</summary>
           <p>We check live positions against the timetable at every scheduled stop in Los Angeles time, skipping each trip’s first stop. Metro checks buses at selected timepoints and trains at end-of-line terminals, so our numbers won’t match Metro’s.</p>
@@ -327,11 +327,49 @@
   .columns{position:relative;grid-template-columns:1fr repeat(3,18%);font-size:15px}
   .columns>span:not(:first-of-type){text-align:right}
   .columns .few{grid-column:2/-1}
-  .connected .row>span:first-of-type{padding-left:26px}
   .connected :global(.station){z-index:2;position:absolute;left:0;top:calc(50% - 9px)}
   .connected .row:not(:last-child)::before{content:'';position:absolute;top:50%;left:9px;width:5.6px;height:calc(100% + 1px);transform:translateX(-50%);background:var(--route);z-index:1}
   .row:hover,.rank:hover,summary:hover{background:#edf3f8}
-  .answer h3{margin-top:0;font-size:clamp(22px,2vw,28px)}
+  .answer h3{margin:0;font-size:clamp(26px,3vw,34px)}
+  .answer{display:flex;flex-direction:column;gap:16px;align-items:flex-start}
+  .answer>*:not(.send){width:100%;margin:0}
+  .answer>div>p:first-child,section:last-of-type p:first-child{margin-top:0}
+  .answer .send{margin:0}
+  .together{white-space:nowrap}
+  .answer h3+p,section:last-of-type p:first-child{text-wrap:balance}
+  .controls select:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid #0072bc;outline-offset:3px}
+  .line-report + :global(footer a[href]:active),:global(header:has(+ .line-report) a[href]:active){background:var(--rule)}
+  .line-report + :global(footer a[href]:hover),:global(header:has(+ .line-report) a[href]:hover){text-decoration:underline;text-underline-offset:3px}
+  p,small{ text-wrap:pretty }
+  .line-report{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m2 5 6 6 6-6' fill='none' stroke='%231c2025' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+  select{appearance:none;background:white var(--arrow) no-repeat right 14px center/16px;padding:12px 44px 12px 14px;text-overflow:ellipsis;cursor:pointer}
+  input{padding-inline:14px}
+  select:hover,input:hover{border-color:var(--ink)}
+  select:active,input:active{border-color:#0072bc}
+  @media(forced-colors:active){select{appearance:auto;background-image:none;padding-right:14px}}
+  summary{display:flex;gap:10px;align-items:center;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:'';flex:0 0 16px;height:16px;background:var(--arrow) center/contain no-repeat;transform:rotate(-90deg)}
+  details[open]>summary::before{transform:none}
+  .columns{column-gap:4px;padding:12px 4px;line-height:1.35}
+  div.columns{color:#52575d;font-weight:700}
+  .connected .row>span:first-of-type{padding-left:24px}
+  .row,.rank,summary{border-radius:4px}
+  .action:hover,.links button:hover{text-decoration-thickness:2px}
+  button:active,summary:active{background:#e2e4e6}
+  .send:active{background:var(--ink);transform:translateY(1px)}
+  :global(header:has(+ .line-report) button.menu:hover){background:#edf3f8}
+  :global(header:has(+ .line-report) button.menu:active){background:var(--rule)}
+  .controls label{gap:0;margin:0;max-width:100%}
+  .controls p{margin:0}
+  .explore>div:first-child>label:last-child{margin:16px 0 0}
+  .explore>div:first-child>p{margin:12px 0}
+  .rank:first-of-type{margin-top:8px}
+  .rank+small{margin:12px 0 16px}
+  .explore .answer .stats{margin:0}
+  .answer .stats strong{margin-bottom:4px}
+  .answer details summary{padding-block:10px}
+  .answer div small{margin-top:8px}
   .loading{min-height:100vh}
   .loading div{width:65%;height:48px;background:var(--rule);margin:20px 0;border-radius:8px}
   @media(max-width:800px){
@@ -343,12 +381,24 @@
     .answer p:first-of-type{margin-top:0}
     details{margin-top:4px}
     label{margin:8px 0}
-    .controls label{gap:0}
+
     .overview h2{font-size:28px}
     .ends{font-size:20px}
     section,.overview,.explore{grid-template-columns:1fr;gap:10px;margin-top:16px;padding-top:16px}
-    .controls{display:block;margin-top:10px}
-    .columns{font-size:14px;grid-template-columns:1fr repeat(3,19%)}
+    .controls{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:20px}
+    .answer{gap:12px}
+    .answer h3{font-size:22px}
+    .answer .selected{padding:0}
+    .answer .selected+p{text-wrap:pretty}
+    .answer .selected+p{margin-top:4px}
+    .line-report + :global(footer .foot-col){gap:0}
+    .line-report + :global(footer .foot-col h2){margin-bottom:4px}
+    .line-report + :global(footer .foot-col a){display:inline-flex;align-items:center;min-height:44px}
+    :global(header:has(+ .line-report)){padding:8px 0}
+    :global(header:has(+ .line-report) nav.menu){gap:0;z-index:5}
+    :global(header:has(+ .line-report) button.menu){text-align:right}
+    .columns{font-size:14px;grid-template-columns:1fr repeat(3,19%);padding-inline:0}
+
     .stats{font-size:14px;margin:8px 0}
     .overview .stats{margin-top:0}
     .rank{font-size:15px}
