@@ -1,5 +1,6 @@
 <script lang="ts">
   import Train from '../Train.svelte';
+  import Station from '../Station.svelte';
   import Header from '../Header.svelte';
   import Footer from '../Footer.svelte';
   import '../site.css';
@@ -16,9 +17,7 @@
   <meta property="og:site_name" content="HowLate.LA">
 </svelte:head>
 {#snippet stop(departs:boolean)}
-  <svg class="station" width="18" height="18" aria-hidden="true">
-    <circle cx="9" cy="9" r="7" fill="white" stroke="#22272b" stroke-width="2.6"/>
-  </svg>
+  <Station/>
   {#if departs}
     <span class="segment" aria-hidden="true">
       <svg class="train" width="18" height="42" fill="var(--ink)">
@@ -88,7 +87,7 @@
     content:""; position:absolute; left:9px; top:.5lh; height:100%; width:5.6px;
     transform:translateX(-50%); background:#0072bc;
   }
-  .station { position:absolute; left:0; top:calc(.5lh - 9px) }
+  li :global(.station) { position:absolute; left:0; top:calc(.5lh - 9px) }
   .segment {
     position:absolute; z-index:1; left:0; top:calc(.5lh - 21px); height:100%; pointer-events:none;
   }

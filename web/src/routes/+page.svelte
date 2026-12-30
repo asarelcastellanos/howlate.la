@@ -4,6 +4,7 @@
   import { ArrowDown } from '@lucide/svelte';
   import routes from '../routes.json';
   import Network from './Network.svelte';
+  import Badge from './Badge.svelte';
   import Header from './Header.svelte';
   import Footer from './Footer.svelte';
   import colors from '../busColors.json';
@@ -225,10 +226,6 @@
   <meta property="og:site_name" content="HowLate.LA">
 </svelte:head>
 <svelte:window bind:innerWidth={width}/>
-{#snippet badge(r: typeof routes[number])}
-  <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:r.rail ? ['C','E','K'].includes(r.line) : r.line === 'J'}]}
-    style:--badge={r.color}>{r.line}</b>
-{/snippet}
 <Header bind:menu/>
 <main>
   <div class="landing">
@@ -249,7 +246,7 @@
         {#each matches as r, i}
           <button type="button" role="option" id={'option-' + i} aria-selected={active === i}
             tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => choose(r.line)}>
-            <strong>{@render badge(r)}<span class="sr-only">{label(r.line)}</span></strong>
+            <strong><Badge {r}/><span class="sr-only">{label(r.line)}</span></strong>
             <span>{r.rail ? 'Metro Rail' : description(r.description)}</span>
           </button>
         {/each}
@@ -275,7 +272,7 @@
         <div class="group" aria-hidden={copy !== 1}>
           {#each scroller ? shortcuts : shortcuts.slice(0, 10) as r, i}
             <button type="button" aria-label={label(r.line)} tabindex={copy === 1 && current === i ? 0 : -1}
-              onkeydown={event => moveFocus(event,i)} onclick={() => choose(r.line)}>{@render badge(r)}</button>
+              onkeydown={event => moveFocus(event,i)} onclick={() => choose(r.line)}><Badge {r}/></button>
           {/each}
         </div>
       {/each}

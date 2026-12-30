@@ -4,6 +4,7 @@
   import { buildLoopKeyframes } from '../loop';
   import { BUS_POINTS, DTLA_STATIONS, MAP_FRAME, RAIL_POINTS } from '../downtownMap';
 
+  import Bus from './Bus.svelte';
   import { busColor } from '../busColor';
   let { paused = $bindable(false), reduced, mobile, active = true }: { paused?: boolean; reduced: boolean; mobile: boolean; active?: boolean } = $props();
 
@@ -495,13 +496,7 @@
             {#if route.rail}
               <Train color={route.color} dark={route.line === 'E'}/>
             {:else}
-              <rect x="-12" y="-27" width="24" height="54" rx="8" fill="white"/>
-              <rect x="-9" y="-24" width="18" height="48" rx="5.5" fill={busColor(route.line)}/>
-              <rect x="-7" y="-20" width="14" height="8" rx="3"/>
-              <circle cx="-5.5" cy="-22" r="1.5" fill="white"/>
-              <circle cx="5.5" cy="-22" r="1.5" fill="white"/>
-              <rect x="-5.5" y="-6" width="11" height="14" rx="2.5" fill="white" opacity=".34"/>
-              <rect x="-6" y="16" width="12" height="4" rx="1.5" opacity=".32"/>
+              <Bus color={busColor(route.line)}/>
             {/if}
           </g>
         </g>
