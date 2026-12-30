@@ -63,7 +63,8 @@
 
     <section>
       <h2>Who makes it</h2>
-      <p>Asarel Castellanos makes HowLate.LA, an independent project not affiliated with or endorsed by LA Metro. Found a mistake? <a href="https://github.com/asarelcastellanos/howlate.la/issues">Open an issue on GitHub</a>.</p>
+      <p>HowLate.LA is made by <a href="https://asarelcastellanos.com">Asarel Castellanos</a>. It's an independent project, not affiliated with or endorsed by LA Metro.</p>
+      <p>Found a mistake or have a question? <a href="https://x.com/asarelathome">Message me on X</a> or <a href="https://github.com/asarelcastellanos/howlate.la/issues">open an issue on GitHub</a>.</p>
     </section>
   </article>
 </main>
