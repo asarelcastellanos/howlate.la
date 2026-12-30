@@ -73,3 +73,9 @@ wrangler pages deploy build --project-name howlate-la --branch preview
 ```
 
 Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la` (add `--preview` for preview deployments if configured).
+
+## Line reports
+
+The static build prerenders a page for each key in `src/routes/routes/names.json`. Check new labels, destinations in direction ID order and corridors against Metro’s [schedules](https://www.metro.net/riding/schedules/) and the published line index. The browser follows the current data pointer and loads the selected line and the network comparison. The page and downloadable share images use the same snapshot. A saved link restores the selection against the latest data.
+
+Hourly figures pool all stops in one direction. A stop’s time periods contain delays and the late share only. The server includes only the requested line’s timetable patterns from `src/stopOrder.json`. The main route and longer branches follow schedule order. Short variants and stops outside the current timetable remain in the picker. Without a timetable pattern the list falls back to alphabetical order. The day chart includes all hours, with rankings limited to hours starting from 6 am through 9 pm in Los Angeles.
