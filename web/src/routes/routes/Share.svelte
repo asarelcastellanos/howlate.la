@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Actions from './Actions.svelte';
+  import {X} from '@lucide/svelte';
   import Bus from '../Bus.svelte';
   import Train from '../Train.svelte';
   let drawing:SVGSVGElement;
@@ -8,7 +10,7 @@
   let {name,to,dates,r}:{name:string;to:string;dates:string;r:{line:string;color:string;rail:boolean}}=$props();
   let dialog:HTMLDialogElement,card=$state.raw<Card>(),story=$state(false);
   let file=$state<File>(),status=$state(''),image=$state('');
-  let version=0;
+  let version=$state(0);
   onDestroy(()=>URL.revokeObjectURL(image));
   export function open(value:Card){
     card=value;
@@ -28,17 +30,7 @@
       if(id!==version||!dialog.open)return;
       image=URL.createObjectURL(result);
       file=result;
-    }catch{status='Image unavailable. You can still copy the link.'}
-  }
-  async function send(action:string){
-    if(!card)return;
-    try{
-      if(action==='link'){await navigator.clipboard.writeText(card.url);status='Link copied.'}
-      else if(file&&action==='copy'){
-        await navigator.clipboard.write([new ClipboardItem({'image/png':file})]);
-        status='Image copied.';
-      }else if(file)await navigator.share({files:[file]});
-    }catch(e){if((e as Error).name!=='AbortError')status=action==='link'?card.url:'Try saving the image instead.'}
+    }catch{status='The image couldn’t load. Copy the link or try again.'}
   }
 </script>
 <div hidden>
@@ -50,34 +42,51 @@
 </div>
 <dialog bind:this={dialog} aria-label="Share {name} toward {to}">
   <div class="tools">
-    <button aria-pressed={!story} onclick={()=>prepare(false)}>Post</button>
-    <button aria-pressed={story} onclick={()=>prepare(true)}>Story</button>
-    <button onclick={()=>dialog.close()}>Close</button>
+    <div role="group" aria-label="Image format">
+      <button aria-pressed={!story} onclick={()=>{if(story)prepare(false)}}>Post</button>
+      <button aria-pressed={story} onclick={()=>{if(!story)prepare(true)}}>Story</button>
+    </div>
+    <button aria-label="Close" onclick={()=>dialog.close()}><X size={22}/></button>
   </div>
-  {#if card&&image}
+  {#if status}
+    <div class="problem">{status}<button onclick={()=>prepare(story)}>Retry image</button></div>
+  {:else}
+    <div class={['preview-card',{story}]}>
+    {#if card&&image}
     <img src={image} alt="{name} toward {to}. {card.context} {focus(card.score).value} of timed arrivals were {focus(card.score).label}. {shares(card.score).map((x,i)=>pct(x)+' '+labels[i]).join(', ')}. {count(card.n)} timed arrivals. {dates}"/>
-  {/if}
-  <div class="actions">
-    {#if file&&navigator.canShare?.({files:[file]})}<button onclick={()=>send('share')}>Share</button>{/if}
-    {#if image}<a href={image} download={file?.name}>Save image</a>{/if}
-    {#if file&&typeof navigator.clipboard?.write==='function'&&typeof ClipboardItem!=='undefined'&&(ClipboardItem.supports?.('image/png')??true)}
-      <button onclick={()=>send('copy')}>Copy image</button>
+    {:else}
+      <div class="placeholder" role="status">Preparing image…</div>
     {/if}
-    <button onclick={()=>send('link')}>Copy link</button>
-  </div>
-  <div role="status">{status}</div>
+    </div>
+  {/if}
+  {#if card&&(file||status)}
+    {#key version}<Actions {file} text={card.url}/>{/key}
+  {:else}
+    <div class="reserved"></div>
+  {/if}
 </dialog>
 <style>
-  dialog{width:min(96vw,540px);height:fit-content;max-height:98dvh;margin:auto;padding:12px 16px;border-radius:16px;color:var(--ink);overflow-wrap:anywhere}
+  dialog{width:min(94vw,510px);height:fit-content;max-height:96dvh;margin:auto;padding:16px 20px 20px;border-radius:20px;color:var(--ink);overflow:auto}
   dialog::backdrop{background:#1c202580}
-  img{display:block;width:100%;height:auto;max-height:calc(96dvh - 222px);object-fit:contain}
-  .tools,.actions{display:flex;gap:8px;margin:8px 0}
-  .tools button:last-child{margin-left:auto}
-  .actions{display:grid;grid-template-columns:1fr 1fr}
-  button,a{display:flex;align-items:center;justify-content:center;border-radius:32px;min-height:44px;padding:0 12px;border:1px solid var(--rule)}
-  [aria-pressed=true],.actions > :first-child{background:var(--ink);color:white}
-  :is(button,a):hover:not(:disabled){background:#edf3f8;color:var(--ink)}
-  :is(button,a):active:not(:disabled){background:var(--rule)}
-  .actions > :first-child:nth-last-child(3){grid-column:1/-1}
-  dialog [role=status]{min-height:24px;text-align:center;padding:8px 0 0}
+  .tools,.tools div,.tools button,.placeholder{display:flex;align-items:center;justify-content:center}
+  .tools{justify-content:space-between}
+  .tools div{background:#ebedef;padding:3px;border-radius:12px}
+  button{min-height:44px;min-width:44px;border-radius:9px}
+  .tools div button{width:84px;font-weight:500}
+  .tools div [aria-pressed=true]{background:white;box-shadow:0 1px 4px #1c20252b;font-weight:700}
+  button:hover{background:#edf3f8}
+  .preview-card{width:min(100%,max(110px,(96dvh - 222px - var(--feedback-space,0px))*.8));aspect-ratio:4/5;margin:16px auto;background:var(--paper);border-radius:8px}
+  dialog:has(:global(.feedback)){--feedback-space:170px}
+  .story{aspect-ratio:9/16;width:min(100%,max(72px,(96dvh - 222px - var(--feedback-space,0px))*.5625))}
+  img,.placeholder{display:block;width:100%;height:100%;border-radius:inherit}
+  .placeholder{display:flex;color:#52575d;text-align:center}
+  .reserved{height:96px}
+  .problem{margin:16px 0}
+  .problem button{display:block;text-decoration:underline}
+  @media(max-height:540px) and (min-width:600px){
+    dialog[open]{display:grid;grid-template-columns:42% 1fr;gap:12px 18px;align-items:center;width:min(94vw,740px)}
+    .preview-card{grid-column:1;grid-row:1/4;margin:auto;width:min(100%,(96dvh - 48px)*.8)}
+    .story{width:min(100%,(96dvh - 48px)*.5625)}
+    .tools{grid-column:2}
+  }
 </style>

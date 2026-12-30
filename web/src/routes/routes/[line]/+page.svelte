@@ -6,6 +6,8 @@
   import Footer from '../../Footer.svelte';
   import Badge from '../../Badge.svelte';
   import Station from '../../Station.svelte';
+  import Actions from '../Actions.svelte';
+  import Picker from "../Picker.svelte";
   import Profile from '../Profile.svelte';
   import Split from '../Split.svelte';
   import Share from '../Share.svelte';
@@ -14,7 +16,7 @@
   import type { PageProps } from './$types';
   let { data }:PageProps=$props();
   let report=$state.raw<Report>(), failure=$state(''), retry=$state(0);
-  let share=$state<Share>()!, copied=$state(''), filter=$state('');
+  let share=$state<Share>()!;
   let hourPanel=$state<HTMLDetailsElement>()!;
   let list=$state<HTMLDetailsElement>()!, network=$state<Score>();
   function pick(stop:string,target?:string){return choose({stop,period},target)}
@@ -26,8 +28,7 @@
     const controller=new AbortController();
     const line=data.line;
     void retry;
-    filter='';
-    copied='';
+
     network=undefined;
     report=undefined;
     failure='';
@@ -67,7 +68,6 @@
   const main=$derived(sections.find(g=>g.name==='Main route')?.items??[]);
   const lowest=$derived(main.slice(0,-1).filter(s=>s.n>=stopMinimum&&!/layover/i.test(s.name)).sort((a,b)=>a.all.ontime-b.all.ontime)[0]);
   const selected=$derived(stops.find(s=>s.id===query.get('stop'))??lowest??stops[0]);
-  const filtered=$derived(sections.map(g=>({...g,items:g.items.filter(s=>s.name.toLowerCase().includes(filter.trim().toLowerCase()))})).filter(g=>g.items.length));
   const period=$derived(query.get('period')??'');
   const cell=$derived(period?selected?.cells.find(c=>c.d===period):selected?.all);
   const ranked=$derived(d?.profile.filter(x=>x.n>=minimum&&x.h%24>=6&&x.h%24<22).sort((a,b)=>b.ontime-a.ontime)??[]);
@@ -91,7 +91,13 @@
   const top=$derived(ranked[0]);
   const bottom=$derived(ranked[ranked.length-1]);
   const topDay=$derived(week.filter(w=>w.x&&w.x.n>=minimum).sort((a,b)=>b.x!.ontime-a.x!.ontime)[0]);
-  const hourGroups=parts.map((label,i)=>({label,start:[0,6,9,15,19,22][i],length:[6,3,6,4,3,2][i]}));
+  const hourGroups=parts.map((name,i)=>({name,items:Array.from({length:[6,3,6,4,3,2][i]},(_,j)=>{
+    const time=[0,6,9,15,19,22][i]+j;
+    return {name:hour(time),id:String(time)};
+  })}));
+  const timeGroups=[{name:'Any time',items:[{id:'',name:'All days and hours'}]},...parts.map((name,j)=>({name,items:['wk','sa','su'].map((type,i)=>({
+    id:type+'-'+periods[j],name:['Weekdays','Saturday','Sunday'][i]+', '+ranges[j]
+  }))}))];
   const least=$derived(selected===lowest?'Least on time before the last stop':'');
   const title=$derived(data.name+' on-time record'+' | HowLate.LA');
   const summary=$derived('See how often '+data.name+' runs early, on time or late by direction, stop and hour.');
@@ -105,7 +111,6 @@
   // Stops differ by direction, so only the hour carries over. Within a direction the stop,
   // its time and the hour are kept together, and moving along a strip adds no history.
   async function choose(params:Record<string,string|number>,target?:string){
-    copied='';
     const url=new URL(page.url.href);
     if('hour' in params&&!('day' in params))url.searchParams.delete('day');
     if('dir' in params){url.searchParams.delete('stop');url.searchParams.delete('period')}
@@ -125,11 +130,10 @@
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }
-  async function cite(){
+  function cite(){
     if(!d)return;
     const summaryText=d.n>=minimum?statement(d.all).slice(0,-1)+' ('+count(d.n)+' timed of '+count(d.sched)+' scheduled).':count(d.n)+' timed arrivals of '+count(d.sched)+' scheduled (too few to score).';
-    const citation='HowLate.LA, '+data.name+' toward '+to+', '+dates+'. '+summaryText+' '+link()+' (CC BY 4.0)';
-    try{await navigator.clipboard.writeText(citation);copied='Citation copied.'}catch{copied=citation}
+    return 'HowLate.LA, '+data.name+' toward '+to+', '+dates+'. '+summaryText+' '+link()+' (CC BY 4.0)';
   }
 </script>
 <svelte:head>
@@ -162,9 +166,7 @@
   {:else}
     <section class="intro pair">
       <div>
-        <select aria-label="Direction" value={d.id} onchange={e=>{filter='';choose({dir:e.currentTarget.value})}}>
-          {#each report.directions as x}<option value={x.id}>Toward {destinations[x.id]??x.to}</option>{/each}
-        </select>
+        <Picker inline label="Direction" value={String(d.id)} groups={[{name:'Direction',items:report.directions.map(x=>({id:String(x.id),name:destinations[x.id]??x.to}))}]} onpick={dir=>choose({dir})}/>
         {#if d.n<minimum}
           <h2>Too little data to judge {data.name} yet.</h2>
         {:else}
@@ -186,16 +188,7 @@
         <div id="stop" tabindex="-1">
           <div class="pair">
           <div>
-          <label>At
-            <span class="picker">
-              <span aria-hidden="true">{selected.name}</span>
-            <select aria-label="Stop" value={selected.id} onchange={e=>pick(e.currentTarget.value)}>
-              {#each sections as g}
-                <optgroup label={g.name}>{#each g.items as s}<option value={s.id}>{s.name}</option>{/each}</optgroup>
-              {/each}
-            </select>
-            </span>
-          </label>
+          <Picker label="Stop" value={selected.id} groups={sections} onpick={id=>pick(id)}/>
           {#if selected.n>=stopMinimum}
             <h2 aria-live="polite">{verdict(selected.all)}</h2>
           {/if}
@@ -213,14 +206,7 @@
           {#if selected.n>=stopMinimum}
             <details open={!!period}>
               <summary>Check when you ride</summary>
-              <label>When you ride
-                <select value={period} onchange={e=>choose({stop:selected.id,period:e.currentTarget.value})}>
-                  <option value="">All days and hours</option>
-                  {#each ['wk','sa','su'] as type,i}
-                    {#each periods as part,j}<option value={type+'-'+part}>{['Weekdays','Saturday','Sunday'][i]}, {ranges[j]}</option>{/each}
-                  {/each}
-                </select>
-              </label>
+              <Picker label="When" value={period} groups={timeGroups} onpick={period=>choose({stop:selected.id,period})}/>
               <div aria-live="polite">
                 {#if cell&&n>=stopMinimum}
                   <p>{timing(cell)} {pct(cell.pct5)} ran over 5 minutes late.</p>
@@ -231,7 +217,7 @@
           {/if}
           <details bind:this={list}>
             <summary>Compare stops</summary>
-            {#if lowest&&!filter}
+            {#if lowest}
               <h3>{lowest.name} was least often on time before the last stop on the main route.</h3>
               <p>{pct(shares(lowest.all)[0])} early, {pct(shares(lowest.all)[1])} on time and {pct(shares(lowest.all)[2])} late.</p>
               {#if main.length>=12}
@@ -239,15 +225,14 @@
                 <Profile stops={main} marked={lowest}/>
               {/if}
             {/if}
-            <label>Find a stop<input type="search" bind:value={filter}/></label>
-            {#each filtered as g}
-              <table class={{track:g.track&&!filter}}>
+            {#each sections as g}
+              <table class={{track:g.track}}>
                 <caption>{g.name} toward {to}</caption>
                 <thead><tr><th>Stop</th><th>Early</th><th>On time</th><th>Late</th></tr></thead>
                 <tbody>
                   {#each g.items as s}
                     <tr>
-                      <th scope="row">{#if g.track&&!filter}<Station/>{/if}<button onclick={()=>{list.open=false;filter='';pick(s.id,'stop')}}>{s.name}</button></th>
+                      <th scope="row">{#if g.track}<Station/>{/if}<button onclick={()=>{list.open=false;pick(s.id,'stop')}}>{s.name}</button></th>
                       {#if s.n>=stopMinimum}
                         <td>{pct(shares(s.all)[0])}</td><td>{@render bar(s.all)}</td><td>{pct(shares(s.all)[2])}</td>
                       {:else}<td colspan="3">Not enough data</td>{/if}
@@ -255,7 +240,7 @@
                   {/each}
                 </tbody>
               </table>
-            {:else}<p>No stop matches “{filter}”.</p>{/each}
+            {/each}
           </details>
         </div>
       </section>
@@ -267,11 +252,7 @@
             <h2>Most often on time <em>{when(top.h)}</em>.</h2>
             <p>Least often on time {when(bottom.h)}.</p>
           {:else}<p>Too few hours to rank.</p>{/if}
-          <label class="day">Hour by hour on
-            <select aria-label="Day" value={day} onchange={e=>changeDay(e.currentTarget.value)}>
-              {#each days as name,i}<option value={i}>{name}s</option>{/each}
-            </select>
-          </label>
+          <Picker inline label="Day" value={String(day)} groups={[{name:'Day',items:days.map((name,i)=>({name,id:String(i)}))}]} onpick={changeDay}/>
           </div>
           <div>
           {#if best&&worst&&best!==worst}
@@ -299,13 +280,7 @@
                 {/each}
               </div>
             {/if}
-            <select aria-label="Hour" value={h%24} onchange={e=>choose({hour:day*24+Number(e.currentTarget.value)})}>
-              {#each hourGroups as block}
-                <optgroup label={block.label}>
-                  {#each Array(block.length) as _,i}<option value={block.start+i}>{hour(block.start+i)}</option>{/each}
-                </optgroup>
-              {/each}
-            </select>
+            <Picker label="Hour" value={String(h%24)} groups={hourGroups} onpick={id=>choose({hour:day*24+Number(id)})}/>
             {#if chosen&&chosen.n>=minimum}
               <h3>{when(h)} · {pct(shares(chosen)[1])} on time</h3>
               <Split score={chosen}/>
@@ -359,9 +334,7 @@
           <p>We compare live positions with the timetable at every scheduled arrival. Metro checks buses at selected stops and trains at the end of the line.</p>
           <p>Estimated arrivals fall between position reports. Missing data alone can’t show a cancellation. We need {minimum} timed arrivals per direction or hour and {stopMinimum} per stop or time period.</p>
           <p>Results are published under CC BY 4.0. A saved link opens the latest report.</p>
-          <button onclick={download}>Download JSON</button>
-          <button onclick={cite}>Copy citation</button>
-          <div role="status">{copied}</div>
+          {#key d}<Actions {download} text={cite()??''}/>{/key}
         </details>
       </div>
     </section>
@@ -388,7 +361,6 @@
   #method{margin:0 0 16px}
   section:last-of-type{border:0;padding-bottom:0}
   section>div>:first-child{margin-top:0}
-  .intro select{margin:0}
   .intro h2,#stop h2{margin:16px 0}
   .pair>div{min-width:0}
   .pair>div>:first-child{margin-top:0}
@@ -401,17 +373,11 @@
     .pair h2{font-size:clamp(34px,3.25vw,46px)}
     details[open]{max-width:46rem}
   }
-  label{display:block;font-size:18px;color:#52575d}
-  select,input{display:block;appearance:none;width:100%;min-width:0;max-width:100%;font:inherit;font-size:18px;font-weight:bold;color:var(--ink);padding:12px 42px 12px 12px;min-height:48px;border:1px solid #71777e;border-radius:10px;background:white;margin:8px 0;text-overflow:ellipsis}
-  select{cursor:pointer;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m2 5 6 6 6-6' fill='none' stroke='%231c2025' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center/16px}
-  input:focus-visible{outline:3px solid #0072bc!important}
   button,summary{min-height:44px;cursor:pointer;color:#005e99;text-decoration:underline;text-underline-offset:4px}
   button:hover,summary:hover{text-decoration-thickness:2px}
   button:active,summary:active{background:var(--rule)}
-  select:hover,input:hover{border-color:var(--ink)}
   .send{display:block;color:#52575d;font-weight:700;margin:0}
   .note{font-size:16px;color:#52575d;margin:6px 0}
-  .day{margin-top:18px}
   details{margin-top:12px}
   summary{display:flex;align-items:center;gap:12px;font-weight:700;list-style:none}
   summary::-webkit-details-marker{display:none}
@@ -437,20 +403,11 @@
   .columns i:first-child b{left:0;transform:none}
   .columns i:last-child b{left:auto;right:0;transform:none}
   .ranks{display:grid;justify-items:start;margin:16px 0}
-  button+button:not(.rank){margin-left:12px}
   .intro h2 em{display:block;font-size:1.65em;letter-spacing:-.06em;margin-bottom:8px}
   .intro h2{font-size:clamp(32px,3.3vw,46px)}
-  .intro select,select[aria-label=Day]{display:inline-block;width:auto;max-width:100%;font-weight:700;font-size:clamp(18px,2vw,24px);border:none;border-bottom:2px solid var(--ink);border-radius:0;background-color:transparent;padding-left:0;padding-right:32px;background-position:right 4px center}
-  select[aria-label=Day]{vertical-align:baseline;margin-left:4px;max-width:calc(100% - 34px)}
-  .intro select:hover,select[aria-label=Day]:hover{background-color:#edf3f8}
-  .picker{display:inline-block;vertical-align:middle;position:relative;max-width:calc(100% - 34px);margin-left:4px;padding:12px 32px 12px 0;border-bottom:2px solid var(--ink);color:var(--ink);font-size:clamp(18px,2vw,24px);font-weight:bold}
-  .picker select{position:absolute;inset:0;height:100%;margin:0;color:transparent;background-color:transparent;background-position:right 4px center;border:0;border-radius:0}
-  .picker option,.picker optgroup{color:var(--ink)}
-  .picker:hover{background:#edf3f8}
   .axis span{min-width:0}
   .axis span:first-child{justify-self:start}
   .identity span{font-size:16px}
-  select:focus-visible{outline:3px solid #0072bc;outline-offset:4px}
   .columns .marked{outline:2px solid var(--ink);outline-offset:1px}
   .columns .missing{height:8px;border-bottom:3px solid var(--no-data);background:var(--no-data-bg)}
   .axis{padding:8px 0;font-size:14px;color:#52575d}
@@ -469,7 +426,6 @@
     .pair>div+div{margin-top:22px}
     .intro>div:first-child{text-align:center}
     .columns{height:180px}
-    .intro select{font-size:18px}
     .columns b,.axis{font-size:13px}
     table{font-size:14px}
     th,td{padding:6px 2px}

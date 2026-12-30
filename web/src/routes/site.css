@@ -3,7 +3,7 @@
 body { margin:0; padding:0 5vw }
 button,input,a { font:inherit; color:inherit }
 button,a { cursor:pointer; font-weight:700; background:none; border:none; padding:0; text-decoration:none }
-:focus-visible,form:focus-within { outline:3px solid #0072bc; outline-offset:3px }
+:focus-visible,form:has(:focus-visible) { outline:3px solid #0072bc; outline-offset:3px }
 header,nav,form,.shortcuts { display:flex; align-items:center }
 header { position:relative; justify-content:space-between; padding:18px 0; border-bottom:1px solid var(--rule) }
 header img { display:block; height:36px; width:auto }
@@ -51,9 +51,10 @@ dialog .map { position:absolute; inset:0; background:#fafaf9 }
 }
 
 input::placeholder { color:#626970 }
-#routes { position:absolute; z-index:2; top:calc(100% + 8px); left:0; right:0; border:1px solid var(--rule); border-radius:12px; padding:5px; background:white; box-shadow:0 10px 30px #1c20251a }
+#routes { position:absolute; z-index:2; top:calc(100% + 8px); left:0; right:0 }
+#routes,.choice-panel { border:1px solid var(--rule); border-radius:12px; padding:5px; background:white; box-shadow:0 10px 30px #1c20251a }
 #routes button { display:flex; gap:12px; align-items:center; text-align:left; width:100%; padding:10px 14px; min-height:64px; border-radius:7px }
-#routes button:hover,#routes [aria-selected=true] { background:#edf3f8 }
+#routes button:hover,#routes [aria-selected=true],.choice-panel .active { background:#edf3f8 }
 #routes strong { min-width:44px }
 #routes:has(.combined) strong { min-width:84px }
 #routes span { font-size:clamp(16px,1.4vw,21px); font-weight:500; line-height:1.35; color:#52575d; overflow-wrap:anywhere }
@@ -257,7 +258,8 @@ main { display:block; padding:0; }
   .landing p { margin:18px auto 24px }
 }
 
-main { overflow:clip; margin-inline:0; isolation:isolate }
+main:has(> .preview) { overflow:clip }
+main { margin-inline:0; isolation:isolate }
 main > .preview { margin:0; width:100%; aspect-ratio:1000/580; border-radius:0 0 18px 18px }
 .city { mask-image:linear-gradient(transparent,black 24%) }
 .preview dialog:not(.full) .gps { top:auto; bottom:9px; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:12px; font-weight:500; color:#555b61; padding:3px 9px; box-shadow:none; background:#fafaf9ed }
@@ -281,7 +283,7 @@ main > .preview { margin:0; width:100%; aspect-ratio:1000/580; border-radius:0 0
   background:white; border:1.5px solid #82888f; border-radius:16px; text-align:left;
 }
 .finder:hover { border-color:var(--ink) }
-.finder:has(input:focus) { outline:3px solid #0072bc; outline-offset:3px }
+.finder:has(input:focus-visible) { outline:3px solid #0072bc; outline-offset:3px }
 .finder form {
   position:static; flex:1; min-width:0; height:80px; gap:12px; padding:0;
   border:none; background:none; outline:none; font-size:clamp(16px,1.4vw,21px);

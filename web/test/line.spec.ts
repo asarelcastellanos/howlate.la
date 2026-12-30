@@ -21,34 +21,39 @@ async function mock(page:Page,mode='normal'){
   });
   await page.goto('/routes/720');
 }
+const trigger=(page:Page,label:string)=>page.getByRole('button',{name:new RegExp('^'+label+',')});
+async function pick(page:Page,label:string,name:string){
+  await trigger(page,label).click();
+  await page.getByRole('option',{name,exact:true}).click();
+}
 test('direction, stop and time survive history and reload',async({page})=>{
   await mock(page);
   await expect(page.locator('.intro h2')).toBeVisible();
-  const controls=page.locator('main select');
-  await controls.nth(0).selectOption('1');
-  await controls.nth(1).selectOption('3120');
+  const directions=page.getByRole('radiogroup',{name:'Direction'}).getByRole('radio');
+  await directions.nth(1).click();
+  await pick(page,'Stop','Second');
   await page.getByText('Check when you ride').click();
-  await controls.nth(2).selectOption('wk-am');
+  await pick(page,'When','Weekdays, 6 to 9 am');
   await expect(page.getByText(/19% ran over 5 minutes late/)).toBeVisible();
   await page.reload();
-  await expect(controls.nth(2)).toHaveValue('wk-am');
+  await expect(trigger(page,'When')).toContainText('Weekdays, 6 to 9 am');
   await page.goBack();
-  await expect(controls.nth(0)).toHaveValue('0');
+  await expect(directions.nth(0)).toBeChecked();
   await page.goForward();
-  await expect(controls.nth(0)).toHaveValue('1');
-  await expect(controls.nth(2)).toHaveValue('wk-am');
+  await expect(directions.nth(1)).toBeChecked();
+  await expect(trigger(page,'When')).toContainText('Weekdays, 6 to 9 am');
 });
 test('choosing an hour keeps the stop and adds no history',async({page})=>{
   await mock(page);
-  await page.getByLabel('Stop',{exact:true}).selectOption('3120');
-  await page.getByLabel('Day',{exact:true}).selectOption('1');
-  await expect(page.getByLabel('Hour',{exact:true})).toBeHidden();
+  await pick(page,'Stop','Second');
+  await page.getByRole('radio',{name:'Tuesday'}).click();
+  await expect(trigger(page,'Hour')).toBeHidden();
   await expect(page).toHaveURL(/day=1/);
   await expect(page).not.toHaveURL(/hour=/);
   await page.getByText('Check one hour').click();
-  await page.getByLabel('Day',{exact:true}).selectOption('0');
+  await page.getByRole('radio',{name:'Monday'}).click();
   const entries=await page.evaluate(()=>history.length);
-  await page.getByLabel('Hour',{exact:true}).selectOption('9');
+  await pick(page,'Hour','9 am');
   await expect(page).toHaveURL(/hour=9/);
   await expect(page).toHaveURL(/stop=3120/);
   expect(await page.evaluate(()=>history.length)).toBe(entries);
@@ -56,8 +61,8 @@ test('choosing an hour keeps the stop and adds no history',async({page})=>{
 test('share a stop and export its preview',async({page,context})=>{
   await context.grantPermissions(['clipboard-write','clipboard-read']);
   await mock(page);
-  await page.getByLabel('Stop',{exact:true}).selectOption('3120');
-  await expect(page.locator('main select').nth(1)).toHaveValue('3120');
+  await pick(page,'Stop','Second');
+  await expect(trigger(page,'Stop')).toContainText('Second');
   await page.getByText('Check when you ride').click();
   await page.getByText('Share this stop',{exact:true}).click();
   const download=page.waitForEvent('download');
@@ -72,9 +77,9 @@ test('share a stop and export its preview',async({page,context})=>{
   await expect(page.locator('dialog img')).toHaveJSProperty('naturalWidth',1080);
   await expect(page.locator('dialog img')).toHaveJSProperty('naturalHeight',1920);
   await page.getByText('Copy link').click();
-  await expect(page.getByText('Link copied.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Copied',exact:true})).toBeVisible();
   await page.goto(await page.evaluate(()=>navigator.clipboard.readText()));
-  await expect(page.locator('main select').nth(1)).toHaveValue('3120');
+  await expect(trigger(page,'Stop')).toContainText('Second');
 });
 test('retry after a failed request',async({page})=>{
   await mock(page,'fail');
@@ -99,7 +104,7 @@ test('daylight rankings and keyboard hour changes',async({page})=>{
   await expect(page.getByText(/Across all Metro buses/)).toBeVisible();
   await page.locator('.rank').first().click();
   await expect(page).toHaveURL(/hour=32/);
-  await page.getByLabel('Hour',{exact:true}).selectOption('9');
+  await pick(page,'Hour','9 am');
   await expect(page).toHaveURL(/hour=33/);
   await expect(page.getByText(/No timed arrivals at this hour/)).toBeVisible();
 });
@@ -124,3 +129,102 @@ test('native sharing sends just the prepared image',async({page})=>{
   await page.getByRole('button',{name:'Share',exact:true}).click();
   await expect(page.locator('body')).toHaveAttribute('data-payload','files image/png');
 });
+
+test('search, keyboard selection and dismissal preserve focus',async({page})=>{
+  await mock(page);
+  const stop=trigger(page,'Stop');
+  await stop.press('Enter');
+  const search=page.getByRole('combobox');
+  await search.fill('sec');
+  await search.press('Enter');
+  await expect(stop).toContainText('Second');
+  await expect(stop).toBeFocused();
+  await stop.press('End');
+  await search.press('Home');
+  await search.press('ArrowDown');
+  await search.press('Escape');
+  await expect(stop).toBeFocused();
+  await expect(stop).toHaveAttribute('aria-expanded','false');
+  await stop.click();
+  await page.locator('h1').click();
+  await expect(search).toBeHidden();
+});
+
+test('line and About controls have room for keyboard focus',async({page})=>{
+  await mock(page);
+  await expect(trigger(page,'Stop')).toBeVisible();
+  for(const path of ['/routes/720','/about']){
+    if(path==='/about')await page.goto(path);
+    await page.locator('details').evaluateAll(ds=>ds.forEach(d=>d.setAttribute("open","")));
+    await page.keyboard.press('Tab');
+    for(const width of [320,390,768,1440]){
+      await page.setViewportSize({width,height:844});
+      const failures=await page.evaluate(()=>{
+        const errors:string[]=[];
+        if(document.documentElement.scrollWidth>innerWidth)errors.push('horizontal scroll');
+        for(const el of document.querySelectorAll<HTMLElement>('a[href],button,summary,input,[tabindex="0"]')){
+          if(!el.checkVisibility()||el.matches(':disabled'))continue;
+          el.focus({preventScroll:true});
+          const css=getComputedStyle(el);
+          const gap=parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset);
+          const r=el.getBoundingClientRect();
+          if(document.activeElement!==el||css.outlineStyle==='none')errors.push('no outline '+el.outerHTML.slice(0,90));
+          for(let a=el.parentElement;a&&a!==document.body;a=a.parentElement){
+            const box=a.getBoundingClientRect(),style=getComputedStyle(a);
+            if((style.overflowX!=='visible'&&(r.left-gap<box.left-1||r.right+gap>box.right+1))||
+              (style.overflowY!=='visible'&&(r.top-gap<box.top-1||r.bottom+gap>box.bottom+1)))errors.push('clipped '+el.outerHTML.slice(0,90));
+          }
+        }
+        return errors;
+      });
+      expect(failures,path+' '+width).toEqual([]);
+    }
+  }
+});
+
+test('pickers fit a short phone viewport and keep the active row in view',async({page})=>{
+  await page.setViewportSize({width:320,height:330});
+  await mock(page);
+  await page.getByText('Check one hour').click();
+  const hour=trigger(page,'Hour');
+  await hour.click();
+  const search=page.getByRole('combobox');
+  await expect(search).toHaveCSS('outline-style','none');
+  await search.press('End');
+  await expect(search).toHaveCSS('outline-style','solid');
+  await expect(page.locator(':popover-open')).toBeInViewport({ratio:1});
+  await expect(page.locator(':popover-open [role=option].active')).toBeInViewport({ratio:1});
+  await search.press('Escape');
+  await expect(hour).toBeFocused();
+  await hour.press('Enter');
+  await search.press('Tab');
+  await expect(search).toBeHidden();
+  await expect(hour).not.toBeFocused();
+});
+
+for(const kind of ['image','link']){
+  test('copy '+kind+' confirms success and resets',async({page})=>{
+    await mock(page);
+    await page.getByText('Share this line').click();
+    const button=page.getByRole('button',{name:'Copy '+kind});
+    await button.click();
+    await expect(page.getByRole('button',{name:'Copied',exact:true})).toBeVisible();
+    await expect(button).toBeVisible();
+  });
+  test('blocked '+kind+' copy offers a fallback',async({page,context})=>{
+    await context.grantPermissions([]);
+    await mock(page);
+    await page.getByText('Share this line').click();
+    await page.getByRole('button',{name:'Copy '+kind}).click();
+    await expect(page.locator('dialog .feedback')).toContainText('blocked copying');
+    if(kind==='link'){
+      const field=page.getByRole('textbox',{name:'Link'});
+      await expect(field).toBeFocused();
+      expect(await field.evaluate((e:HTMLTextAreaElement)=>e.value.slice(e.selectionStart,e.selectionEnd))).toContain('/routes/720?dir=0');
+    }else{
+      const download=page.waitForEvent('download');
+      await page.getByText('Save image').click();
+      expect((await download).suggestedFilename()).toContain('.png');
+    }
+  });
+}

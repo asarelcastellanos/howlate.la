@@ -6,7 +6,7 @@ LA Metro.
 
 Share card typeface
 
-Arimo Bold, Latin subset from Fontsource
+Arimo Regular and Bold, Latin subsets from Fontsource
 https://fontsource.org/fonts/arimo
 Copyright 2020 The Arimo Project Authors (https://github.com/googlefonts/arimo) Arimo-Italic[wght].ttf: Copyright 2020 The Arimo Project Authors (https://github.com/googlefonts/arimo)
 
