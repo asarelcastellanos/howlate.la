@@ -6,10 +6,10 @@ button,a { cursor:pointer; font-weight:700; background:none; border:none; paddin
 :focus-visible,form:focus-within { outline:3px solid #0072bc; outline-offset:3px }
 header,nav,form,.shortcuts { display:flex; align-items:center }
 header { position:relative; justify-content:space-between; padding:18px 0; border-bottom:1px solid var(--rule) }
-header img { height:36px; width:auto }
+header img { display:block; height:36px; width:auto }
 nav { gap:32px; font-size:16px }
 nav a[aria-disabled=true] { color:#52575d; cursor:default }
-nav a:not([aria-disabled=true]):hover { text-decoration:underline }
+nav a:is(:not([aria-disabled=true]):hover,[aria-current=page]) { text-decoration:underline }
 button.menu { display:none }
 section { min-width:0 }
 h1 { margin:0; line-height:1 }

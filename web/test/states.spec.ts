@@ -22,9 +22,9 @@ test('the homepage downloads no map code, map styles or map data',async({page})=
   }));
   const names = loaded.map(r=>r.name);
   expect(names.filter(name=>/maplibre|mapEngine|network\.json|bus-stops\.json|map-style\.json|\/workers\//.test(name))).toEqual([]);
-  expect(await page.locator('link[rel=stylesheet]').count()).toBe(1);
   const scripts = loaded.filter(r=>r.name.endsWith('.js'));
   const styles = loaded.filter(r=>r.name.endsWith('.css'));
+  expect(styles).toHaveLength(1);
   // MapLibre alone is about 980 KB of script and 70 KB of styles.
   expect(scripts.reduce((sum,r)=>sum+r.size,0)).toBeLessThan(260_000);
   expect(styles.reduce((sum,r)=>sum+r.size,0)).toBeLessThan(25_000);

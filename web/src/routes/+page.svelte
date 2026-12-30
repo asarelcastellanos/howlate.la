@@ -4,6 +4,8 @@
   import { ArrowDown } from '@lucide/svelte';
   import routes from '../routes.json';
   import Network from './Network.svelte';
+  import Header from './Header.svelte';
+  import Footer from './Footer.svelte';
   import colors from '../busColors.json';
   import './site.css';
 
@@ -222,21 +224,12 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HowLate.LA">
 </svelte:head>
-<svelte:window bind:innerWidth={width} onkeydown={e => { if (e.key === 'Escape') menu = false; }}/>
+<svelte:window bind:innerWidth={width}/>
 {#snippet badge(r: typeof routes[number])}
   <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:r.rail ? ['C','E','K'].includes(r.line) : r.line === 'J'}]}
     style:--badge={r.color}>{r.line}</b>
 {/snippet}
-<header>
-  <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>
-  <button class="menu" aria-label="Menu" aria-expanded={menu} aria-controls="site-nav" onclick={() => menu = !menu}>{menu ? 'Close' : '☰'}</button>
-  <nav id="site-nav" class={{menu}}>
-    <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
-    <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
-    <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>
-    <a role="link" aria-disabled="true" title="Coming soon">About</a>
-  </nav>
-</header>
+<Header bind:menu/>
 <main>
   <div class="landing">
   <Transit bind:paused {reduced} mobile={width <= 1000} active={!mapOpen}/>
@@ -295,30 +288,4 @@
   </div>
   <Network bind:this={network} bind:full={mapOpen} mobile={width <= 1000}/>
 </main>
-<footer>
-  <div class="foot-grid">
-    <div class="foot-brand">
-      <img src="/logo.png" alt="HowLate.LA" width="141" height="30"/>
-      <p>Independent LA Metro on-time tracking, built from live vehicle positions and published schedules.</p>
-      <p class="foot-note">Independent of LA Metro. Not affiliated with or endorsed by LA Metro.</p>
-    </div>
-    <div class="foot-col">
-      <h2>Explore</h2>
-      <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
-      <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
-      <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>
-      <a role="link" aria-disabled="true" title="Coming soon">About</a>
-    </div>
-    <div class="foot-col">
-      <h2>Resources</h2>
-      <a href="https://www.metro.net/riding/schedules-2/">LA Metro Schedules ↗</a>
-      <a href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
-      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a>
-      <a href="/credits.txt">Credits and licenses</a>
-    </div>
-  </div>
-  <div class="foot-bar">
-    <span>Route data from LA Metro, December 2026. Official line icons and route names belong to LA Metro.</span>
-    <span>Map <a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
-  </div>
-</footer>
+<Footer/>

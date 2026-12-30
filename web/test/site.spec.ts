@@ -11,6 +11,31 @@ test('the page describes itself to search engines and link previews',async({requ
     expect(html).toContain(`<meta property="${property}" content="${content}"`);
 });
 
+test('the About page is served as HTML and describes itself',async({request})=>{
+  const html = await (await request.get('/about')).text();
+  expect(html).toContain('<title>About | HowLate.LA</title>');
+  const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
+  expect(description).toMatch(/^An independent record of how LA Metro/);
+  expect(html).toContain(`<meta property="og:description" content="${description}"`);
+  expect(html).toContain('Why this exists');
+});
+
+test('About opens from the homepage and its logo leads back, on desktop and mobile',async({page})=>{
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:800});
+    await page.goto('/');
+    if (width === 390) await page.getByRole('button',{name:'Menu'}).click();
+    await page.getByRole('navigation').getByRole('link',{name:'About'}).click();
+    await expect(page).toHaveURL('/about');
+    await expect(page.getByRole('heading',{level:1,name:'About HowLate.LA'})).toBeVisible();
+    await expect(page.locator('#site-nav [aria-current=page]')).toHaveText('About');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole('banner').getByRole('link',{name:'HowLate.LA'}).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('heading',{level:1,name:/How late is/})).toBeVisible();
+  }
+});
+
 test('crawlers and browsers get real files, not the homepage',async({request})=>{
   const robots = await request.get('/robots.txt');
   expect(robots.headers()['content-type']).toContain('text/plain');
