@@ -157,7 +157,7 @@
   <header class="identity">
     <h1 aria-label={data.name}>
       {#if data.name.startsWith('Line ')}Line{/if}
-      <Badge r={data.r} contrast={!['A','B','D'].includes(data.r.line)&&data.r.color.toLowerCase()!=='#bf0d3e'}/>
+      <Badge r={data.r}/>
       {#if !data.name.startsWith('Line ')}Line{/if}
     </h1>
     <p>{ends}{#if data.via}<span>{data.via}</span>{/if}</p>

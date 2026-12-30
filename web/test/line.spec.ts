@@ -1,3 +1,4 @@
+import routes from '../src/routes.json' with {type:'json'};
 import { shares } from "../src/routes/routes/report";
 import { test, expect, type Page } from '@playwright/test';
 
@@ -273,4 +274,25 @@ test('directions stay in place while the record loads and when it is missing',as
   expect(await original!.evaluate(el=>el.isConnected)).toBe(true);
   await expect(page.locator('.skeleton')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Try again'})).toHaveCount(0);
+});
+
+test('bus badges use white text that stays readable',async({page})=>{
+  await page.goto('/');
+  const badges=await page.locator('.shortcuts .line-badge').evaluateAll(all=>all.map(e=>{
+    const style=getComputedStyle(e);
+    return {line:e.textContent,ink:style.color,background:style.backgroundColor};
+  }));
+  const luminance=(color:string)=>{
+    const [r,g,b]=color.match(/\d+/g)!.map(v=>{const c=Number(v)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4});
+    return .2126*r+.7152*g+.0722*b;
+  };
+  const buses=badges.filter(b=>routes.some(r=>r.line===b.line&&!r.rail)&&b.line!=='J');
+  expect(buses.length).toBeGreaterThan(100);
+  for(const {line,ink,background} of buses){
+    expect(ink,line!).toBe('rgb(255, 255, 255)');
+    expect(1.05/(luminance(background)+.05),line!).toBeGreaterThan(4.5);
+  }
+  await page.goto('/routes/10');
+  await expect(page.locator('h1 .line-badge')).toHaveCSS('color','rgb(255, 255, 255)');
+  await expect(page.locator('h1 .line-badge')).toHaveCSS('background-color','rgb(191, 86, 0)');
 });

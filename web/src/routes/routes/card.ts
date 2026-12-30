@@ -1,5 +1,6 @@
 import regular from './arimo-latin-400.woff2?inline';
 import font from './arimo-latin-700.woff2?inline';
+import {badgeColor,badgeInk} from '../../badge';
 import {count,focus,labels,pct,shares,type Score} from './report';
 
 export type Card={score:Score;n:number;context:string;rank:string;url:string;average?:Score};
@@ -43,13 +44,13 @@ export async function render(card:Card,identity:Identity,story:boolean,drawing:S
     return lines;
   }
   const badge=Math.max(80,32*r.line.length+28);
-  ctx.fillStyle=r.color;
+  ctx.fillStyle=badgeColor(r.color);
   ctx.beginPath();
   const badgeX=pad+(name.startsWith('Line ')?132:0);
   ctx.roundRect(badgeX,64+room,badge,80,r.rail?40:14);
   ctx.fill();
   ctx.textAlign='center';
-  text(r.line,121+room,46,badgeX+badge/2,['#bf0d3e','#eb131b','#0072bc','#a05da5'].includes(r.color.toLowerCase())?'white':ink,badge-14);
+  text(r.line,121+room,46,badgeX+badge/2,badgeInk(r.line),badge-14);
   ctx.textAlign='left';
   text('Line',122+room,54,name.startsWith('Line ')?pad:pad+badge+24);
   text('Toward '+to,218+room,50);
