@@ -20,6 +20,16 @@ test('the About page is served as HTML and describes itself',async({request})=>{
   expect(html).toContain('Why I built it');
 });
 
+test('links that leave the site open in a new tab, and links within it do not',async({page})=>{
+  for (const path of ['/','/about']) {
+    await page.goto(path);
+    const outside = page.locator('a[href^="https://"],a[href="/credits.txt"]');
+    expect(await outside.count()).toBeGreaterThan(6);
+    for (const link of await outside.all()) await expect(link).toHaveAttribute('target','_blank');
+    await expect(page.locator('a[href="/"][target],a[href="/about"][target]')).toHaveCount(0);
+  }
+});
+
 test('About opens from the homepage and its logo leads back, on desktop and mobile',async({page})=>{
   for (const width of [1280,390]) {
     await page.setViewportSize({width,height:800});

@@ -59,14 +59,14 @@
 
     <section>
       <h2>Use the data and code</h2>
-      <p>Published results are free to use, including commercially, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> with credit to HowLate.LA. The code is open source on <a href="https://github.com/asarelcastellanos/howlate.la">GitHub</a>.</p>
-      <p>Live vehicle positions and the raw position archive aren't offered for download or reuse. That data belongs to LA Metro, and its <a href="https://developer.metro.net/terms-conditions/">terms</a> limit passing it on.</p>
+      <p>Published results are free to use, including commercially, under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> with credit to HowLate.LA. The code is open source on <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la">GitHub</a>.</p>
+      <p>Live vehicle positions and the raw position archive aren't offered for download or reuse. That data belongs to LA Metro, and its <a target="_blank" rel="noopener" href="https://developer.metro.net/terms-conditions/">terms</a> limit passing it on.</p>
     </section>
 
     <section>
       <h2>Who is behind it</h2>
-      <p>I'm <a href="https://asarelcastellanos.com">Asarel Castellanos</a>. HowLate.LA is an independent project, not affiliated with or endorsed by LA Metro.</p>
-      <p>Found a mistake or have a question? <a href="https://x.com/asarelathome">Message me on X</a> or <a href="https://github.com/asarelcastellanos/howlate.la/issues">open an issue on GitHub</a>.</p>
+      <p>I'm <a target="_blank" rel="noopener" href="https://asarelcastellanos.com">Asarel Castellanos</a>. HowLate.LA is an independent project, not affiliated with or endorsed by LA Metro.</p>
+      <p>Found a mistake or have a question? <a target="_blank" rel="noopener" href="https://x.com/asarelathome">Message me on X</a> or <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la/issues">open an issue on GitHub</a>.</p>
     </section>
   </article>
 </main>
