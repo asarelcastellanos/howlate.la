@@ -88,7 +88,7 @@ test('retry after a failed request',async({page})=>{
 });
 test('thin data has no share action',async({page})=>{
   await mock(page,'thin');
-  await expect(page.getByText(/Too little data/)).toBeVisible();
+  await expect(page.getByRole('heading',{name:/Too little data/})).toBeVisible();
   await expect(page.getByRole('button',{name:/Share/})).toHaveCount(0);
 });
 test('timetable order separates retired stops',async({page})=>{
@@ -228,3 +228,49 @@ for(const kind of ['image','link']){
     }
   });
 }
+
+test('split labels leave space even for a tiny or empty segment',async({page})=>{
+  await mock(page);
+  for(const [early,ontime,pct5] of [[1,21,78],[5,58,37],[11,75,14],[0,100,0],[0,0,100],[100,0,0]]){
+    await page.route('**/snapshot/lines/720.json',route=>route.fulfill({json:{
+      first_day:'2025-01-01',last_day:'2025-03-01',
+      directions:[{id:0,to:'Terminal',n:2100,sched:2300,all:{...score,ontime,pct5,est:0},profile:[],stops}]
+    }}));
+    await page.reload();
+    const labels=page.locator('.intro .values strong');
+    await expect(labels.first()).toContainText(early+'%');
+    for(const width of [320,390,800,1440]){
+      await page.setViewportSize({width,height:844});
+      const bounds=await labels.evaluateAll(nodes=>nodes.map(node=>{
+        const ranges=[node.firstChild!.firstChild!,node.lastChild!].map(text=>{
+          const range=document.createRange();
+          range.selectNodeContents(text);
+          return range.getBoundingClientRect();
+        });
+        return {left:Math.min(...ranges.map(r=>r.left)),right:Math.max(...ranges.map(r=>r.right))};
+      }));
+      for(const i of [0,1])expect(bounds[i+1].left-bounds[i].right,early+' / '+ontime+' / '+pct5+' at '+width).toBeGreaterThan(4);
+      expect(bounds[2].right).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test('directions stay in place while the record loads and when it is missing',async({page})=>{
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>release=resolve);
+  await page.route('https://data.howlate.la/**',async route=>{
+    if(route.request().url().endsWith('current.json'))return route.fulfill({json:{prefix:'snapshot/'}});
+    await gate;
+    return route.fulfill({status:404});
+  });
+  await page.goto('/routes/720');
+  const direction=page.getByRole('radio',{name:'Downtown LA'});
+  await expect(direction).toBeVisible();
+  await expect(page.locator('main [role=status]').first()).toHaveText('Loading Line 720');
+  const original=await direction.elementHandle();
+  release();
+  await expect(page.getByRole('heading',{name:'No record yet'})).toBeVisible();
+  expect(await original!.evaluate(el=>el.isConnected)).toBe(true);
+  await expect(page.locator('.skeleton')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Try again'})).toHaveCount(0);
+});

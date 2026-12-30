@@ -16,6 +16,7 @@
   import type { PageProps } from './$types';
   let { data }:PageProps=$props();
   let report=$state.raw<Report>(), failure=$state(''), retry=$state(0);
+  let slow=$state(false),missing=$state(false);
   let share=$state<Share>()!;
   let hourPanel=$state<HTMLDetailsElement>()!;
   let list=$state<HTMLDetailsElement>()!, network=$state<Score>();
@@ -29,6 +30,9 @@
     const line=data.line;
     void retry;
 
+    slow=false;
+    missing=false;
+    const timer=setTimeout(()=>slow=true,3500);
     network=undefined;
     report=undefined;
     failure='';
@@ -40,10 +44,12 @@
         const {prefix}=await current.json();
         const source=base+prefix+'lines/'+encodeURIComponent(line)+'.json';
         const response=await fetch(source,{signal});
-        if(response.status===404){failure='No on-time record for '+data.name+' yet.';return}
+        if(signal.aborted)return;
+        if(response.status===404){missing=true;failure='No on-time record for '+data.name+' yet.';return}
         if(!response.ok) throw Error();
         const result=await response.json();
         if(!result.directions?.length) throw Error();
+        if(signal.aborted)return;
         report=result;
         fetch(base+prefix+'network.json',{signal}).then(res=>res.json()).then(json=>{
           if(!signal.aborted) network=json[data.r.rail?'rail':'bus']?.all;
@@ -54,10 +60,10 @@
         if(shared.length===1) jump(shared[0]==='stop'?'stop':'hours');
       }catch{if(!controller.signal.aborted) failure='We couldn’t load the record for '+data.name+'. Check your connection and try again.'}
     }
-    load();
-    return ()=>controller.abort();
+    load().finally(()=>clearTimeout(timer));
+    return ()=>{clearTimeout(timer);controller.abort()};
   });
-  const query=$derived(page.url.searchParams);
+  const query=$derived(typeof window!=='undefined'?page.url.searchParams:new URLSearchParams());
   const d=$derived(report?.directions.find(x=>String(x.id)===query.get('dir'))??report?.directions[0]);
   const destinations=$derived(data.to.length?data.to:report?.directions.map(x=>x.to)??[]);
   const ends=$derived(data.ends??destinations.slice().reverse().join(' – '));
@@ -83,11 +89,6 @@
   const daytime=$derived(Array.from({length:16},(_,i)=>hours.get(day*24+6+i)));
   const eligible=$derived(daytime.filter(x=>x&&x.n>=minimum).sort((a,b)=>b!.ontime-a!.ontime));
   const best=$derived(eligible[0]), worst=$derived(eligible.at(-1));
-  // Raise a label above the taller bars beside it, as a multiple of its own bar.
-  function lift(i:number){
-    const heights=[i-1,i,i+1].map(j=>{const x=daytime[j];return x&&x.n>=minimum?shares(x)[1]:0});
-    return heights[1]?Math.max(...heights)/heights[1]:1;
-  }
   const top=$derived(ranked[0]);
   const bottom=$derived(ranked[ranked.length-1]);
   const topDay=$derived(week.filter(w=>w.x&&w.x.n>=minimum).sort((a,b)=>b.x!.ontime-a.x!.ontime)[0]);
@@ -100,6 +101,7 @@
   }))}))];
   const least=$derived(selected===lowest?'Least on time before the last stop':'');
   const title=$derived(data.name+' on-time record'+' | HowLate.LA');
+  const comparison='On time means 1 minute early through 5 minutes late.';
   const summary=$derived('See how often '+data.name+' runs early, on time or late by direction, stop and hour.');
   function jump(id:string){document.getElementById(id)?.focus();document.getElementById(id)?.scrollIntoView()}
   function link(params:Record<string,string|number>={}){
@@ -137,6 +139,7 @@
   }
 </script>
 <svelte:head>
+  <link rel="preconnect" href="https://data.howlate.la" crossorigin="anonymous"/>
   <title>{title}</title>
   <meta name="description" content={summary}/>
   <meta property="og:title" content={title}/>
@@ -159,30 +162,51 @@
     </h1>
     <p>{ends}{#if data.via}<span>{data.via}</span>{/if}</p>
   </header>
-  {#if failure}
-    <p role="alert">{failure}</p><button onclick={()=>retry++}>Try again</button>
-  {:else if !report || !d}
-    <p role="status">Loading {data.name}…</p>
-  {:else}
-    <section class="intro pair">
+  <div class="sr-only" role="status">{failure||(d?(d.n<minimum?'Too little data to judge '+data.name:statement(d.all)):'Loading '+data.name)}</div>
+  <section class={['intro pair',{message:failure||(d&&d.n<minimum)}]}>
       <div>
-        <Picker inline label="Direction" value={String(d.id)} groups={[{name:'Direction',items:report.directions.map(x=>({id:String(x.id),name:destinations[x.id]??x.to}))}]} onpick={dir=>choose({dir})}/>
-        {#if d.n<minimum}
+        <Picker inline label="Direction" value={String(d?.id??query.get('dir')??0)} groups={[{name:'Direction',items:destinations.map((name,id)=>({id:String(id),name}))}]} onpick={dir=>choose({dir})}/>
+        {#if failure}
+          <h2>{missing?'No record yet':'Couldn’t load '+data.name}</h2>
+        {:else if !d}
+          <div class="headline skeleton" aria-hidden="true"><em></em><span>of timed arrivals were on time.</span></div>
+        {:else if d.n<minimum}
           <h2>Too little data to judge {data.name} yet.</h2>
         {:else}
           <h2><em class={{low:d.all.ontime<50}}>{pct(shares(d.all)[1])}</em> of timed arrivals were on time.</h2>
         {/if}
       </div>
       <div>
-        {#if d.n<minimum}
+        {#if failure}
+          <p>{missing?'We haven’t published arrival times for '+data.name+' yet.':'Check your connection and try again.'}</p>
+          {#if !missing}<button class="retry" onclick={()=>retry++}>Try again</button>{/if}
+        {:else if !d}
+          <div class="skeleton" aria-hidden="true">
+            <Split/>
+            <p class="note ghost">{comparison} Across all Metro {data.r.rail?'trains':'buses'}, ––% were on time.</p>
+            <div class="wait">{#if slow}Still waiting for arrival data…{/if}</div>
+          </div>
+        {:else if d.n<minimum}
           <p>We timed only {count(d.n)} arrivals toward {to}.</p>
         {:else}
           <Split score={d.all}/>
-          <p class="note">On time means 1 minute early through 5 minutes late. {#if network}Across all Metro {data.r.rail?'trains':'buses'}, {pct(shares(network)[1])} were on time.{/if}</p>
+          <p class="note">{comparison} <span class={{unready:!network}}>Across all Metro {data.r.rail?'trains':'buses'}, {network?pct(shares(network)[1]):'––%'} were on time.</span></p>
           {@render send('Share this line',d.all,d.n,'',{})}
         {/if}
       </div>
     </section>
+    {#if !d&&!failure}
+      <section class="pair skeleton stop-shell" aria-hidden="true">
+        <div><div class="ghost control"></div><div class="ghost answer"></div></div>
+        <div><Split/><div class="ghost note-space"></div><div class="wait"></div></div>
+      </section>
+      <section class="pair skeleton" aria-hidden="true">
+        <div><div class="ghost answer"></div><div class="ghost note-space"></div>
+          <div class="week-shell">{#each days as _}<i></i>{/each}</div>
+        </div>
+        <div><div class="ghost control"></div><div class="columns">{#each daytime as _}<i></i>{/each}</div></div>
+      </section>
+    {:else if d&&report}
     {#if d.n>=minimum}
       <section>
         <div id="stop" tabindex="-1">
@@ -255,17 +279,39 @@
           <Picker inline label="Day" value={String(day)} groups={[{name:'Day',items:days.map((name,i)=>({name,id:String(i)}))}]} onpick={changeDay}/>
           </div>
           <div>
-          {#if best&&worst&&best!==worst}
-            <h3>On time most often at <span>{hour(best.h)}</span>, least often at <span>{hour(worst.h)}</span></h3>
-            <div class="columns" aria-hidden="true">
-              {#each daytime as x,i}
-                {#if x&&x.n>=minimum}<i style:--lift={lift(i)} style:height={pct(shares(x)[1])} class={{marked:query.has('hour')&&x.h===h}}>{#if x===best||(x===worst&&Math.abs(best.h-worst.h)>1)}<b>{pct(shares(x)[1])}</b>{/if}</i>
-                {:else}<i class="missing"></i>{/if}
-              {/each}
+          <h3>How often was {data.name} on time on {days[day]}s?</h3>
+          {#if best&&worst}
+            <div class="chart">
+              <div class="edge">100% <span>Early or late</span></div>
+              <div class="plot">
+              <div class="columns">
+                {#each daytime as x,i}
+                  {#if x&&x.n>=minimum}
+                    <i class={{marked:query.has('hour')&&x.h===h}}>
+                      <span style:height={pct(shares(x)[1])}></span>
+                      <span class="sr-only">{hour(x.h)}, {pct(shares(x)[1])} on time</span>
+                    </i>
+                  {:else}
+                    <i class="missing"><span class="sr-only">{hour(day*24+6+i)}, too few arrivals</span></i>
+                  {/if}
+                {/each}
+              </div>
+
+              {#if best!==worst&&best.ontime!==worst.ontime}
+                {#each [best,worst] as x,i}
+                  <div class={['tag',{low:i===1}]} style:--x={'calc('+(daytime.indexOf(x)+.5)*100/16+'% + '+((daytime.indexOf(x)+.5)*3/16-1.5)+'px)'}>
+                    <b>
+                    {i?'Lowest':'Highest'} · {hour(x.h)}, {pct(shares(x)[1])}
+                    </b>
+                  </div>
+                {/each}
+              {/if}
+              </div>
+              <div class="edge bottom">0% <span>On time</span></div>
             </div>
             <div class="axis" aria-hidden="true"><span>6 am</span><span>Noon</span><span>6 pm</span><span>9 pm</span></div>
-            <p class="note">Share of timed arrivals on time, all stops.{#if daytime.some(x=>!x||x.n<minimum)} A dash means too few to score.{/if}</p>
-          {/if}
+            {#if daytime.some(x=>!x||x.n<minimum)}<p class="note">A dash means too few timed arrivals.</p>{/if}
+          {:else}<p>Too few timed arrivals on {days[day]}s to compare hours.</p>{/if}
           {#if chosen&&chosen.n>=minimum}
               {@render send('Share '+when(h),chosen,chosen.n,when(h),{hour:h},ranked.length>1&&chosen===top?'Most on time from 6 am to 10 pm':ranked.length>1&&chosen===bottom?'Least on time from 6 am to 10 pm':'')}
           {/if}
@@ -347,7 +393,6 @@
   h1,h2,h3,p{margin:0;text-wrap:pretty}
   h1,h2,h3{letter-spacing:-.035em;line-height:1.08;text-wrap:balance}
   h1,h2{font-size:clamp(32px,4vw,52px)}
-  h3 span{white-space:nowrap}
   h3{font-size:24px;margin:24px 0 12px}
   p{font-size:18px;line-height:1.5;margin:12px 0}
   em{font-style:normal;color:var(--on-time-text)}
@@ -397,19 +442,47 @@
   .measure{display:block;position:relative;min-width:72px;padding-bottom:12px}
   .measure i{position:absolute;bottom:0;left:0;height:7px;background:var(--on-time)}
   .columns,.axis{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
-  .columns{align-items:end;height:208px;border-bottom:1px solid var(--ink);margin-top:12px}
-  .columns i{background:var(--on-time);position:relative}
-  .columns b{white-space:nowrap;position:absolute;bottom:calc(var(--lift) * 100% + 6px);font-size:14px;font-style:normal;left:50%;transform:translateX(-50%)}
-  .columns i:first-child b{left:0;transform:none}
-  .columns i:last-child b{left:auto;right:0;transform:none}
+  .chart{position:relative;margin-top:18px;--warm:#f8dbb3}
+  .columns{height:180px}
+  .columns i{background:var(--warm);position:relative;display:flex;align-items:end}
+  .columns i>span:first-child:not(.sr-only){width:100%;background:var(--on-time)}
+  .edge{display:flex;justify-content:space-between;font-size:14px;font-weight:bold;align-items:center;padding:5px 0}
+  .edge span{display:flex;align-items:center;gap:6px}
+  .edge span::before{content:'';width:13px;height:13px;background:var(--warm)}
+  .bottom span::before{background:var(--on-time)}
+  .plot{position:relative}
+  .plot:has(.tag){padding-block:36px}
+  .tag{position:absolute;top:0;left:0;right:0;font-size:14px;line-height:24px}
+  .tag b{display:block;text-align:center;border-radius:5px;width:150px;background:var(--ink);color:white;margin-left:clamp(0px,calc(var(--x) - 75px),100% - 150px)}
+  .tag.low{top:auto;bottom:0}
+  .tag::after{content:'';position:absolute;left:var(--x);transform:translateX(-50%);border:6px solid transparent;top:100%;border-top-color:var(--ink)}
+  .tag.low::after{top:auto;bottom:100%;border-color:transparent transparent var(--ink)}
   .ranks{display:grid;justify-items:start;margin:16px 0}
-  .intro h2 em{display:block;font-size:1.65em;letter-spacing:-.06em;margin-bottom:8px}
-  .intro h2{font-size:clamp(32px,3.3vw,46px)}
+  .intro h2 em,.headline em{display:block;font-size:1.65em;letter-spacing:-.06em;margin-bottom:8px}
+  .intro h2,.headline{font-size:clamp(32px,3.3vw,46px)}
+  .headline{font-weight:700;letter-spacing:-.035em;line-height:1.08;text-wrap:balance;margin:16px 0 0;color:transparent}
+  .headline em{width:2.2em;height:1.08em;background:#e8eaec;border-radius:6px}
+  .headline span{background:#e8eaec;border-radius:5px;box-decoration-break:clone;box-shadow:inset 0 5px var(--paper),inset 0 -5px var(--paper)}
+  .unready{visibility:hidden}
+  .ghost,.week-shell i,.skeleton .columns i{background:#e8eaec;border-radius:5px}
+  .control{width:70%;height:44px;margin-bottom:24px}
+  .answer{width:90%;height:80px}
+  .skeleton .columns{margin-top:86px}
+  section.skeleton:last-of-type{padding-bottom:241px}
+  .note-space{height:48px;margin:6px 0}
+  .wait{height:44px;display:flex;align-items:center;color:#52575d}
+  .week-shell{display:grid;grid-template-columns:repeat(7,1fr);height:50px;gap:4px;margin-top:24px}
+  .stop-shell{padding-bottom:141px}
+  .retry{padding:0 22px;background:var(--ink);color:white;text-decoration:none;border-radius:24px}
+  .retry:hover{background:#42484e}
+  .skeleton .note{color:transparent}
+  @media(max-width:800px){.intro .skeleton :global(.split){margin-top:0}}
   .axis span{min-width:0}
   .axis span:first-child{justify-self:start}
   .identity span{font-size:16px}
   .columns .marked{outline:2px solid var(--ink);outline-offset:1px}
-  .columns .missing{height:8px;border-bottom:3px solid var(--no-data);background:var(--no-data-bg)}
+  .columns .missing{background:var(--no-data-bg)}
+  .missing::after{content:"";position:absolute;top:50%;left:15%;width:70%;border-top:3px solid var(--no-data)}
   .axis{padding:8px 0;font-size:14px;color:#52575d}
   .axis span{white-space:nowrap;width:max-content}
   .axis span:nth-child(2){grid-column:7;justify-self:center}
@@ -424,9 +497,12 @@
     section{padding:30px 0}
     section>h2{margin-bottom:28px}
     .pair>div+div{margin-top:22px}
-    .intro>div:first-child{text-align:center}
-    .columns{height:180px}
-    .columns b,.axis{font-size:13px}
+    .intro>div:first-child,.message>div{text-align:center}
+    .headline em{margin-inline:auto}
+    section.skeleton:last-of-type{padding-bottom:238px}
+    .stop-shell{padding-bottom:151px}
+    .columns{height:158px}
+    .axis{font-size:13px}
     table{font-size:14px}
     th,td{padding:6px 2px}
     .measure{min-width:58px}
