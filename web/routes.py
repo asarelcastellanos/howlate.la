@@ -5,7 +5,7 @@ import io
 import json
 import sys
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
 
@@ -62,6 +62,37 @@ def stop_data(feed, lines, rail):
         else {}
     )
     return result, targets
+
+
+def stop_order(feed):
+    """Stops in the order vehicles reach them, by line number and direction.
+
+    The first list is the trip pattern through the busiest stops. Each later list
+    holds the stops only another pattern serves, such as a branch. Sorting all of
+    a line's stops by sequence number would shuffle its branches together.
+    """
+    trips = {
+        t["trip_id"]: (t["route_id"].split("-")[0], int(t["direction_id"]))
+        for t in rows(feed, "trips")
+    }
+    visits = defaultdict(list)
+    for row in rows(feed, "stop_times"):
+        visits[row["trip_id"]].append((int(row["stop_sequence"]), row["stop_id"]))
+    patterns = defaultdict(Counter)
+    for trip, stops in visits.items():
+        patterns[trips[trip]][tuple(stop for _, stop in sorted(stops))] += 1
+    order = defaultdict(lambda: [[], []])
+    for (line, direction), counts in sorted(patterns.items()):
+        weight = Counter()
+        for pattern, runs in counts.items():
+            for stop in set(pattern):
+                weight[stop] += runs
+        seen = set()
+        while seen != weight.keys():
+            best = max(sorted(counts), key=lambda p: sum(weight[s] for s in set(p) - seen))
+            order[line][direction].append([s for s in dict.fromkeys(best) if s not in seen])
+            seen.update(best)
+    return order
 
 
 def write(name, data):
@@ -141,7 +172,7 @@ def map_details(stops, targets, directions):
     write("src/mapData.json", dict(targets=targets, directions=directions))
 
 
-def routes(path, rail, stops, targets, path_directions):
+def routes(path, rail, stops, targets, path_directions, order):
     with zipfile.ZipFile(path) as feed:
         shapes = defaultdict(list)
         for row in rows(feed, "shapes"):
@@ -185,13 +216,14 @@ def routes(path, rail, stops, targets, path_directions):
         locations, names = stop_data(feed, lines, rail)
         stops.extend(locations)
         targets.update(names)
+        order.update(stop_order(feed))
 
 
 if __name__ == "__main__":
-    stops, targets, directions = [], {}, {}
+    stops, targets, directions, order = [], {}, {}, {}
     network = [
-        *routes(sys.argv[1], True, stops, targets, directions),
-        *routes(sys.argv[2], False, stops, targets, directions),
+        *routes(sys.argv[1], True, stops, targets, directions, order),
+        *routes(sys.argv[2], False, stops, targets, directions, order),
     ]
     features = []
     for route in network:
@@ -204,5 +236,6 @@ if __name__ == "__main__":
             )
         )
     map_details(stops, targets, directions)
+    write("src/stopOrder.json", order)
     write("static/network.json", compact_network(features))
     Path("src/routes.json").write_text(json.dumps(network, indent=2) + "\n")
