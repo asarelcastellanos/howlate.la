@@ -20,8 +20,10 @@
   ].map(({label,rows}) => ({label, count:rows.filter(stop => stop.grade === 'On time').length, total:rows.length}));
 
   function jump(index:number, reveal = true) {
-    if (reveal) trip.parentElement!.scrollIntoView({block:'nearest'});
-    trip.scrollTop = table.tBodies[0].rows[index].offsetTop;
+    const behavior = reveal && matchMedia('(prefers-reduced-motion: no-preference)').matches
+      ? 'smooth' : 'instant';
+    if (reveal) trip.parentElement!.scrollIntoView({block:'nearest',behavior});
+    trip.scrollTo({top:table.tBodies[0].rows[index].offsetTop,behavior});
   }
 
   onMount(() => {
