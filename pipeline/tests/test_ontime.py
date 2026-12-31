@@ -300,7 +300,9 @@ def test_weekly_delay_uses_service_dates_and_keeps_missing_days(tmp_path):
         CREATE OR REPLACE VIEW a AS
         SELECT * REPLACE (DATE '2026-12-26' AS service_date, 0 AS delay_seconds) FROM base
         UNION ALL
-        SELECT * REPLACE (DATE '2026-12-27' AS service_date, -70 AS delay_seconds) FROM base
+        SELECT * REPLACE (DATE '2026-12-27' AS service_date, -70 AS delay_seconds,
+                          CASE WHEN stop_id IN ('B', 'C') THEN 'interpolated'
+                               ELSE source END AS source) FROM base
         UNION ALL
         SELECT * REPLACE (DATE '2027-01-01' AS service_date, NULL::INTEGER AS delay_seconds) FROM base
         UNION ALL
@@ -313,6 +315,7 @@ def test_weekly_delay_uses_service_dates_and_keeps_missing_days(tmp_path):
     assert len(week) == 7
     assert week[0]["service_date"] == "2026-12-27"
     assert week[0]["bus"]["med"] == -70
+    assert week[0]["bus"]["est"] == 2 < week[0]["bus"]["n"]
     assert week[1]["bus"] == {"sched": 0, "n": 0, "med": None, "est": 0}
     assert week[-2]["bus"]["sched"] > 0
     assert week[-2]["bus"]["n"] == 0
