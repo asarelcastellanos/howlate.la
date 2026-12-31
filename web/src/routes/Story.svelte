@@ -3,7 +3,7 @@
   import { reveal } from './reveal';
   import WeeklyChart from './WeeklyChart.svelte';
   import { BusFront, TramFront, ArrowDown, ArrowUp } from '@lucide/svelte';
-  import { arrival, dateLabel, type Report } from './homeData';
+  import { arrival, dateLabel, weekSummary, type Report } from './homeData';
   let { report, failed, retry }:{ report?:Report; failed:boolean; retry:()=>void } = $props();
   const week = $derived(report?.week ?? []);
   const first = $derived(week[0]);
@@ -19,13 +19,7 @@
     for (const i of order.slice(0,left)) totals[i]++;
     return ['early','on time','late'].map((label,i)=>({label,count:totals[i],style:['early','timed','late'][i]}));
   }
-  const summary = $derived.by(()=>{
-    if (report?.sample || week.length!==7 || week.some(d=>d.bus.med===null || d.rail.med===null)) return '';
-    const rail = week.filter(d=>Math.abs(d.rail.med!)<Math.abs(d.bus.med!)).length;
-    const bus = week.filter(d=>Math.abs(d.bus.med!)<Math.abs(d.rail.med!)).length;
-    if (rail===bus) return '';
-    return (rail>bus?'Trains':'Buses')+' were closer to schedule on '+Math.max(rail,bus)+' of the 7 days, based on median arrival times.';
-  });
+  const summary = $derived(weekSummary(week));
 </script>
 
 {#snippet pending(loading:string)}
@@ -49,12 +43,12 @@
           Here’s how buses and trains have performed since we started tracking Metro.
         {/if}
       </p>
-      <p class="key">Out of every 100 arrivals</p>
+      <p class="key">Out of every 100 arrivals we measured</p>
       <div class="modes" {@attach reveal}>
         {#each [report.bus, report.rail] as data, i}
           <div>
             <h3>{#if i === 0}<BusFront/> Metro Bus{:else}<TramFront/> Metro Rail{/if}</h3>
-            {#if data.ontime !== null && data.pct5 != null}
+            {#if data.ontime !== null && data.pct5 !== null}
               <strong>{data.ontime.toFixed(1)}%</strong> <span aria-describedby="on-time-note">on time<sup aria-hidden="true">*</sup></span>
               <div class="dots" aria-hidden="true">
                 {#each groups(data.ontime,data.pct5) as group}
@@ -71,7 +65,7 @@
           </div>
         {/each}
       </div>
-      <p class="note" id="on-time-note"><span aria-hidden="true">*</span> We count an arrival as on time if it’s no more than 1 minute early or 5 minutes late. We exclude the first stop of each trip.</p>
+      <p class="note" id="on-time-note"><span aria-hidden="true">*</span> We count an arrival as on time if it’s no more than 1 minute early or 5 minutes late. We exclude the first stop of each trip.{#if report.bus.est}{' '}Some bus arrivals are estimated between location reports.{/if}</p>
     {:else}
       {@render pending('Metro arrivals')}
     {/if}
@@ -85,11 +79,10 @@
     <h2 id="weekly">This week on Metro</h2>
     {#if !report}
       {@render pending('Weekly delays')}
-    {:else if week.length}
+    {:else if week.some(day=>day.bus.n || day.rail.n)}
       <p class="dates">Median arrival delay · {dateLabel(first.service_date)} to {dateLabel(last.service_date,true)}</p>
-      {#if report.sample}<p class="sample">Sample data · These delays are simulated.</p>{/if}
       {#if summary}<p class="takeaway">{summary}</p>{/if}
-      <WeeklyChart {week} sample={report.sample}/>
+      <WeeklyChart {week}/>
     {:else}
       <p>Weekly delays are unavailable right now.</p>
     {/if}
@@ -134,7 +127,6 @@
   .note { font-size:12px; color:#555e66 }
   .key { font-size:15px; color:#434c53; margin-top:8px; font-weight:600 }
   button { text-decoration:underline; min-height:44px }
-  .sample { margin:12px 0 0; font-size:15px; font-weight:600; color:#52575d }
   @media(max-width:650px) {
     .chapter { padding-inline:5vw }
     .key { font-size:14px }
@@ -143,7 +135,7 @@
   }
   @media(max-height:900px) {
     .modes { margin-block:18px }
-    .dates,.takeaway,.sample { margin-top:10px }
+    .dates,.takeaway { margin-top:10px }
     .dots { margin-block:10px; width:min(74%,17svh) }
     h2 { font-size:clamp(34px,min(9vw,7svh),58px) }
   }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { reveal } from './reveal';
-  import { arrival, dateLabel, type Report } from './homeData';
-  let { week, sample }:Pick<Report,'week'|'sample'> = $props();
+  import { arrival, dateLabel, enoughCoverage, focusDay, measured, partial, type Day } from './homeData';
+  let { week }:{week:Day[]} = $props();
   const modes = ['bus','rail'] as const;
   const delays = $derived(week.flatMap(day=>[day.bus.med??0,day.rail.med??0]));
   const high = $derived(Math.max(0,...delays));
@@ -12,14 +12,10 @@
   const ticks = $derived(Array.from({length:1+(top-bottom)/step},(_,i)=>bottom+i*step));
   const weekday = (date:string) => new Date(date+'T12:00:00-08:00').toLocaleDateString('en-US',{weekday:'short',timeZone:'America/Los_Angeles'});
   const y = (delay:number) => 100*(top-delay)/(top-bottom);
-  const focusDay = $derived.by(()=>{
-    const latest=week.findLastIndex(d=>d.bus.med!==null || d.rail.med!==null);
-    if (high===0) return Math.max(0,latest);
-    return Math.floor(delays.indexOf(high)/2);
-  });
   let selected = $state<number>();
-  const current = $derived(selected ?? focusDay);
+  const current = $derived(selected ?? focusDay(week));
   const day = $derived(week[current]);
+  const incomplete = $derived(week.some(item=>partial(item.bus) || partial(item.rail)));
   function axis(value:number) {
     if (value===0) return 'Schedule';
     const minutes = Math.floor(Math.abs(value)/60);
@@ -47,7 +43,7 @@
       {#each modes as mode}
         {#each week as item,i}
           {#if i>0 && week[i-1][mode].med!==null && item[mode].med!==null}
-            <line style:--day={i} class={mode} x1={100*i-50} x2={100*i+50} y1={y(week[i-1][mode].med!)} y2={y(item[mode].med!)} />
+            <line style:--day={i} class={[mode,{partial:partial(week[i-1][mode]) || partial(item[mode])}]} x1={100*i-50} x2={100*i+50} y1={y(week[i-1][mode].med!)} y2={y(item[mode].med!)} />
           {/if}
         {/each}
       {/each}
@@ -55,17 +51,21 @@
     <div class="targets">
       {#each week as item,i}
         <button style:--day={i} type="button" aria-pressed={i===current}
-          aria-label={dateLabel(item.service_date)+', bus '+arrival(item.bus.med)+', rail '+arrival(item.rail.med)}
+          aria-label={dateLabel(item.service_date)+', bus '+arrival(item.bus.med)+', rail '+arrival(item.rail.med)
+            +(partial(item.bus) || partial(item.rail) ? ', partial data' : '')}
           onpointermove={e=>{if(e.pointerType==='mouse' && (e.movementX || e.movementY)) selected=i}} onclick={()=>selected=i} onfocus={()=>selected=i}>
           {#each modes as mode}
-            {#if item[mode].med!==null}<i class={mode} style:top={y(item[mode].med!)+'%'}></i>{/if}
+            {#if item[mode].med!==null}<i class={[mode,{partial:partial(item[mode])}]} style:top={y(item[mode].med!)+'%'}></i>{/if}
           {/each}
           <time datetime={item.service_date}>{weekday(item.service_date)}<span>{Number(item.service_date.slice(-2))}</span></time>
         </button>
       {/each}
     </div>
   </div>
-  <p>Choose a day to compare median arrivals.{#if !sample}<br/>{day.bus.n.toLocaleString('en-US')} bus and {day.rail.n.toLocaleString('en-US')} rail arrivals measured.{/if}</p>
+  <p>Choose a day to compare median arrivals.<br/>We measured {measured('bus',day.bus)} and {measured('rail',day.rail)}.
+    {#if day.bus.est}<br/>{day.bus.est.toLocaleString('en-US')} bus arrivals are estimated between location reports.{/if}
+    {#if incomplete}<br/>Faded points cover less than {enoughCoverage}% of scheduled arrivals, so they may not reflect the whole day.{/if}
+  </p>
 </div>
 
 <style>
@@ -87,6 +87,7 @@
   line.rail { stroke-dasharray:5 3 }
   i { display:inline-block; background:currentColor; height:11px; width:11px; border-radius:50% }
   i.rail { border-radius:1px; width:11px; height:11px; background:white; border:2px solid currentColor; transform:rotate(45deg) }
+  .plot .partial { opacity:.65 }
   .targets { display:grid; grid-template-columns:repeat(7,1fr) }
   button { position:relative; height:100%; font-size:14px }
   button i { position:absolute; left:50%; translate:-50% -50%; box-shadow:0 0 0 2px var(--paper) }

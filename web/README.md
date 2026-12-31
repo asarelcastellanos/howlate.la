@@ -29,6 +29,12 @@ Review the generated route list and geometry together. The generator keeps rail 
 
 Street tiles come from [OpenFreeMap](https://openfreemap.org/)'s public service. If the basemap host is unavailable, the map notes it and keeps routes, stops, and live vehicles working.
 
+## Homepage reports
+
+The redesigned homepage is opt-in, described under [Redesigned homepage](#redesigned-homepage). Its bus and rail figures come only from the published reports at `https://data.howlate.la/site/`. `src/routes/homeData.ts` reads `current.json`, then that run's `status.json` and `network.json`.
+
+The weekly chart needs the `week` array that the daily pipeline writes to `network.json`. When a run has no valid `week`, the section says weekly delays are unavailable, and it fills in when a run that has one is published. No site change is needed. A day with nothing measured says "No data". Days with less than 75% of scheduled arrivals measured are drawn faded and left out of the comparison between buses and trains.
+
 ## Live vehicles
 
 The Downtown LA preview makes no live requests. The full map opens in downtown LA and requests live positions independently of location permission. Sharing location moves the camera to the rider. A search opens the selected route instead.

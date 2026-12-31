@@ -1,19 +1,26 @@
-type Performance = { med:number | null; ontime:number | null; n:number };
-type Delay = { med:number | null; n:number; sched:number };
-type Day = { service_date:string; bus:Delay; rail:Delay };
-type Status = { first_day:string; last_day:string; measured_arrivals:number; estimated_arrivals:number; days:number };
+type Performance = { med:number | null; ontime:number | null; pct5:number | null; n:number; est:number };
+export type Delay = { med:number | null; n:number; est:number; sched:number };
+export type Day = { service_date:string; bus:Delay; rail:Delay };
 
 export type Report = {
-  status:Status;
-  bus:Performance & {pct5:number|null};
-  rail:Performance & {pct5:number|null};
-  week:Day[];
-  sample:boolean;
+  bus:Performance;
+  rail:Performance;
+  // Null when the published run has no usable daily delays.
+  week:Day[] | null;
 };
 
+const count = (value:unknown) => Number.isInteger(value) && Number(value) >= 0;
+const percent = (value:unknown) => typeof value === 'number' && value >= 0 && value <= 100;
+
+function validPerformance(data:Performance) {
+  return data && count(data.n) && count(data.est) && data.est <= data.n && (data.n === 0
+    ? [data.med,data.ontime,data.pct5].every(value=>value === null)
+    : Number.isInteger(data.med) && percent(data.ontime) && percent(data.pct5));
+}
+
 function validDelay(data:Delay) {
-  return data && Number.isInteger(data.n) && Number.isInteger(data.sched)
-    && data.n >= 0 && data.n <= data.sched
+  return data && count(data.n) && count(data.est) && count(data.sched)
+    && data.est <= data.n && data.n <= data.sched
     && (data.n === 0 ? data.med === null : Number.isInteger(data.med));
 }
 
@@ -36,15 +43,41 @@ export async function loadReport(signal:AbortSignal):Promise<Report> {
   const [status, network] = await Promise.all([
     file('status'), file('network')
   ]);
-  if (!status.measured_arrivals || !network.bus?.all || !network.rail?.all) throw Error('Missing totals');
-  const sample = import.meta.env.DEV && network.week === undefined;
-  const end = Date.parse(status.last_day);
-  const week:Day[] = sample ? [82,102,69,51,65,93,79].map((med,i)=>({
-    service_date:new Date(end-(6-i)*86400000).toISOString().slice(0,10),
-    bus:{med,n:0,sched:0},rail:{med:[41,59,36,32,47,55,43][i],n:0,sched:0}
-  })) : network.week ?? [];
-  const complete = sample || validWeek(week,status.last_day);
-  return {status,bus:network.bus.all,rail:network.rail.all,week:complete?week:[],sample};
+  const bus = network.bus?.all, rail = network.rail?.all;
+  if (!validPerformance(bus) || !validPerformance(rail)) throw Error('Invalid totals');
+  return {bus,rail,week:validWeek(network.week,status.last_day) ? network.week : null};
+}
+
+// A usual day measures about nine in ten scheduled arrivals. Well below that, the
+// median describes only the hours or lines that were recorded.
+export const enoughCoverage = 75;
+export const partial = ({n,sched}:Delay) => n > 0 && 100*n < enoughCoverage*sched;
+const complete = (data:Delay) => data.n > 0 && !partial(data);
+
+export function weekSummary(week:Day[]) {
+  const days = week.filter(day=>complete(day.bus) && complete(day.rail));
+  if (days.length < 4) return '';
+  const gaps = days.map(day=>Math.abs(day.bus.med!)-Math.abs(day.rail.med!));
+  const rail = gaps.filter(gap=>gap>0).length;
+  const bus = gaps.filter(gap=>gap<0).length;
+  if (rail === bus) return '';
+  const span = days.length === 7 ? 'the 7 days' : 'the ' + days.length + ' days with enough data';
+  return (rail>bus ? 'Trains' : 'Buses') + ' were closer to schedule on ' + Math.max(rail,bus)
+    + ' of ' + span + ', based on median arrival times.';
+}
+
+// Open on the longest median delay that rests on enough arrivals.
+export function focusDay(week:Day[]) {
+  const latest = Math.max(0,week.findLastIndex(day=>day.bus.n > 0 || day.rail.n > 0));
+  const delays = week.map(day=>Math.max(0,...[day.bus,day.rail].filter(complete).map(data=>data.med!)));
+  const high = Math.max(...delays);
+  return high > 0 ? delays.indexOf(high) : latest;
+}
+
+export function measured(mode:'bus' | 'rail', {n,sched}:Delay) {
+  if (!n) return 'no ' + mode + ' arrivals';
+  const share = Math.floor(100*n/sched);
+  return n.toLocaleString('en-US') + ' ' + mode + ' arrivals (' + (share || 'under 1') + '% of scheduled)';
 }
 
 export function arrival(seconds:number | null) {
