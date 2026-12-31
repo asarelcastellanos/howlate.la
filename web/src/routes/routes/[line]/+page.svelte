@@ -110,9 +110,7 @@
   const title=$derived(data.name+' on-time record'+' | HowLate.LA');
   const comparison='On time means 1 minute early through 5 minutes late.';
   const summary=$derived('See how often '+data.name+' runs early, on time or late by direction, stop and hour.');
-  // The outline around a section someone was sent to needs room above the next divider.
-  let landed=$state('');
-  async function jump(id:string){landed=id;await tick();document.getElementById(id)?.focus();document.getElementById(id)?.scrollIntoView()}
+  async function jump(id:string){await tick();document.getElementById(id)?.focus();document.getElementById(id)?.scrollIntoView()}
   function link(params:Record<string,string|number>={}){
     const url=new URL(page.url.pathname,page.url.origin);
     url.searchParams.set('dir',String(d?.id));
@@ -172,7 +170,9 @@
     <p>{ends}{#if data.via}<span>{data.via}</span>{/if}</p>
   </header>
   <div class="sr-only" role="status">{failure||(d?(d.n<minimum?'Too little data to judge '+data.name:statement(d.all)):'Loading '+data.name)}</div>
-  <section class={['intro pair',{message:failure||(d&&d.n<minimum)}]}>
+  <section>
+    {#if !failure}<h2 class="scope">Whole line</h2>{/if}
+    <div class={['intro pair',{message:failure||(d&&d.n<minimum)}]}>
       <div>
         {#if !failure}<Picker inline label="Direction" value={String(d?.id??query.get('dir')??0)} groups={[{name:'Direction',items:destinations.map((name,id)=>({id:String(id),name}))}]} onpick={dir=>choose({dir})}/>{/if}
         {#if failure}
@@ -203,22 +203,31 @@
           {@render send('Share this line',d.all,d.n,'',{})}
         {/if}
       </div>
+    </div>
     </section>
     {#if !d&&!failure}
-      <section class="pair skeleton stop-shell" aria-hidden="true">
-        <div><div class="ghost control"></div><div class="ghost answer"></div></div>
-        <div><Split/><div class="ghost note-space"></div><div class="wait"></div></div>
+      <section class="skeleton stop-shell" aria-hidden="true">
+        <h2 class="scope">By stop</h2><div class="pair">
+        <div class="skeleton-control"><div class="ghost control"></div><div class="ghost answer"></div></div>
+        <div><Split/><p class="ghost">You could miss the bus even if you arrive on schedule.</p><div class="wait"></div></div>
+        </div>
       </section>
-      <section class="pair skeleton" aria-hidden="true">
-        <div><div class="ghost answer"></div><div class="ghost note-space"></div>
+      <section class="skeleton hours-shell" aria-hidden="true">
+        <h2 class="scope">By hour</h2><div class="pair">
+        <div><div class="ghost answer"></div><p class="ghost">Least often on time Thursdays at 5 pm.</p><div class="ghost day-label"></div>
           <div class="week-shell">{#each days as _}<i></i>{/each}</div>
         </div>
-        <div><div class="ghost control"></div><div class="columns">{#each daytime as _}<i></i>{/each}</div></div>
+        <div><h3 class="ghost">How often was {data.name} on time on Mondays?</h3>
+          <div class="chart"><div class="edge">100%</div><div class="plot"><div class="columns">{#each daytime as _}<i></i>{/each}</div></div><div class="edge">0%</div></div>
+          <div class="axis"><span>Noon</span></div><div class="wait"></div>
+        </div>
+        </div>
       </section>
     {:else if d&&report}
     {#if d.n>=minimum}
-      <section class={{landed:landed==='stop'}}>
+      <section>
         <div id="stop" tabindex="-1">
+          <h2 class="scope">By stop</h2>
           <div class={selected.n<stopMinimum?'thin':'pair'}>
           <div>
           <Picker label="Stop" value={selected.id} groups={sections} onpick={id=>pick(id)}/>
@@ -287,8 +296,9 @@
           </details>
         </div>
       </section>
-      <section class={{landed:landed==='hours'}}>
+      <section>
         <div id="hours" tabindex="-1">
+          <h2 class="scope">By hour</h2>
           <div class="pair">
           <div>
           {#if ranked.length>1}
@@ -391,8 +401,8 @@
       </section>
     {/if}
     <section>
-      <div class="pair">
-        <h2 id="method">How we count</h2>
+      <div>
+        <h2 class="scope" id="method">How we count</h2>
         <p>We count arrivals at stops. One trip can contribute many arrivals.</p>
       </div>
         <details>
@@ -421,11 +431,11 @@
 </main>
 <Footer/>
 <style>
-  main{max-width:62rem;margin:auto;padding:56px 0 96px;min-height:100vh;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  main{width:100%;max-width:62rem;margin-inline:auto;--space:24px;--break:64px;padding:56px 0 var(--break);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
   h1,h2,h3,p{margin:0;text-wrap:pretty}
   h1,h2,h3{letter-spacing:-.035em;line-height:1.08;text-wrap:balance}
   h1,h2{font-size:clamp(32px,4vw,52px)}
-  h3{font-size:24px;margin:24px 0 12px}
+  h3{font-size:22px;margin:24px 0 12px}
   p{font-size:18px;line-height:1.5;margin:12px 0}
   em{font-style:normal;color:var(--on-time-text)}
   em.low{color:var(--ink)}
@@ -434,71 +444,70 @@
   .identity span{display:block}
   h1{display:flex;align-items:center;gap:12px}
   h1 :global(.line-badge){--size:1.7em;font-size:.65em;padding-inline:.22em}
-  section{padding:44px 0;border-bottom:1px solid var(--rule)}
-  section:has(details):not(:last-of-type){padding-bottom:16px}
-  section.landed:has(details):not(:last-of-type){padding-bottom:48px}
-  section:last-of-type{border:0;padding-bottom:28px}
-  section:last-of-type:has(details[open]){padding-bottom:0}
-  .counts{padding-bottom:0}
-  section>div>:first-child{margin-top:0}
-  .intro h2{margin:16px 0}
-  #stop h2{margin:24px 0 16px}
+  :global(body:has(.line-report)){display:flex;flex-direction:column;min-height:100svh}
+  .line-report + :global(footer){margin-top:auto}
+  section{margin-top:var(--break);border-top:1px solid #71777e;padding-top:32px}
+  section:first-of-type{margin-top:40px}
+  .scope{margin-bottom:var(--space);font-size:28px;line-height:1.15;letter-spacing:-.025em}
+  .intro h2,#stop .pair h2{margin:16px 0 0}
   .pair>div{min-width:0}
-  .pair>div>:first-child{margin-top:0}
-  .pair>div>:last-child{margin-bottom:0}
-  #hours .pair>div+div{padding-top:4px}
+  .pair>div>:first-child,.counts table,.counts>p{margin-top:0}
+  .pair>div>:last-child,.counts table,.counts>p{margin-bottom:0}
+  .pair,.counts{display:grid;gap:var(--space);grid-template-columns:minmax(0,1fr);align-items:start}
   @media(min-width:801px){
-    .pair,.counts{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,54fr);gap:5%;align-items:center}
-    .pair,.counts{align-items:start}
-    .intro.pair:not(.message)>div+div{margin-top:-12px}
-    .pair>p{margin:0}
-    .counts{grid-template-rows:auto 1fr}
+    .pair,.counts{grid-template-columns:minmax(0,42fr) minmax(0,54fr);column-gap:5%}
+    .intro.pair:not(.message)>div+div,.pair:has(>div:first-child>:global(.trigger),>.skeleton-control)>div+div{padding-top:10px}
+    .counts{grid-template-rows:auto 1fr;row-gap:12px}
     .counts table{grid-column:1;grid-row:1/3}
     .counts>p,.counts>div{grid-column:2}
     .line{display:block}
-    .body .chooser .ranks{margin-top:19px}
     .track th:first-child{width:55%!important}
-    .pair h2{font-size:clamp(34px,3.25vw,46px)}
+    table:not(.track):has(.measure) th:first-child{width:46.5625%}
+    table:not(.track):has(.measure) td{padding-left:0}
   }
   button,summary{min-height:44px;cursor:pointer;color:var(--ink);text-underline-offset:4px}
   button{text-decoration:underline}
   button:hover{text-decoration-thickness:2px}
   button:active{background:var(--rule)}
-  .send{display:block;color:#52575d;font-weight:700;margin:0}
-  .note{font-size:16px;color:#52575d;margin:6px 0}
-  .pair+details,.thin+details{margin-top:10px}
-  section>.pair+details{margin-top:26px}
-  summary,.row{display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;min-height:56px;padding:0;border-top:1px solid var(--rule);font-weight:700;text-align:left;text-decoration:none;list-style:none}
-  summary:hover,.row:hover{background:#ebedef}
-  summary:active,.row:active{background:var(--rule)}
+  .send{display:block;color:var(--ink);font-weight:700;margin:0}
+  .note{font-size:16px;color:#52575d;margin:12px 0}
+  .pair:not(.body)+details,.thin+details,section>div+details{margin-top:var(--space)}
+  details,summary,.row{border-top:1px solid var(--rule)}
+  details>summary{border-top:0}
+  details:last-child,.row,details[open]>summary{border-bottom:1px solid var(--rule)}
+  details:has(>details:last-child,>.row:last-child)[open]{border-bottom:0}
+  summary,.row{position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;min-height:56px;padding:0 12px;font-weight:700;text-align:left;text-decoration:none;list-style:none}
+  summary::before,.row::before{content:'';position:absolute;inset:0;z-index:-1}
+  summary:focus-visible,.row:focus-visible{z-index:1}
+  summary:hover::before,.row:hover::before{background:#ebedef}
+  summary:active::before,.row:active::before{background:var(--rule)}
   summary::-webkit-details-marker{display:none}
-  summary::after,.row::after{content:'';flex:none;width:9px;height:9px;margin-right:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
-  details[open]>summary::after{transform:rotate(45deg)}
-  .body{padding:20px 0 28px}
-  .body h3{margin:0 0 13px;max-width:46rem}
-  .chooser+div h3{margin-bottom:18px}
-  .chooser+div p{margin-top:18px}
-  .body p{margin:12px 0}
-  .body :global(.trigger){margin:-9px 0 0}
+  summary::after,.row::after{content:'';flex:none;width:9px;height:9px;margin-right:2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+  details[open]>summary::after{translate:0 -2px;transform:rotate(45deg)}
+  .body{padding:var(--space) 0}
+  .body h3{margin:0 0 16px;max-width:46rem}
   .body>:first-child,.body>div>:first-child,.body table:first-child{margin-top:0}
   .body>:last-child,.body>div>:last-child{margin-bottom:0}
-  .body :global(.split){margin-top:0}
-  .chooser{display:flex;flex-direction:column}
-  .cut{margin-bottom:33px!important}
-  .track.cut tbody tr:last-child th[scope=row]::before{content:'';position:absolute;top:50%;left:6px;width:5.6px;height:calc(50% + 33px);background:var(--route)}
+  .ranks{margin-top:12px}
+  .track.cut tbody tr:last-child th[scope=row]::before{content:'';position:absolute;top:50%;left:6px;width:5.6px;height:calc(50% + var(--space) + 1px);background:var(--route)}
   table{border-collapse:collapse;width:100%;margin:24px 0;font-size:16px}
-  th,td{text-align:right;border-bottom:1px solid var(--rule);padding:10px 4px}
+  th,td{text-align:right;border-bottom:1px solid var(--rule);padding:10px 12px}
+  .body>table:last-child tbody tr:last-child :is(th,td){border-bottom:0}
+  tr>:first-child{padding-left:0}
+  tr>:last-child{padding-right:0}
   thead th,td:not([colspan]){white-space:nowrap}
   th button{overflow-wrap:anywhere}
   table:has(.measure) th:first-child{width:45%}
   th:first-child,caption,th button{text-align:left}
   th button{width:100%}
-  caption{font-weight:bold;font-size:18px;margin-bottom:12px}
+  caption{letter-spacing:-.015em;font-weight:bold;font-size:18px;margin-bottom:12px}
   .track tbody th{position:relative;padding-left:28px}
   .track :global(.station){position:absolute;left:0;top:calc(50% - 9px);z-index:1}
   .track tr:not(:last-child) th[scope=row]::before{content:'';position:absolute;top:50%;left:6px;width:5.6px;height:calc(100% + 1px);background:var(--route)}
-  .measure{display:block;position:relative;min-width:72px;padding-bottom:12px}
+  .measure{display:block;position:relative;min-width:72px;padding-bottom:11px}
   .measure i{position:absolute;bottom:0;left:0;height:7px;background:var(--on-time)}
+  table:not(.track) .measure{display:grid;grid-template-columns:minmax(0,1fr) 3em;align-items:center;padding-bottom:0}
+  table:not(.track) .measure i{position:static}
   .columns,.axis{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
   .chart{position:relative;margin-top:18px;--warm:#f8dbb3}
   .columns{height:180px}
@@ -509,45 +518,45 @@
   .edge span::before{content:'';width:13px;height:13px;background:var(--warm)}
   .bottom span::before{background:var(--on-time)}
   .plot{position:relative}
-  .plot:has(.tag){padding-block:36px}
-  .tag{position:absolute;top:0;left:0;right:0;font-size:14px;line-height:24px}
+  .plot:has(.tag){padding-block:42px}
+  .tag{position:absolute;top:6px;left:0;right:0;font-size:14px;line-height:24px}
   .tag b{display:block;text-align:center;border-radius:5px;width:150px;background:var(--ink);color:white;margin-left:clamp(0px,calc(var(--x) - 75px),100% - 150px)}
-  .tag.low{top:auto;bottom:0}
+  .tag.low{top:auto;bottom:6px}
   .tag::after{content:'';position:absolute;left:var(--x);transform:translateX(-50%);border:6px solid transparent;top:100%;border-top-color:var(--ink)}
   .tag.low::after{top:auto;bottom:100%;border-color:transparent transparent var(--ink)}
   .ranks{display:grid;justify-items:start}
   .intro h2 em,.headline em{display:block;font-size:1.65em;letter-spacing:-.06em;margin-bottom:8px}
-  .intro h2,.headline{font-size:clamp(32px,3.3vw,46px)}
+  h2:not(.scope),.answer,.headline{font-size:clamp(34px,3.25vw,46px)}
   .headline{font-weight:700;letter-spacing:-.035em;line-height:1.08;text-wrap:balance;margin:16px 0 0;color:transparent}
   .headline em{width:2.2em;height:1.08em;background:#e8eaec;border-radius:6px}
   .headline span{background:#e8eaec;border-radius:5px;box-decoration-break:clone;box-shadow:inset 0 5px var(--paper),inset 0 -5px var(--paper)}
   .unready{visibility:hidden}
   .ghost,.week-shell i,.skeleton .columns i{background:#e8eaec;border-radius:5px}
-  .control{width:70%;height:44px;margin-bottom:24px}
-  .answer{width:90%;height:80px}
-  .skeleton .columns{margin-top:86px}
-  section.skeleton:last-of-type{padding-bottom:203px}
-  .note-space{height:48px;margin:6px 0}
+  .control{width:100%;height:44px;margin-bottom:16px}
+  .answer{line-height:1.08;width:90%;height:2lh}
+  .skeleton .plot{padding-block:42px}
+  .skeleton :is(.edge,.axis,.ghost){color:transparent}
+  .day-label{height:17px;width:35%}
   .wait{height:44px;display:flex;align-items:center;color:#52575d}
-  .week-shell{display:grid;grid-template-columns:repeat(7,1fr);height:50px;gap:4px;margin-top:24px}
-  .stop-shell{padding-bottom:123px}
-  section.message{display:block;max-width:560px;margin-inline:auto;text-align:center}
-  .message h2{margin:24px 0 16px}
-  section.message>div+div{margin-top:16px}
-  .intro.message{padding-bottom:125px}
-  .line-report:not(.failed) .message h2{margin-top:122px}
-  .failed{display:flex;flex-direction:column;padding-bottom:72px}
-  .failed section.message{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;padding:0}
+  .week-shell{display:flex;flex-wrap:wrap;padding:3px;margin-top:8px}
+  .week-shell i{flex:1 0 44px;height:44px;border:2px solid var(--paper)}
+  @media(max-width:356px),(min-width:801px) and (max-width:839px){.week-shell i{flex-basis:25%}}
+  .stop-shell{padding-bottom:calc(var(--space) + 115px)}
+  .hours-shell{padding-bottom:calc(var(--space) + 58px)}
+  .message,.thin{text-align:center;display:block}
+  .message>div{max-width:35rem;margin-inline:auto}
+  .message>div+div,.thin>div+div{margin-top:12px}
+  .message h2,.thin h2{margin:var(--space) auto 0}
+  .message :global([role=radiogroup]),.thin :global(.trigger){width:min(100%,26rem);margin-inline:auto}
+  .failed{display:flex;flex-direction:column;min-height:calc(100svh - 72px);padding-bottom:0}
+  .failed section:first-of-type{flex:1;display:grid;align-items:center;margin:0;border:0;padding:0}
   .failed .message h2{margin:0}
-  .thin{text-align:center;max-width:412px;margin:-18px auto 0}
-  #stop .thin h2{font-size:32px;margin:32px 0 12px}
-  .needed{width:252px;height:8px;margin:14px auto 28px;background:var(--no-data-bg)}
+  .needed{width:252px;height:8px;margin:16px auto 0;background:var(--no-data-bg)}
   .needed i{display:block;height:100%;background:var(--no-data)}
   #stop:focus-visible,#hours:focus-visible{outline-offset:16px;scroll-margin-top:31px}
   .retry{padding:0 22px;background:var(--ink);color:white;text-decoration:none;border-radius:24px}
   .retry:hover{background:#42484e}
   .skeleton .note{color:transparent}
-  @media(max-width:800px){.intro .skeleton :global(.split){margin-top:0}}
   .axis span{min-width:0}
   .axis span:first-child{justify-self:start}
   .identity span{font-size:16px}
@@ -564,29 +573,17 @@
     :global(header:has(+ .line-report) a),.line-report + :global(footer a[href]){display:inline-flex;align-items:center;min-height:44px;min-width:44px}
     :global(header:has(+ .line-report)){padding:8px 0}
     :global(header:has(+ .line-report) nav.menu){gap:0;z-index:5}
-    main{padding:48px 0}
-    section{padding:30px 0}
-    .pair>p{margin:16px 0 0}
-    section>.pair+details{margin-top:22px}
-    .counts table{margin:24px 0}
-    .body.pair>div+div{margin-top:19px}
-    .body .chooser .ranks{order:-1;margin:-12px 0 33px}
-    .body.pair>.chooser+div{margin-top:27px}
-    .intro.message{padding-bottom:76px}
-    .line-report:not(.failed) .message h2{margin-top:89px}
-    .failed{padding-bottom:61px}
-    #stop .thin h2{font-size:26px}
-    .needed{margin-bottom:20px}
+    main{--break:48px;--space:20px;padding-top:48px}
+    section:first-of-type{margin-top:32px}
+    section{padding-top:24px}
+    .scope{font-size:26px}
+    .failed{min-height:calc(100svh - 61px)}
     #stop:focus-visible,#hours:focus-visible{outline-offset:12px;scroll-margin-top:27px}
-    .pair>div+div{margin-top:22px}
-    .intro>div:first-child{text-align:center}
-    .headline em{margin-inline:auto}
-    section.skeleton:last-of-type{padding-bottom:214px}
-    .stop-shell{padding-bottom:147px}
+    h2:not(.scope),.answer,.headline{font-size:32px}
     .columns{height:158px}
     .axis{font-size:13px}
     table{font-size:14px}
-    th,td{padding:6px 2px}
+    th,td{padding:6px clamp(3px,calc(8vw - 22px),8px)}
     .measure{min-width:58px}
   }
 </style>

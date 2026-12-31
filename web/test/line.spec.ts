@@ -11,7 +11,7 @@ async function mock(page:Page,mode='normal'){
   const directions=[0,1].map(id=>({
     id,to:'Terminal',n:mode==='thin'?20:2100,sched:2300,all:{...score,est:110},
     profile:[8,9,32].map(h=>({...score,h,n:700,ontime:40+h})),
-    stops:mode==='extra'?[stops[2],stops[0],{...stops[1],id:'old'}]:stops
+    stops:mode==='many'?Array.from({length:12},(_,i)=>({...stops[0],id:'s'+i,name:'Stop '+i})):mode==='extra'?[stops[2],stops[0],{...stops[1],id:'old'}]:stops
   }));
   let fail=mode==='fail';
   await page.route('https://data.howlate.la/**',route=>{
@@ -319,4 +319,47 @@ test('a stop with too little data shows how much more is needed',async({page})=>
   await expect(page.getByRole('button',{name:'Share this stop'})).toHaveCount(0);
   const [bar,fill]=await page.locator('.needed,.needed i').evaluateAll(all=>all.map(e=>e.getBoundingClientRect().width));
   expect(fill/bar).toBeCloseTo(.77,2);
+});
+
+test('disclosure labels sit halfway between their rules',async({page})=>{
+  await mock(page,"many");
+  await page.locator('#method').waitFor();
+  for(const width of [320,390,801,1440]){
+    await page.setViewportSize({width,height:900});
+    for(const open of [false,true]){
+      await page.evaluate(value=>document.querySelectorAll<HTMLDetailsElement>('main details').forEach(d=>d.open=value),open);
+      for(const control of await page.locator('main :is(summary,.row,.trigger):visible').all()){
+        await control.hover();
+        const fill=await control.evaluate(el=>{
+          const css=getComputedStyle(el),paint=getComputedStyle(el,'::before');
+          const arrow=getComputedStyle(el,'::after');
+          const right=el.matches('.trigger')?parseFloat(arrow.right):parseFloat(css.paddingRight)+parseFloat(arrow.marginRight);
+          // The rotated 9px arrow extends about 2px beyond its layout box.
+          return {
+            edges:[paint.top,paint.right,paint.bottom,paint.left],
+            color:paint.backgroundColor,
+            imbalance:Math.abs(parseFloat(css.paddingLeft)-right+2)
+          };
+        });
+        expect(fill.edges).toEqual(['0px','0px','0px','0px']);
+        expect(fill.color).toBe('rgb(235, 237, 239)');
+        expect(fill.imbalance).toBeLessThanOrEqual(1);
+      }
+      const rows=await page.locator('main :is(summary,.row):visible').evaluateAll(items=>items.map(item=>{
+        const range=document.createRange();
+        range.selectNodeContents(item);
+        const text=range.getBoundingClientRect(),box=item.getBoundingClientRect();
+        const top=box.top+parseFloat(getComputedStyle(item).borderTopWidth);
+        const bottom=box.bottom-parseFloat(getComputedStyle(item).borderBottomWidth);
+        const details=item.parentElement!;
+        const edge=details.nextElementSibling??details;
+        const lastLine=item.matches('summary')&&!details.hasAttribute('open')
+          ? (edge===details?details.getBoundingClientRect().bottom-1:edge.getBoundingClientRect().top)
+          :bottom;
+        return {label:item.textContent,offset:Math.abs((text.top-top)-(lastLine-text.bottom))};
+      }));
+      expect(rows.length).toBeGreaterThan(0);
+      for(const row of rows)expect(row.offset,row.label??'row').toBeLessThanOrEqual(2);
+    }
+  }
 });

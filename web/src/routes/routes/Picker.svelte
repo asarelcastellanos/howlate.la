@@ -19,7 +19,7 @@
     const height=v?.height??innerHeight,top=v?.offsetTop??0;
     const r=trigger.getBoundingClientRect();
     panel.style.width=r.width+'px';
-    const mobile=innerWidth<600||height<430;
+    const mobile=height<430;
     const above=!mobile&&r.bottom>top+height/2;
     const space=mobile?height:above?r.top-top:height+top-r.bottom;
     panel.style.maxHeight=Math.min(460,Math.max(140,space-24))+'px';
@@ -31,7 +31,10 @@
     const row=list.querySelector<HTMLElement>('.active');
     if(!row)return;
     const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
-    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-(list.clientHeight-row.offsetHeight)/2;
+    if(y<0||y+row.offsetHeight>list.clientHeight){
+      const preceding=Math.max(0,Math.floor((list.clientHeight-row.offsetHeight)/2/44));
+      list.scrollTop+=y-preceding*44-4;
+    }
   }
   $effect(()=>{
     if(!open||!panel)return;
@@ -139,23 +142,30 @@
 <style>
   button{min-height:44px;min-width:44px;overflow-wrap:anywhere}
   .caption,.trigger span,.group{color:#52575d;font-weight:400}
-  .caption{margin-bottom:6px}
+  .caption{margin-bottom:8px;font-size:15px}
   [role=radiogroup]{display:flex;background:#ebedef;border-radius:12px;padding:3px}
   [role=radio]{flex:1;padding:5px;border-radius:9px;font-weight:500}
   [role=radio]:hover{background:#dfe2e5}
-  .trigger:hover,.trigger[aria-expanded=true]{background:#ebedef}
+  .trigger::before{content:'';position:absolute;inset:0;z-index:-1}
+  .trigger:hover::before,.trigger[aria-expanded=true]::before{background:#ebedef}
+  .trigger:active::before{background:var(--rule)}
   [role=radio][aria-checked=true]{background:white;box-shadow:0 1px 4px #1c20252b;font-weight:700}
-  .week{margin-bottom:18px;min-width:314px}
-  .week button{font-size:15px;padding:0}
-  @media(max-width:355px){.week{margin-inline:calc((100% - 314px)/2)}.week button:focus-visible{outline-offset:-3px}}
-  @media(min-width:801px) and (max-width:875px){.week{margin-left:-8px}}
-  .trigger{display:flex;align-items:baseline;gap:.25em;width:100%;position:relative;text-align:left;padding:8px 28px 7px 0;font-size:19px;line-height:28px;border-bottom:1px solid #71777e;margin:8px 0}
-  .trigger::after{content:'';position:absolute;right:6px;top:calc(50% - 6px);width:9px;height:9px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  [role=radio]:focus-visible,.trigger:focus-visible{position:relative;z-index:1}
+  [role=radio]:focus-visible{outline-offset:-3px}
+  .week{flex-wrap:wrap}
+  .week button{font-size:15px;padding:0;flex:1 0 44px}
+  @media(max-width:356px),(min-width:801px) and (max-width:839px){.week button{flex-basis:25%}}
+  @media(min-width:801px) and (max-width:1000px){[role=radio]{font-size:14px;line-height:1.25}}
+  .trigger span{flex:none;white-space:nowrap}
+  .trigger b{min-width:0}
+  .trigger[aria-expanded=true]::after{translate:0 3px;transform:rotate(-135deg)}
+  .trigger{display:flex;align-items:baseline;gap:.25em;width:100%;position:relative;text-align:left;padding:8px 36px 7px 12px;font-size:19px;line-height:28px;border-bottom:1px solid #71777e;isolation:isolate}
+  .trigger::after{content:'';position:absolute;right:14px;top:calc(50% - 6px);width:9px;height:9px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
   .choice-panel{position:fixed;inset:auto;margin:0;color:var(--ink);overflow:visible}
   .choice-panel:popover-open{display:flex;flex-direction:column}
-  input{flex:none;width:100%;font-size:17px;padding:12px;border:none;border-bottom:1px solid var(--rule);min-height:46px;background:white}
+  input{margin-bottom:2px;flex:none;width:100%;font-size:17px;padding:12px;border:none;border-bottom:1px solid var(--rule);min-height:46px;background:white}
   input.keyboardFocus:focus-visible{outline:3px solid #0072bc!important;outline-offset:-3px;border-radius:7px}
-  [role=listbox]{overflow:auto;overscroll-behavior:contain}
+  [role=listbox]{padding-block:4px;overflow:auto;overscroll-behavior:contain}
   .group{padding:14px 12px 5px;font-size:14px}
   [role=option]{display:block;width:100%;position:relative;text-align:left;padding:10px 12px;font-weight:400;border-radius:7px}
   [aria-selected=true]{font-weight:bold}

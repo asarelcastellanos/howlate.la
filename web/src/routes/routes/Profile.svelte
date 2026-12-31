@@ -17,7 +17,8 @@
 </figure>
 <div aria-hidden="true"><span>{stops[0].name}</span><span>{stops.at(-1)?.name}</span></div>
 <style>
-  figure{position:relative;margin:24px 6px 12px;height:140px;border-block:1px solid var(--rule)}
+  figure{position:relative;margin:24px 6px 12px;height:140px}
+  figure::before{content:"";position:absolute;inset:0 -6px;border-block:1px solid var(--rule)}
   svg{width:100%;height:100%;overflow:visible}
   i{position:absolute;width:12px;height:12px;background:var(--ink);border:2px solid var(--paper);transform:translate(-50%,-50%)}
   div{display:flex;gap:24px;justify-content:space-between;font-size:14px;color:#52575d;margin-bottom:32px}

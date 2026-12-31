@@ -12,12 +12,11 @@
   </div>
 </div>
 <style>
-  .split{margin:20px 0 12px;container-type:inline-size;text-align:left}
+  .split{container-type:inline-size;text-align:left}
   .values{display:grid;--number:clamp(23px,6vw,34px);--min:min(33%,max(4.25rem,3 * var(--number)));--start:clamp(var(--min),var(--first),calc(100% - 2 * var(--min)));grid-template-columns:var(--start) max(var(--min),calc(100% - var(--start) - max(var(--min),var(--last)))) 1fr;margin-bottom:9px}
   span{white-space:nowrap;font-size:clamp(15px,4cqw,18px)}
-  span:last-child{container-type:inline-size}
+  span:last-child{text-align:right}
   strong{font-weight:400;display:block}
-  @container (max-width:6.375rem){strong{text-align:right}}
   b{display:block;font-size:var(--number);letter-spacing:-.04em}
   .bar{display:flex;height:clamp(34px,10cqw,62px);gap:3px}
   .pending .values{grid-template-columns:repeat(3,1fr);color:transparent}
