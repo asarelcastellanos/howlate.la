@@ -239,7 +239,7 @@
   {#if !hideMap}<Transit bind:paused {reduced} mobile={width <= 1000} active={!mapOpen}/>{/if}
   <section>
     <h1>How late is<br/>LA Metro?</h1>
-    <p>{hideMap ? 'Look up any Metro bus or train line to check how often it arrives on time.' : summary}</p>
+    <p>{hideMap ? 'See how often Metro buses and trains arrive on time systemwide, and look up any route.' : summary}</p>
     <div class="finder">
     <form onsubmit={search} class={{identified:!!exactRoute}}>
       <label for="line" id="line-label" class={{"sr-only":!!exactRoute}}>Find a line</label>
