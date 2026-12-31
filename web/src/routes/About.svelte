@@ -9,10 +9,10 @@
   </div>
 
   <div class="letter">
-    <p class="lead">I built HowLate.LA because I wanted to know whether a late bus was an exception or part of a pattern.</p>
-    <p>My parents didn’t drive, so growing up in Los Angeles I learned to plan my day around Metro’s schedules. It’s why I want Los Angeles to invest more in public transit.</p>
-    <p>I wanted a record that other riders and I could look back on. I archive Metro’s vehicle reports and compare them with the schedule for each day. From that archive, I produce the statistics you see here. You can compare <a target="_blank" rel="noopener" href="/#how-late">on-time rates for buses and trains</a>, explore <a target="_blank" rel="noopener" href="/#this-week">delays over the week</a> and <a target="_blank" rel="noopener" href="/data">download the data</a> for your own analysis.</p>
-    <p>HowLate.LA is independent of Metro. Whether you ride Metro, advocate for better service or cover transit as a journalist, I hope you’ll use these numbers to show where service falls short. Ask Metro, your City Council member and especially our mayor what they’ll do to improve it.</p>
+    <p class="lead">I built HowLate.LA to give Los Angeles an independent record of how often Metro runs on time.</p>
+    <p>Growing up in LA, I planned my day around bus and train schedules because my parents didn’t drive. My family counted on Metro. That’s why I’m firmly pro-transit and why I want the city to invest more in reliable service.</p>
+    <p>I wanted a way for other riders and me to tell whether a late bus was an exception or part of a pattern. I archive Metro’s vehicle reports and compare them with each day’s schedule. The resulting statistics let you compare <a target="_blank" rel="noopener" href="/#how-late">on-time rates for buses and trains</a>, explore <a target="_blank" rel="noopener" href="/#this-week">delays over the week</a> and <a target="_blank" rel="noopener" href="/data">download the data</a> for your own analysis.</p>
+    <p>Whether you ride Metro, advocate for better service or cover transit as a journalist, I hope you’ll use these numbers to show where service falls short. Ask Metro, your City Council member and especially our mayor what they’ll do to improve it.</p>
     <address>
       <a target="_blank" rel="noopener" href="mailto:asarelc@gmail.com">asarelc@gmail.com</a>
       <a target="_blank" rel="noopener" href="https://x.com/asarelathome">@asarelathome on X</a>
