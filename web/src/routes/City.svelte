@@ -2,7 +2,7 @@
   import basemap from '../dtla-basemap.svg';
   import { MAP_FRAME } from '../downtownMap';
 
-  let { mobile = false, hidden = false }: { mobile?: boolean; hidden?: boolean } = $props();
+  let { mobile = false, hidden = false, crop }: { mobile?: boolean; hidden?: boolean; crop?: string } = $props();
   const viewBox = $derived(
     mobile
       ? `${MAP_FRAME.mobileX} 0 ${MAP_FRAME.mobileWidth} ${Math.round(MAP_FRAME.mobileWidth * MAP_FRAME.mobileAspect)}`
@@ -12,7 +12,7 @@
 
 <!-- The street geometry is one cached file, drawn here by reference. It reaches the browser once
      and is in neither the page's HTML nor its scripts. -->
-<svg class="city" aria-hidden="true" {viewBox} preserveAspectRatio="xMidYMid slice" style:display={hidden ? 'none' : undefined}>
+<svg class="city" aria-hidden="true" viewBox={crop ?? viewBox} preserveAspectRatio="xMidYMid slice" style:display={hidden ? 'none' : undefined}>
   <g class="streets">
     <rect x="-120" y="-160" width="1240" height="1140" fill="#f5f5f2"/>
     <use href="{basemap}#park" fill="#e2eee0"/>

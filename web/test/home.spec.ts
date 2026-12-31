@@ -149,3 +149,80 @@ test('placeholder pages open directly, and refresh and Back show the page in the
   await expect(heading).toHaveText('How late isLA Metro?');
   await expect(page.locator('#this-week .trend')).toBeVisible();
 });
+
+test('the information pages open directly and from the homepage',async({page,request})=>{
+  await publish(page,{bus:{all:bus},rail:{all:rail},week:week()});
+  await page.goto('/');
+  for (const [path,title] of [['/data','Data & Methods'],['/about','About']]) {
+    const html = await (await request.get(path)).text();
+    expect(html).toContain('<h1');
+    expect(html).not.toContain('Page preview');
+    await page.locator('header').getByRole('link',{name:title}).click();
+    await expect(page).toHaveTitle(title+' | HowLate.LA');
+    await expect(page.locator('header [aria-current="page"]')).toHaveText(title);
+    await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
+    await page.setViewportSize({width:320,height:740});
+    await page.reload();
+    await expect(page).toHaveTitle(title+' | HowLate.LA');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+    await page.setViewportSize({width:1280,height:800});
+  }
+  await page.goBack();
+  await expect(page).toHaveTitle('Data & Methods | HowLate.LA');
+});
+
+test('the on-time window includes both endpoints to the second',async({page})=>{
+  await publish(page,{});
+  await page.goto('/data');
+  await expect(page.locator('a[href$="/network.json"]')).toBeVisible();
+  const arrival = page.getByRole('slider');
+  await expect(arrival).toHaveAttribute('aria-valuetext','8:05:00 a.m., On time');
+  await page.getByRole('button',{name:'One second later'}).click();
+  await expect(arrival).toHaveAttribute('aria-valuetext','8:05:01 a.m., Late');
+  await arrival.press('ArrowLeft');
+  await expect(arrival).toHaveAttribute('aria-valuetext','8:05:00 a.m., On time');
+  // Five Page Downs move halfway across the twelve-minute scale.
+  for (let i=0; i<5; i++) await arrival.press('PageDown');
+  await expect(arrival).toHaveAttribute('aria-valuetext','7:59:00 a.m., On time');
+  await arrival.press('ArrowLeft');
+  await expect(arrival).toHaveAttribute('aria-valuetext','7:58:59 a.m., Early');
+});
+
+test('Methods links only to a valid published run',async({page})=>{
+  await publish(page,{});
+  await page.goto('/data');
+  const report = page.locator('a[href$="/network.json"]');
+  await expect(report).toHaveAttribute('href','https://data.howlate.la/site/runs/R1-a/network.json');
+  await page.route('**/current.json',r=>r.fulfill({json:{run:'../other'}}));
+  await page.reload();
+  await expect(page.getByRole('status').filter({hasText:/couldn’t/})).toBeVisible();
+  await expect(report).toHaveCount(0);
+  await expect(page.getByRole('slider')).toBeEnabled();
+});
+
+test('riders can dismiss the mobile menu and switch pages by keyboard',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await publish(page,{});
+  await page.goto('/about');
+  const menu = page.getByRole('button',{name:'Open menu'});
+  await expect(async()=>{
+    await menu.press('Enter',{timeout:500});
+    await expect(page.locator('#site-nav')).toBeVisible({timeout:500});
+  }).toPass();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#site-nav a').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.press('Enter');
+  await page.locator('#site-nav').getByText('Data & Methods').press('Enter');
+  await expect(page.getByRole('slider')).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded','false');
+});
+
+test('About links the byline and both ways to reach the author',async({page})=>{
+  await page.goto('/about');
+  const letter = page.getByRole('main');
+  await expect(letter.getByRole('link',{name:/Asarel Castellanos/})).toHaveAttribute('href',/^https:\/\/(www\.)?asarelcastellanos\.com\/?$/);
+  await expect(letter.getByRole('link',{name:/asarelathome/i})).toHaveAttribute('href','https://x.com/asarelathome');
+  await expect(letter.locator('a[href="mailto:asarelc@gmail.com"]')).toBeVisible();
+});

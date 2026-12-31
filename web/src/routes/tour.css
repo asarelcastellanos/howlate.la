@@ -107,7 +107,9 @@ body:has(.tour) header,body:has(.tour) footer { background:var(--paper) }
 }
 
 body:has(.tour) footer { margin-top:0 }
-body:has(.tour) button.menu { height:44px; min-width:44px; place-items:center }
+#top a img { display:block }
+#top [aria-current] { text-decoration:underline; text-underline-offset:5px }
+#top button.menu { height:44px; min-width:44px; place-items:center }
 .tour .actions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; padding-top:18px }
 .tour .suggestions .continue, .tour:has(.suggestions) .motion { visibility:hidden }
 .tour #routes { overflow-y:auto; overscroll-behavior:contain }
@@ -135,10 +137,10 @@ body:has(.tour) button.menu { height:44px; min-width:44px; place-items:center }
   .tour .landing p { margin:18px auto 24px }
 }
 @media(max-width:800px) {
-  body:has(.tour) header { padding-block:8px; z-index:4 }
-  body:has(.tour) button.menu { display:grid }
-  body:has(.tour) nav.menu { display:grid; gap:0; box-shadow:0 16px 24px #1c20251a }
-  body:has(.tour) nav.menu a { display:block; padding:14px 0; width:100% }
+  #top { padding-block:8px; z-index:4 }
+  #top button.menu { display:grid }
+  #top nav.menu { display:grid; gap:0; box-shadow:0 16px 24px #1c20251a }
+  #top nav.menu a { display:block; padding:14px 0; width:100% }
 
   .tour .finder form { gap:8px }
   .tour .actions { flex-direction:column; padding-top:8px }
