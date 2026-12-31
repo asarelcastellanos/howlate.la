@@ -209,7 +209,7 @@ def test_network_equals_a_query_on_the_arrival_rows_and_the_modes_add_up(three):
     con, out = three
     network = read(out, "network.json")
     scopes = {"network": "TRUE", "bus": "agency = 'LACMTA'", "rail": "agency = 'LACMTA_Rail'"}
-    assert set(network) == set(scopes)
+    assert set(network) == set(scopes) | {"week"}
 
     for name, where in scopes.items():
         (total,) = expect(con, where).values()
@@ -292,3 +292,31 @@ def test_the_pointer_counts_network_json(tmp_path):
     assert "network.json" in names
     assert "network.json" in files and "health.json" in files
     assert count == pointer["files"] == len(files) == len(names) == 5
+
+
+def test_weekly_delay_uses_service_dates_and_keeps_missing_days(tmp_path):
+    con, catalogue, _ = fixture(tmp_path)
+    con.execute("""
+        CREATE OR REPLACE VIEW a AS
+        SELECT * REPLACE (DATE '2026-12-26' AS service_date, 0 AS delay_seconds) FROM base
+        UNION ALL
+        SELECT * REPLACE (DATE '2026-12-27' AS service_date, -70 AS delay_seconds) FROM base
+        UNION ALL
+        SELECT * REPLACE (DATE '2027-01-01' AS service_date, NULL::INTEGER AS delay_seconds) FROM base
+        UNION ALL
+        SELECT * REPLACE (DATE '2027-01-02' AS service_date, '801' AS line,
+                          'LACMTA_Rail' AS agency, 91 AS delay_seconds) FROM base
+    """)
+    catalogue["lines"][("LACMTA_Rail", "801")] = {"label": "A", "via": "", "mode": "rail"}
+    aggregate.build(con, catalogue, tmp_path / "site", "2026-12-26", "2027-01-02", 4)
+    week = read(tmp_path / "site", "network.json")["week"]
+    assert len(week) == 7
+    assert week[0]["service_date"] == "2026-12-27"
+    assert week[0]["bus"]["med"] == -70
+    assert week[1]["bus"] == {"sched": 0, "n": 0, "med": None}
+    assert week[-2]["bus"]["sched"] > 0
+    assert week[-2]["bus"]["n"] == 0
+    assert week[-2]["bus"]["med"] is None
+    assert week[-1]["service_date"] == "2027-01-02"
+    assert week[-1]["rail"]["med"] == 91
+    assert week[-1]["bus"]["med"] is None

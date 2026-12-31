@@ -36,6 +36,25 @@ def _build_full_site(tmp_path: Path) -> tuple[Path, list[str]]:
     return site, sorted(names + commute_names)
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"service_date": SERVICE_DATE}, "weekly service dates"),
+        ({"bus": {"n": 2, "sched": 1, "med": 0}}, "daily arrival counts"),
+        ({"rail": {"n": 0, "sched": 1, "med": 0}}, "daily median"),
+        ({"bus": {"n": 1, "sched": 1, "med": None}}, "daily median"),
+    ],
+)
+def test_reject_invalid_week(tmp_path, change, message):
+    site, names = _build_full_site(tmp_path)
+    path = site / "network.json"
+    network = json.loads(path.read_text())
+    network["week"][0].update(change)
+    path.write_text(json.dumps(network))
+    with pytest.raises(ValueError, match=message):
+        validate.site_output(site, names)
+
+
 def test_validate_site_output_accepts_full_site_and_commute(tmp_path):
     site, names = _build_full_site(tmp_path)
     assert "commute/720-0-weekday.json" in names

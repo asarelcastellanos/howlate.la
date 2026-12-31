@@ -5,13 +5,35 @@
   "description": "network.json. The whole network's delay numbers and hour-of-week shape, for the network as a whole and for bus and rail alone. network holds every line, bus holds the lines that index.json gives the mode bus, and rail holds the lines with the mode rail. The hour profile pools every line and stop, so it cannot be built from the line files. Trip origins are left out of every count, because they measure a departure and not an arrival.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["network", "bus", "rail"],
+  "required": ["network", "bus", "rail", "week"],
   "properties": {
+    "week": {
+      "description": "Seven consecutive Los Angeles service dates ending on status.last_day, oldest first. Missing service dates have zero counts and null medians.",
+      "type": "array", "minItems": 7, "maxItems": 7,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["service_date", "bus", "rail"],
+        "properties": {
+          "service_date": {"type": "string", "format": "date"},
+          "bus": {"$ref": "#/$defs/day"},
+          "rail": {"$ref": "#/$defs/day"}
+        }
+      }
+    },
     "network": {"$ref": "#/$defs/scope"},
     "bus": {"$ref": "#/$defs/scope"},
     "rail": {"$ref": "#/$defs/scope"}
   },
   "$defs": {
+    "day": {
+      "type": "object", "additionalProperties": false,
+      "required": ["n", "sched", "med"],
+      "properties": {
+        "n": {"type": "integer", "minimum": 0, "description": "Timed arrivals including estimates."},
+        "sched": {"type": "integer", "minimum": 0, "description": "Scheduled arrivals, including untimed stops."},
+        "med": {"type": ["integer", "null"], "description": "Median delay in seconds. Negative is early. Null if nothing was timed."}
+      }
+    },
     "scope": {
       "description": "The delay numbers and hour-of-week shape for one part of the network. A mode with no measured arrival is still present, with an n of 0 and an empty profile.",
       "type": "object",
