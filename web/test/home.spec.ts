@@ -254,3 +254,29 @@ test('About keeps the letter open while readers explore its links',async({page})
   await expect(page).toHaveURL(/\/about$/);
   await methods.close();
 });
+
+test('Methods estimates a bus arrival by distance between two reports',async({page})=>{
+  await publish(page,{});
+  await page.goto('/data');
+  await expect(page.locator('a[href$="/network.json"]')).toBeVisible();
+  const example = page.getByRole('figure').filter({has:page.getByRole('button',{name:'25%'})});
+  await expect(example).toContainText('8:01:00');
+  for (const [distance,time] of [['25%','8:00:30'],['75%','8:01:30'],['50%','8:01:00']]) {
+    await example.getByRole('button',{name:distance}).click();
+    await expect(example).toContainText(time);
+  }
+  for (const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:800});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
+test('the same four stops show why checkpoint and all-stop rates differ',async({page})=>{
+  await publish(page,{});
+  await page.goto('/data');
+  const comparison = page.getByRole('table').filter({hasText:'HowLate.LA'});
+  await expect(comparison.locator('tbody tr')).toHaveCount(4);
+  await expect(comparison.getByRole('cell',{name:'Late',exact:true})).toHaveCount(2);
+  await expect(comparison.locator('tfoot td').first()).toContainText('100%');
+  await expect(comparison.locator('tfoot td').last()).toContainText('50%');
+});
