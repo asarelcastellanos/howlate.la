@@ -4,6 +4,7 @@ import { gridIndex, unpackStops, type PackedStops } from '../src/stopIndex';
 import { busColor } from '../src/busColor';
 import { vehicleIconName } from '../src/mapVehicles';
 import routes from '../src/routes.json' with { type:'json' };
+import { lineLabel, previewPage, routeHref } from '../src/routes/pages';
 import { unpackNetwork } from '../src/network';
 
 const read = (name:string)=>JSON.parse(readFileSync(new URL('../static/'+name,import.meta.url),'utf8'));
@@ -23,6 +24,20 @@ const views = [
   [-119,33,-117,35],
   [-118.9,33.2,-118.8,33.3],
 ];
+
+test('every searchable line has a distinct route page using its published ID',()=>{
+  const paths = routes.map(({line}) => {
+    const path = routeHref(line);
+    expect(path).toMatch(/^\/routes\/\d+$/);
+    expect(previewPage(path)?.title).toBe(lineLabel(line));
+    return path;
+  });
+  expect(new Set(paths).size).toBe(routes.length);
+  expect(routeHref('720')).toBe('/routes/720');
+  expect(routeHref('E')).toBe('/routes/804');
+  expect(routeHref('235/236')).toBe('/routes/236');
+  expect(previewPage('/routes/99999')).toBeUndefined();
+});
 
 test('the stop index finds exactly the stops a full scan finds',()=>{
   const stops = unpackStops(packed);
