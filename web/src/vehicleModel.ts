@@ -37,9 +37,10 @@ function buildMesh(line:string,rail?:string) {
   const bodyVerts:number[]=[];
   // Zero marks the sprung body, 100 the fixed chassis, otherwise the wheel axle Y.
   let axleTag=100;
+  let lengthScale=1;
 
   function pushVert(target:number[],p:Vec3,n:Vec3,rgb:Vec3,a:number,gloss:number) {
-    target.push(p[0],p[1],p[2], n[0],n[1],n[2], rgb[0],rgb[1],rgb[2],a, axleTag,gloss);
+    target.push(p[0],p[1]*lengthScale,p[2], n[0],n[1]/lengthScale,n[2], rgb[0],rgb[1],rgb[2],a, axleTag,gloss);
   }
 
   function quadSmooth(
@@ -304,14 +305,85 @@ function buildMesh(line:string,rail?:string) {
     }
   }
 
-  const paint=parseInt(busColor(line).slice(1),16);
-  const glass=0x1c3144, trim=0x16212c, roof=0xf4f5f2;
+  const glass=0x2b4358, trim=0x1c2025, roof=0xf4f5f2, silver=0xdce2e6;
+  const amber=0xffbe51, headlight=0xfff7de, vent=0x91a2af;
+
+  // Flat details follow the rake of the glass, including the split bus windshield.
+  function windshield(sign:number,y:number,z:number,w:number,h:number,rake:number) {
+    const n=norm(0,sign,rake);
+    function pane(x:number,bottom:number,width:number,height:number,color:number,offset:number,skew=0) {
+      const a=sign*(y-bottom*rake+offset), b=a-sign*height*rake;
+      quadFlat([x,a,z+bottom],[x+width,a,z+bottom],
+        [x+width+skew,b,z+bottom+height],[x+skew,b,z+bottom+height],color,.85,n);
+    }
+    pane(-w/2,0,w,h,trim,0);
+    pane(-w/2+.08,.09,w-.16,h-.51,glass,.012);
+    pane(.05,.09,.29,h-.51,0x59798e,.018,.42);
+    if(!rail) pane(-.035,0,.07,h-.4,trim,.024);
+    if(rail && sign>0) {
+      pane(-.65,h-.29,.91,.12,amber,.012);
+      pane(.38,h-.29,.26,.12,amber,.012);
+    }
+    return pane;
+  }
+
+  function roofFan(y:number,z:number,r:number,color:number) {
+    const up:Vec3=[0,0,1];
+    const edge=(i:number):Vec3=>[r*Math.cos(i*Math.PI/10),y+r*Math.sin(i*Math.PI/10),z];
+    for(let i=0;i<20;i++) triSmooth([0,y,z],edge(i),edge(i+1),up,up,up,color);
+  }
+
+  function grille(y:number,z:number,w:number,l:number,color:number) {
+    quadFlat([-w/2,y-l/2,z],[w/2,y-l/2,z],[w/2,y+l/2,z],[-w/2,y+l/2,z],color,.15);
+  }
+
+  function roundel(y:number,z:number) {
+    const n:Vec3=[0,1,0];
+    const edge=(i:number):Vec3=>[.17*Math.cos(i*Math.PI/10),y,z+.17*Math.sin(i*Math.PI/10)];
+    for(let i=0;i<20;i++) triSmooth([0,y,z],edge(i),edge(i+1),n,n,n,trim);
+    for(const side of [-1,1]) {
+      const x=side*.10, inset=side*.055;
+      quadFlat([x,y+.01,z-.09],[inset,y+.01,z-.09],[inset,y+.01,z+.09],[x,y+.01,z+.09],roof,0,n);
+      quadFlat([0,y+.01,z-.075],[inset,y+.01,z+.015],[inset,y+.01,z+.09],[0,y+.01,z-.001],roof,0,n);
+    }
+  }
 
   if(rail) {
     const stripe=Number.parseInt(rail.slice(1),16);
-    const silver=0xdce2e6, windowCol=0x182d42;
+    const lightRail=line!=='B' && line!=='D';
     contactShadow(3.05,18.0,.6);
-    // Undercarriage & bogies
+
+    // The black cab wraps up over the roof between the two painted pillars.
+    function cab(sign:number) {
+      axleTag=0;
+      const surround=lightRail && sign>0 ? 0xffd039 : stripe;
+      const lamp=sign>0 ? headlight : 0xff5546;
+      loft([
+        {z:.80,w:3.02,l:1.42,r:.32,y:sign*8.21},
+        {z:1.44,w:3.02,l:1.50,r:.32,y:sign*8.25},
+        {z:3.52,w:3.02,l:1.22,r:.32,y:sign*8.11},
+        {z:3.88,w:2.74,l:1.10,r:.32,y:sign*7.94},
+        {z:4.01,w:2.32,l:1.10,r:.32,y:sign*7.79},
+      ],surround,.38,true,false,4);
+      windshield(sign,9.025,1.44,2.08,2.08,.135);
+      if(sign>0) roundel(9.01,1.20);
+      loft([
+        {z:3.51,w:2.08,l:1.30,r:.035,y:sign*8.11},
+        {z:3.91,w:2.04,l:1.17,r:.08,y:sign*7.97},
+        {z:4.04,w:1.92,l:1.06,r:.26,y:sign*7.84},
+      ],trim,.40,true,false,3);
+      box(0,sign*8.89,.78,2.02,.18,.19,trim);
+      for(const side of [-1,1]) {
+        box(side*.67,sign*8.65,3.68,.25,.10,.11,lamp,.5);
+        box(side*.72,sign*8.97,1.03,.57,.09,.35,trim);
+        box(side*.69,sign*9.015,1.09,.31,.05,.19,lamp,.55);
+      }
+    }
+
+    // Keep each cab at one end of the buffer so each half of an articulated
+    // train can draw the shared body and its outward-facing cab in one call.
+    cab(-1);
+    const rearCount=bodyVerts.length/12;
     axleTag=100;
     loft([
       {z:.30,w:2.38,l:15.8,r:.22},
@@ -319,89 +391,78 @@ function buildMesh(line:string,rail?:string) {
     ],trim,.15,false,true,4);
     for(const sign of [-1,1]) {
       for(const side of [-1,1]) {
-        // Rounded bogie side beam + two smooth steel wheelsets per truck
-        loft([
-          {z:.32,w:.22,l:3.16,r:.08,x:side*1.32,y:sign*5.85},
-          {z:.78,w:.24,l:3.22,r:.08,x:side*1.32,y:sign*5.85},
-        ],0x1f2b36,.25,true,true,4);
+        box(side*1.32,sign*5.85,.32,.24,3.22,.46,0x1f2b36);
         railWheel(side,sign*5.85-0.95);
         railWheel(side,sign*5.85+0.95);
       }
     }
 
-    // Sprung smooth rounded stainless-steel railcar shell
     axleTag=0;
-    // Lower skirt & brushed stainless body with rounded corners
+    // Taper the gangway to fit under the cab at the outside end.
     loft([
-      {z:.80,w:2.82,l:17.34,r:.28},
-      {z:.94,w:2.94,l:17.52,r:.30},
-      {z:1.49,w:2.94,l:17.54,r:.30},
-    ],silver,.45,false,true,6);
-    // Route-colored waist stripe (flush smooth band)
+      {z:1.37,w:2.20,l:18.00,r:.14},
+      {z:3.46,w:2.20,l:17.34,r:.14},
+      {z:3.79,w:2.20,l:16.85,r:.14},
+    ],0x354754,.2,true,false,2);
     loft([
-      {z:1.49,w:2.97,l:17.56,r:.30},
-      {z:1.83,w:2.97,l:17.56,r:.30},
-    ],stripe,.35,false,false,6);
-    // Tinted panoramic window band with sleek gloss
+      {z:.80,w:2.82,l:16.22,r:.26},
+      {z:.94,w:2.94,l:16.45,r:.26},
+      {z:1.49,w:2.94,l:16.45,r:.26},
+    ],silver,.45,false,true,4);
     loft([
-      {z:1.83,w:2.98,l:17.56,r:.30},
-      {z:3.26,w:2.94,l:17.46,r:.30},
-    ],windowCol,.88,false,false,6);
-    // Upper stainless header into smooth 4-sided curved roof crown
+      {z:1.49,w:2.94,l:16.45,r:.26},
+      {z:1.83,w:2.98,l:16.45,r:.26},
+    ],stripe,.35,false,false,4);
     loft([
-      {z:3.26,w:2.94,l:17.46,r:.30},
-      {z:3.62,w:2.92,l:17.42,r:.30},
-    ],silver,.45,false,false,6);
+      {z:1.83,w:2.98,l:16.45,r:.26},
+      {z:3.26,w:2.94,l:16.45,r:.26},
+    ],trim,.88,false,false,4);
     loft([
-      {z:3.62,w:2.92,l:17.42,r:.30},
-      {z:3.72,w:2.84,l:17.28,r:.32},
-      {z:3.83,w:2.68,l:17.04,r:.34},
-      {z:3.93,w:2.44,l:16.72,r:.36},
-      {z:3.99,w:2.14,l:16.36,r:.36},
-    ],roof,.4,true,false,6);
+      {z:3.26,w:2.94,l:16.45,r:.26},
+      {z:3.62,w:2.92,l:16.42,r:.30},
+    ],silver,.45,false,false,4);
+    loft([
+      {z:3.62,w:2.92,l:16.42,r:.30},
+      {z:3.83,w:2.68,l:16.14,r:.34},
+      {z:3.93,w:2.44,l:15.92,r:.36},
+      {z:3.99,w:2.14,l:15.66,r:.36},
+    ],stripe,.35,true,false,5);
 
-    // Smooth beveled rooftop HVAC fairings
     for(const sign of [-1,1]) {
       const hy=sign*4.8;
       loft([
         {z:3.98,w:1.92,l:4.5,r:.26,y:hy},
         {z:4.14,w:1.72,l:4.22,r:.24,y:hy},
-      ],0xd4dce1,.35,true,false,5);
+      ],silver,.35,true,false,4);
       loft([
-        {z:4.14,w:1.30,l:2.45,r:.16,y:hy},
-        {z:4.18,w:1.22,l:2.35,r:.15,y:hy},
-      ],0xb2c0ca,.25,true,false,4);
+        {z:4.14,w:1.42,l:3.72,r:.16,y:hy},
+        {z:4.18,w:1.31,l:3.58,r:.15,y:hy},
+      ],roof,.25,true,false,3);
+      roofFan(hy+.36,4.19,.55,vent);
+      roofFan(hy+.36,4.20,.18,silver);
+      for(const offset of [-1.24,-.9]) grille(hy+offset,4.19,1.02,.15,vent);
 
-      // End cab gangway, destination brow, headlights/taillights
-      loft([
-        {z:1.02,w:1.58,l:.30,r:.12,y:sign*8.84},
-        {z:3.44,w:1.52,l:.26,r:.12,y:sign*8.82},
-      ],trim,.2,true,true,4);
-      box(0,sign*8.99,1.22,1.02,.05,2.0,silver,.45);
-      box(0,sign*9.02,1.94,.82,.04,1.06,windowCol,.9);
-      box(0,sign*8.76,3.28,2.24,.10,.26,stripe,.35);
-      for(const side of [-1,1]) {
-        box(side*1.04,sign*8.76,2.94,.30,.12,.15,sign<0?0xff5546:0xfff4c1,.6);
-        box(side*1.04,sign*8.79,1.18,.42,.16,.24,sign<0?0xff3037:0xfff4c1,.6);
-      }
-
-      // Side windows, continuous lower sill stripe, and flush twin doors
-      insetSide(sign*1.485,sign,0,1.04,16.8,.16,stripe,.35);
-      for(let i=0;i<11;i++) {
-        insetSide(sign*1.495,sign,(i-5)*1.52,1.98,1.38,1.12,0x2c4459,.92);
+      insetSide(sign*1.485,sign,0,1.04,15.3,.13,stripe,.35);
+      for(const y of [-7.32,-4.56,-3.04,-1.52,1.52,3.04,4.56,7.32]) {
+        insetSide(sign*1.495,sign,y,1.98,Math.abs(y)>7 ? .54 : 1.30,1.12,glass,.92);
       }
       for(const dy of [-6.1,0,6.1]) {
         box(sign*1.49,dy,.90,.06,1.76,2.44,trim,.25);
         for(const leaf of [-.42,.42]) {
-          box(sign*1.525,dy+leaf,.95,.035,.79,2.36,silver,.48);
-          insetSide(sign*1.55,sign,dy+leaf,1.14,.76,.26,stripe,.35);
-          insetSide(sign*1.55,sign,dy+leaf,1.92,.56,1.12,windowCol,.92);
+          insetSide(sign*1.53,sign,dy+leaf,.95,.79,2.36,silver,.48);
+          insetSide(sign*1.54,sign,dy+leaf,1.49,.79,.34,stripe,.35);
+          insetSide(sign*1.54,sign,dy+leaf,1.92,.56,1.12,glass,.92);
         }
       }
     }
-    return { shadowCount: shadowVerts.length/12, bodyCount: bodyVerts.length/12, data: new Float32Array([...shadowVerts,...bodyVerts]) };
+    const frontStart=bodyVerts.length/12;
+    cab(1);
+    return { rearCount, frontStart, shadowCount: shadowVerts.length/12, bodyCount: bodyVerts.length/12, data: new Float32Array([...shadowVerts,...bodyVerts]) };
   }
 
+  const paint=parseInt(busColor(line).slice(1),16);
+  const busLengthScale=.95;
+  lengthScale=busLengthScale;
   // Soft elliptical contact shadow under bus
   contactShadow(2.75,12.25,.52);
 
@@ -418,33 +479,50 @@ function buildMesh(line:string,rail?:string) {
   loft([
     {z:.54,w:2.42,l:11.86,r:.28},
     {z:.68,w:2.54,l:12.02,r:.30},
-    {z:1.58,w:2.55,l:12.04,r:.30},
-  ],paint,.35,false,true,6);
+    {z:.77,w:2.54,l:12.02,r:.30},
+  ],silver,.35,false,true,6);
+  loft([
+    {z:.77,w:2.54,l:12.02,r:.30},
+    {z:1.30,w:2.55,l:12.04,r:.30},
+  ],paint,.35,false,false,6);
   // Tinted wrap-around glass beltline with slight aerodynamic front rake
   loft([
-    {z:1.58,w:2.55,l:12.04,r:.30,y:0},
-    {z:2.84,w:2.52,l:11.90,r:.30,y:-.07},
-  ],glass,.92,false,false,6);
+    {z:1.30,w:2.55,l:12.04,r:.30,y:0},
+    {z:2.84,w:2.52,l:11.62,r:.30,y:-.21},
+  ],trim,.92,false,false,6);
   // Upper paint brow
   loft([
-    {z:2.84,w:2.52,l:11.90,r:.30,y:-.07},
-    {z:3.12,w:2.48,l:11.82,r:.30,y:-.10},
+    {z:2.84,w:2.52,l:11.62,r:.30,y:-.21},
+    {z:3.12,w:2.48,l:11.54,r:.30,y:-.24},
   ],paint,.35,false,false,6);
-  // Smooth 4-sided curved white roof crown
+  // Painted shoulders around the white CNG fairing
   loft([
-    {z:3.12,w:2.48,l:11.82,r:.30,y:-.10},
-    {z:3.21,w:2.40,l:11.68,r:.32,y:-.12},
-    {z:3.30,w:2.24,l:11.44,r:.34,y:-.14},
-    {z:3.37,w:2.02,l:11.14,r:.34,y:-.15},
-    {z:3.41,w:1.78,l:10.80,r:.34,y:-.15},
-  ],roof,.42,true,false,6);
+    {z:3.12,w:2.48,l:11.54,r:.30,y:-.24},
+    {z:3.21,w:2.40,l:11.40,r:.32,y:-.26},
+    {z:3.30,w:2.24,l:11.16,r:.34,y:-.28},
+    {z:3.37,w:2.02,l:10.86,r:.34,y:-.29},
+    {z:3.41,w:1.78,l:10.52,r:.34,y:-.29},
+  ],paint,.35,true,false,6);
 
   // Aerodynamic beveled rooftop CNG / HVAC pod
   loft([
     {z:3.40,w:1.86,l:6.8,r:.36,y:.55},
     {z:3.50,w:1.74,l:6.55,r:.34,y:.52},
     {z:3.56,w:1.52,l:6.15,r:.30,y:.48},
-  ],0xdce2e6,.38,true,false,6);
+  ],silver,.38,true,false,6);
+  loft([
+    {z:3.56,w:1.44,l:5.96,r:.27,y:.48},
+    {z:3.60,w:1.32,l:5.74,r:.24,y:.48},
+  ],roof,.30,true,false,4);
+  for(const y of [-1.98,-1.62,-1.26]) grille(y,3.61,1.04,.15,vent);
+  loft([
+    {z:3.40,w:1.70,l:1.30,r:.20,y:-4.40},
+    {z:3.46,w:1.58,l:1.16,r:.18,y:-4.40},
+  ],trim,.25,true,false,4);
+  for(const y of [-4.62,-4.18]) grille(y,3.47,1.25,.17,0x6b7e8c);
+
+  const front=windshield(1,6.05,1.30,2.02,1.55,.273);
+  roundel(6.04,1.04);
 
   // Smooth rounded front and rear bumpers
   loft([
@@ -455,30 +533,29 @@ function buildMesh(line:string,rail?:string) {
   for(const side of [-1,1]) {
     // Glossy flush side windows & crisp white Metro belt stripe
     for(let i=0;i<8;i++) {
-      insetSide(side*1.278,side,-5.05+i*1.42,1.65,1.32,1.12,0x2b4358,.94);
+      insetSide(side*1.278,side,-5.05+i*1.42,1.55,1.32,1.22,glass,.94);
     }
-    insetSide(side*1.280,side,0,1.32,11.35,.15,roof,.4);
-    insetSide(side*1.280,side,-5.20,.78,.84,.36,0x8f3f1d,.2);
-
-    // Sculpted 3D wheels & smooth wheel arches
-    for(const axle of [-3.6,3.8]) busWheel(side,axle);
+    insetSide(side*1.280,side,0,1.30,10.68,.16,roof,.4);
+    for(const z of [.85,1.01,1.17]) insetSide(side*1.280,side,-5.20,z,.84,.065,trim);
 
     // Taillight housings, headlights, marker lights, and side mirrors
     axleTag=0;
     box(side*1.02,-6.03,.76,.26,.08,.76,trim,.25);
     for(const z of [.86,1.12,1.38]) box(side*1.02,-6.075,z,.18,.045,.15,z>1.3?0xffc448:0xff2732,.6);
-    box(side*.92,6.04,.86,.42,.08,.16,0xfff7de,.7);
+    box(side*.87,6.02,.77,.53,.08,.30,trim);
+    box(side*.87,6.07,.83,.38,.04,.18,headlight,.7);
+    box(side*.88,5.55,2.97,.20,.08,.08,amber,.5);
     box(side*.92,-6.00,2.94,.24,.06,.09,0xd92523,.6);
     // Side mirror arm & rounded housing
-    box(side*1.36,5.64,2.40,.34,.07,.07,trim,.25);
+    box(side*1.36,5.37,2.40,.34,.07,.07,trim,.25);
     loft([
-      {z:1.96,w:.14,l:.22,r:.05,x:side*1.52,y:5.64},
-      {z:2.46,w:.14,l:.22,r:.05,x:side*1.52,y:5.64},
+      {z:1.96,w:.14,l:.22,r:.05,x:side*1.52,y:5.37},
+      {z:2.46,w:.14,l:.22,r:.05,x:side*1.52,y:5.37},
     ],trim,.35,true,true,4);
   }
 
   // Curbside split glass doors
-  for(const y of [-.55,5.0]) {
+  for(const y of [-.55,4.94]) {
     box(1.275,y,.58,.06,1.20,2.22,trim,.25);
     for(const leaf of [-.27,.27]) insetSide(1.312,1,y+leaf,.80,.45,1.84,0x37536b,.92);
     insetSide(1.312,1,y,.62,1.06,.09,0xffbe51,.35);
@@ -488,7 +565,7 @@ function buildMesh(line:string,rail?:string) {
   box(0,-6.03,.98,1.42,.06,.48,trim,.2);
   for(const z of [1.06,1.27]) box(0,-6.065,z,1.26,.04,.08,0x536270,.3);
   box(0,-6.065,.64,.54,.04,.18,roof,.35);
-  box(0,-5.98,1.86,1.76,.06,.82,0x091018,.8);
+  box(0,-6.02,1.86,1.76,.06,.82,0x091018,.8);
 
   const digits:Record<string,string>={
     '0':'75557','1':'26227','2':'71747','3':'71717','4':'55711','5':'74717',
@@ -500,11 +577,18 @@ function buildMesh(line:string,rail?:string) {
     if(!glyph) continue;
     for(let r=0;r<5;r++) for(let c=0;c<3;c++) {
       if(Number(glyph[r]) & (4>>c)) {
-        // Rear LED sign + front header sign
-        box((i-(label.length-1)/2)*.48+(c-1)*.12,-6.03,2.50-r*.12,.102,.025,.102,0xffcf50,0);
-        box((i-(label.length-1)/2)*.38+(c-1)*.095,5.94,2.82-r*.095,.082,.025,.082,0xffcf50,0);
+        // The front display reads from right to left in local X.
+        const col=(i-(label.length-1)/2)*4+c-1;
+        const x=col*.12, z=2.50-r*.12;
+        quadFlat([x-.05,-6.06,z],[x+.05,-6.06,z],[x+.05,-6.06,z+.10],[x-.05,-6.06,z+.10],amber,0);
+        front(-col*.068-.029,1.45-r*.068,.058,.058,amber,.02);
       }
     }
+  }
+  // Move the axles with the shorter body but keep wheels and arches circular.
+  lengthScale=1;
+  for(const side of [-1,1]) {
+    for(const axle of [-3.6,3.8]) busWheel(side,axle*busLengthScale);
   }
   return { shadowCount: shadowVerts.length/12, bodyCount: bodyVerts.length/12, data: new Float32Array([...shadowVerts,...bodyVerts]) };
 }
@@ -530,7 +614,7 @@ export function suspension() {
 export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterface {
   let program:WebGLProgram, buffer:WebGLBuffer, vao:WebGLVertexArrayObject;
   const transform=new Float32Array(16);
-  let line='', shadowCount=0, bodyCount=0;
+  let line='', shadowCount=0, bodyCount=0, rearCount=0, frontStart=0;
   const lift=suspension();
   let ride:WebGLUniformLocation|null;
   let dirLoc:WebGLUniformLocation|null;
@@ -597,7 +681,7 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
           float bounce=max(dot(n,fill),0.0);
           float hemi=n.z*0.5+0.5;
           vec3 ambient=mix(vec3(0.62,0.65,0.70),vec3(0.95,0.97,1.00),hemi);
-          vec3 lit=vColor.rgb*(ambient*0.72 + vec3(1.0,0.98,0.94)*diff*0.36 + vec3(0.84,0.90,0.98)*bounce*0.14);
+          vec3 lit=vColor.rgb*(ambient*0.86 + vec3(1.0,0.98,0.94)*diff*0.20 + vec3(0.84,0.90,0.98)*bounce*0.10);
           vec3 viewDir=normalize(vec3(0.0,-0.45,0.89));
           vec3 halfVec=normalize(sun+viewDir);
           float spec=pow(max(dot(n,halfVec),0.0),28.0)*vGloss*0.28;
@@ -635,6 +719,8 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
         gl.bufferData(gl.ARRAY_BUFFER,built.data,gl.STATIC_DRAW);
         shadowCount=built.shadowCount;
         bodyCount=built.bodyCount;
+        rearCount=built.rearCount ?? 0;
+        frontStart=built.frontStart ?? bodyCount;
         line=vehicle.line;
       }
       gl.useProgram(program);
@@ -646,7 +732,8 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
       const d=vehicle.distance;
       gl.uniform2f(ride,d/.51,lift(d,!!vehicle.rail,vehicle.reduced,performance.now()));
       gl.uniform1f(alpha,vehicle.alpha);
-      for(const car of vehicle.cars ?? [vehicle]) {
+      const cars=vehicle.cars ?? [vehicle];
+      for(const car of cars) {
         // Combine the world translation in double precision before sending local vertices to WebGL.
         const {x,y}=car.origin, scale=car.origin.meterInMercatorCoordinateUnits();
         const a=car.heading*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
@@ -664,7 +751,9 @@ export function vehicleLayer(pose:()=>VehiclePose|undefined):CustomLayerInterfac
           gl.drawArrays(gl.TRIANGLES,0,shadowCount);
         }
         gl.depthMask(true);
-        gl.drawArrays(gl.TRIANGLES,shadowCount,bodyCount);
+        const start=car===cars[0] ? 0 : rearCount;
+        const end=car===cars[cars.length-1] ? bodyCount : frontStart;
+        gl.drawArrays(gl.TRIANGLES,shadowCount+start,end-start);
       }
       gl.bindVertexArray(null);
     },

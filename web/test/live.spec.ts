@@ -224,44 +224,49 @@ test('unavailable feed slows down after 15 seconds and Retry beside live status 
 });
 
 // Taps the one bus in the feed until the map follows it.
-async function followBus(page:Page) {
+async function followVehicle(page:Page, lon:number, lat:number) {
   const canvas = page.locator('canvas.maplibregl-canvas');
   const box = (await canvas.boundingBox())!;
   const mercator = (lat:number)=>Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI);
   const scale = 512*2**14;
-  const position = {x:box.width/2+(-118.2482+118.25)*scale/360, y:box.height/2+(mercator(34.05)-mercator(34.04289))*scale};
+  const position = {x:box.width/2+(lon+118.25)*scale/360, y:box.height/2+(mercator(34.05)-mercator(lat))*scale};
   await expect(async()=>{
     await canvas.click({position});
     await expect(page.locator('.follow-pill')).toHaveText('Following',{timeout:600});
   }).toPass({timeout:5000});
 }
 
-test('the 3D vehicle downloads the first time a followed vehicle goes 3D, not before',async({page})=>{
-  await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
-  const scripts:string[] = [];
-  page.on('request',request=>{ if (request.resourceType()==='script') scripts.push(request.url()); });
-  await open(page);
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
-  await followBus(page);
-  await page.waitForTimeout(600);
-  const before = scripts.length;
-  await page.getByLabel('Toggle 3D view').click();
-  await expect(page.locator('.follow-pill')).toHaveText('3D follow');
-  // The flat marker gives way once the model is on the map.
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
-  expect(scripts.length).toBe(before+1);
-  await page.getByLabel('Toggle 3D view').click();
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
-  await page.getByLabel('Toggle 3D view').click();
-  await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
-  expect(scripts.length).toBe(before+1);
-});
+for (const [mode,code,lon,lat] of [
+  ['bus','20',-118.2482,34.04289],
+  ['train','805',-118.251259,34.049316],
+] as const) {
+  test(`the ${mode} switches between its flat marker and a single lazy 3D download`,async({page})=>{
+    await page.route('**/positions.json*',r=>r.fulfill({json:[[22,code,Math.floor(Date.now()/1000),lon,lat,1]]}));
+    const scripts:string[] = [];
+    page.on('request',request=>{ if (request.resourceType()==='script') scripts.push(request.url()); });
+    await open(page);
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+    await followVehicle(page,lon,lat);
+    await page.waitForTimeout(600);
+    const before = scripts.length;
+    await page.getByLabel('Toggle 3D view').click();
+    await expect(page.locator('.follow-pill')).toHaveText('3D follow');
+    // The flat marker gives way once the model is on the map.
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+    expect(scripts.length).toBe(before+1);
+    await page.getByLabel('Toggle 3D view').click();
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
+    await page.getByLabel('Toggle 3D view').click();
+    await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');
+    expect(scripts.length).toBe(before+1);
+  });
+}
 
 test('leaving 3D while the camera is still tilting stays flat',async({page})=>{
   await page.route('**/positions.json*',r=>r.fulfill({json:bus()}));
   await open(page);
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','1');
-  await followBus(page);
+  await followVehicle(page,-118.2482,34.04289);
   const toggle = page.getByLabel('Toggle 3D view');
   await toggle.click();
   await expect(vehicles(page)).toHaveAttribute('data-vehicles','0');

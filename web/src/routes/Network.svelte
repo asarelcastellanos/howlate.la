@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { badgeColor, darkBadgeInk } from '../badge';
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import type { Map, GeoJSONSource } from 'maplibre-gl';
@@ -1135,7 +1136,7 @@
                       checked={activeLines.has(r.line)}
                       onchange={() => toggleLine(r.line)}
                     />
-                    <span class={['route-tag',{rail:r.rail,dark:['C','E','K','J'].includes(r.line)}]} style={`--badge:${r.color}`}>{r.line}</span>
+                    <span class={['route-tag',{rail:r.rail,dark:darkBadgeInk(r.line)}]} style:--badge={badgeColor(r)}>{r.line}</span>
                     <span class="route-desc">{r.description}</span>
                   </label>
                   <button class="only-btn" aria-label={`Only ${r.rail ? r.line + ' Line' : 'Line ' + r.line}`} onclick={() => soloLine(r.line)}>Only</button>

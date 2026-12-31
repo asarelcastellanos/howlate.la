@@ -1,145 +1,89 @@
+import routes from './routes.json' with { type: 'json' };
 import { busColor } from './busColor';
 import type { Map } from 'maplibre-gl';
 
-function roundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
+const trim = '#1c2025';
+const carLength = 50;
+const gap = 4;
+
+function panel(
+  ctx: CanvasRenderingContext2D, fill: string,
+  x: number, y: number, w: number, h: number, r: number,
 ) {
+  ctx.fillStyle = fill;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
 }
 
-function drawTrainIcon(color: string, darkTrim: boolean): HTMLCanvasElement {
-  const w = 44, h = 88;
+function body(rail: boolean, color: string, scale: number) {
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = (rail ? 44 : 38) * scale;
+  const h = rail ? 2 * carLength + gap : 48;
+  canvas.height = (h + 18) * scale;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
 
-  // Soft ground shadow
+  // Keep the halo three units wide at every resolution. Canvas shadows use device pixels.
+  const x = rail ? 11 : 10, w = rail ? 22 : 18;
+  const radius = rail ? 11 : 6;
   ctx.save();
   ctx.shadowColor = 'rgba(28, 32, 37, 0.34)';
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 2;
-  roundedRect(ctx, 9, 7, 26, 74, 11);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
+  ctx.shadowBlur = (rail ? 5 : 4) * scale;
+  ctx.shadowOffsetY = 2 * scale;
+  panel(ctx, '#fff', x - 2, 7, w + 4, h + 4, radius + 2);
   ctx.restore();
+  panel(ctx, '#fff', x - 3, 6, w + 6, h + 6, radius + 3);
+  if (rail) {
+    for (let i = 0; i < 2; i++) {
+      const y = 9 + i * (carLength + gap);
+      if (i) panel(ctx, trim, 15, y - gap, 14, gap, 0);
+      const front = i === 0 ? radius : 4;
+      const rear = i === 1 ? radius : 4;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, carLength, [front, front, rear, rear]);
+      ctx.fill();
+      panel(ctx, '#ffffff4d', 16, y + (i ? 14 : 21), 12, 15, 3);
+    }
+  } else {
+    panel(ctx, color, x, 9, w, h, radius);
+  }
 
-  // Outer white halo
-  roundedRect(ctx, 8, 6, 28, 76, 12);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-
-  // Main train body
-  roundedRect(ctx, 11, 9, 22, 70, 9);
-  ctx.fillStyle = color;
-  ctx.fill();
-
-  // Articulated 2-car coupler joint in the middle
-  ctx.fillStyle = 'rgba(28, 32, 37, 0.35)';
-  ctx.fillRect(11, 42, 22, 4);
-
-  // Subtle roof HVAC pods
-  ctx.fillStyle = darkTrim ? 'rgba(28, 32, 37, 0.16)' : 'rgba(255, 255, 255, 0.24)';
-  roundedRect(ctx, 16, 26, 12, 12, 3);
-  ctx.fill();
-  roundedRect(ctx, 16, 50, 12, 12, 3);
-  ctx.fill();
-
-  // Front cab windshield (top = direction of travel)
-  ctx.fillStyle = '#1c2025';
-  roundedRect(ctx, 14, 13, 16, 9, 4);
-  ctx.fill();
-
-  // Twin headlights at front nose
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(16.5, 11, 1.7, 0, Math.PI * 2);
-  ctx.arc(27.5, 11, 1.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Rear cab window (smaller, dimmer so front vs rear is unmistakable)
-  ctx.fillStyle = 'rgba(28, 32, 37, 0.55)';
-  roundedRect(ctx, 15, 70, 14, 5, 2.5);
-  ctx.fill();
-
-  return canvas;
+  // The larger window and paired lights always point in the direction of travel.
+  const center = x + w / 2;
+  const glassY = rail ? 15 : 14;
+  panel(ctx, trim, x + 2, glassY, w - 4, 10, rail ? 5 : 3);
+  panel(ctx, '#ffffff52', x + 5, glassY + 2, 5, 2, 1);
+  for (const dx of [-4, 4]) {
+    panel(ctx, '#fff', center + dx - 1.5, glassY - 4, 3, 3, 1.5);
+  }
+  panel(ctx, '#1c202588', x + 4, 9 + h - 9, w - 8, 5, 2.5);
+  return ctx;
 }
 
-function drawBusIcon(color: string): HTMLCanvasElement {
-  const w = 38, h = 66;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-
-  // Soft ground shadow
-  ctx.save();
-  ctx.shadowColor = 'rgba(28, 32, 37, 0.32)';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 2;
-  roundedRect(ctx, 8, 7, 22, 52, 7);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.restore();
-
-  // Outer white halo
-  roundedRect(ctx, 7, 6, 24, 54, 8);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-
-  // Bus body
-  roundedRect(ctx, 10, 9, 18, 48, 5.5);
-  ctx.fillStyle = color;
-  ctx.fill();
-
-  // Panoramic front windshield (top = direction of travel)
-  ctx.fillStyle = '#1c2025';
-  roundedRect(ctx, 12, 13, 14, 8, 3);
-  ctx.fill();
-
-  // Twin headlights
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(13.5, 10.8, 1.5, 0, Math.PI * 2);
-  ctx.arc(24.5, 10.8, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Roof AC unit & subtle rear grille
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-  roundedRect(ctx, 13.5, 27, 11, 14, 2.5);
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(28, 32, 37, 0.32)';
-  roundedRect(ctx, 13, 49, 12, 4, 1.5);
-  ctx.fill();
-
-  return canvas;
+function drawTrainIcon(color: string, scale: number) {
+  const ctx = body(true, color, scale);
+  return ctx.canvas;
 }
 
-const railPalette: [string, string, boolean][] = [
-  ['A', '#0072BC', false],
-  ['B', '#EB131B', false],
-  ['C', '#58A738', true],
-  ['D', '#A05DA5', false],
-  ['E', '#FDB913', true],
-  ['K', '#E56DB1', true],
-];
+function drawBusIcon(color: string, scale: number) {
+  const ctx = body(false, color, scale);
+  panel(ctx, '#ffffff55', 14, 29, 10, 13, 3);
+  return ctx.canvas;
+}
+
+const railRoutes = routes.filter(route => route.rail);
 
 export function vehicleIconName(line: string, rail: boolean) {
   if (rail) return 'train-' + line;
   return 'bus-' + busColor(line).slice(1);
 }
 
-function iconCanvas(line:string,rail:boolean) {
-  if (!rail) return drawBusIcon(busColor(line));
-  const [,color,darkTrim]=railPalette.find(([id])=>id===line)!;
-  return drawTrainIcon(color,darkTrim);
+export function iconCanvas(line: string, rail: boolean, scale = 1) {
+  if (!rail) return drawBusIcon(busColor(line), scale);
+  const { color } = railRoutes.find(route => route.line === line)!;
+  return drawTrainIcon(color, scale);
 }
 
 export function registerVehicleIcons(map: Map) {
@@ -150,7 +94,7 @@ export function registerVehicleIcons(map: Map) {
     const image=canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height);
     map.addImage(id,image,{pixelRatio:2});
   }
-  for(const [line] of railPalette) register(line,true);
+  for(const {line} of railRoutes) register(line,true);
   register('local',false);
   register('G',false);
   register('720',false);

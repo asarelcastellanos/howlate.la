@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -86,7 +87,26 @@ def site_output(out: Path, names: list[str]) -> None:
     if isinstance(cov, bool) or not isinstance(cov, (int, float)) or not (0.0 <= cov <= 100.0):
         raise ValueError(f"status.json: coverage_pct out of range: {cov!r}")
 
-    _require_keys(_load(out, "network.json"), ("network", "bus", "rail"), "network.json")
+    network = _require_keys(
+        _load(out, "network.json"), ("network", "bus", "rail", "week"), "network.json"
+    )
+    week = network["week"]
+    if not isinstance(week, list) or len(week) != 7:
+        raise ValueError("network.json: expected seven service dates")
+    end = date.fromisoformat(status["last_day"])
+    for i, row in enumerate(week):
+        _require_keys(row, ("service_date", "bus", "rail"), "network.json")
+        if row["service_date"] != (end - timedelta(days=6 - i)).isoformat():
+            raise ValueError("network.json: inconsistent weekly service dates")
+        for mode in ("bus", "rail"):
+            stats = _require_keys(row[mode], ("n", "est", "sched", "med"), "network.json")
+            if not (
+                all(type(stats[key]) is int for key in ("n", "est", "sched"))
+                and 0 <= stats["est"] <= stats["n"] <= stats["sched"]
+            ):
+                raise ValueError("network.json: invalid daily arrival counts")
+            if not (type(stats["med"]) is int if stats["n"] else stats["med"] is None):
+                raise ValueError("network.json: invalid daily median")
     _require_keys(
         _load(out, "health.json"),
         ("last_day", "days", "recent", "checks"),

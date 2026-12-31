@@ -1,106 +1,91 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { badgeColor, darkBadgeInk } from '../badge';
+  import Loading from './Loading.svelte';
+  import { reveal } from './reveal';
+  import { page } from '$app/state';
+  import PagePreview from './PagePreview.svelte';
+  import { pages, previewPage, routeHref, lineLabel as label } from './pages';
+  import { tick } from "svelte";
   import Transit from "./Transit.svelte";
-  import { ArrowDown } from '@lucide/svelte';
+  import { afterNavigate, goto } from '$app/navigation';
+  import Directory from './Directory.svelte';
+  import Story from './Story.svelte';
+  import { loadReport, type Report } from './homeData';
+  import Journey from "./Journey.svelte";
+  import { ArrowDown, Pause, Play, Search, Map as MapIcon, X, ArrowUp, Menu } from '@lucide/svelte';
+  import {findRoutes, routeTitle} from './routeSearch';
   import routes from '../routes.json';
   import Network from './Network.svelte';
-  import colors from '../busColors.json';
   import './site.css';
+  import tourStyle from './tour.css?url';
 
-  const summary = 'An independent record of how LA Metro buses and trains keep to their schedules. Find your line and see it live on the map.';
-  const shortcuts = [
-    ...routes.filter(r => r.rail).sort((a,b) => a.line.localeCompare(b.line)),
-    ...routes.filter(r => r.line in colors.busways),
-    ...routes.filter(r => colors.rapidLines.includes(r.line)),
-    ...routes.filter(r => !r.rail && !(r.line in colors.busways) && !colors.rapidLines.includes(r.line)),
-  ];
-  let typing = $state(false);
-  let current = $state(0);
-
-  function moveFocus(event: KeyboardEvent, index: number) {
-    if (!scroller || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
-    event.preventDefault();
-    current = (index + (event.key === 'ArrowRight' ? 1 : -1) + shortcuts.length) % shortcuts.length;
-    const button = scroller.querySelectorAll<HTMLButtonElement>('.group:not([aria-hidden="true"]) button')[current];
-    button.focus({preventScroll:true});
-    button.scrollIntoView({block:'nearest', inline:'nearest'});
-  }
-
+  const summary = 'An independent record of LA Metro buses and trains, how often they arrive on time, and what that means for your ride.';
+  let directory = $state<Directory>();
   let width = $state(1440);
   let query = $state('');
-  let input: HTMLInputElement;
+  let submitButton = $state<HTMLButtonElement>();
+  let input = $state<HTMLInputElement>();
   let menu = $state(false);
   let paused = $state(false);
-  let hovering = $state(false);
-  let focused = $state(false);
-  let touching = $state(false);
-  let dragging = $state(false);
+  let mode = $state('Show all');
+  let arrived = $state(false);
+  let mapFailed = $state(false);
+  let mapReady = $state(false);
+  $effect(()=>{
+    if (preview) {
+      mapReady=false;
+      mapFailed=false;
+      arrived=false;
+    }
+  });
+  let listHeight = $state(240);
+  function sizeList() {
+    if (!hideMap || !input) return;
+    const viewport = window.visualViewport;
+    const bottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+    listHeight = Math.max(105, Math.min(280, bottom - (input.form ?? input).getBoundingClientRect().bottom - 42));
+  }
+  $effect(() => {
+    if (!hideMap || !expanded) return;
+    sizeList();
+    window.visualViewport?.addEventListener('resize', sizeList);
+    window.addEventListener('scroll', sizeList);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', sizeList);
+      window.removeEventListener('scroll', sizeList);
+    };
+  });
   let reduced = $state(false);
-  let scroller = $state<HTMLDivElement>();
-  let timer: ReturnType<typeof setTimeout>;
-  let drag: { id: number; startX: number; startScroll: number; moved: boolean } | null = null;
-  let suppressClick = false;
-  let pos = 0;
-
-  function resume() {
-    clearTimeout(timer);
-    timer = setTimeout(() => touching = false, 1200);
-  }
-  let network: Network;
+  const hideMap = import.meta.env.VITE_HIDE_MAP === '1';
+  const preview = $derived(hideMap && previewPage(page.url.pathname));
+  // SvelteKit reads the address before it listens for Back, so a press in between is lost.
+  if (hideMap) afterNavigate(({type}) => {
+    if (type === 'enter' && location.pathname !== page.url.pathname) location.reload();
+  });
+  let selected = $state('');
+  let report = $state.raw<Report>();
+  let failed = $state(false);
+  let attempt = $state(0);
+  $effect(() => {
+    if (!hideMap || preview) return;
+    const line = page.url.searchParams.get('line');
+    const route = routes.find(item=>item.line===line);
+    if (route) choose(route);
+  });
+  $effect(() => {
+    if (!hideMap || preview) return;
+    const controller = new AbortController();
+    const revision = attempt;
+    failed = false;
+    loadReport(controller.signal).then(result => {
+      if (!controller.signal.aborted && revision === attempt) report = result;
+    }).catch(() => {
+      if (!controller.signal.aborted) failed = true;
+    });
+    return () => controller.abort();
+  });
+  let network = $state<Network>();
   let mapOpen = $state(false);
-  let carouselInView = $state(false);
-  function groupWidth(el: HTMLElement) {
-    return el.querySelector<HTMLElement>('.group')?.offsetWidth ?? 0;
-  }
-
-  function wrapPosition(el: HTMLElement, target: number) {
-    const w = groupWidth(el);
-    if (w <= 0 || el.scrollWidth <= w * 2) return { x: target, shift: 0 };
-    let x = target;
-    let shift = 0;
-    while (x < w * 0.5) { x += w; shift += w; }
-    while (x >= w * 1.5) { x -= w; shift -= w; }
-    return { x, shift };
-  }
-
-  function syncWrap(el: HTMLElement) {
-    const { x, shift } = wrapPosition(el, el.scrollLeft);
-    if (shift !== 0) el.scrollLeft = x;
-    pos = el.scrollLeft;
-  }
-
-  function startDrag(event: PointerEvent) {
-    if (event.pointerType !== 'mouse' || event.button !== 0 || !scroller) return;
-    event.preventDefault();
-    drag = { id: event.pointerId, startX: event.clientX, startScroll: scroller.scrollLeft, moved: false };
-  }
-
-  function moveDrag(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.id || !scroller) return;
-    const dx = event.clientX - drag.startX;
-    if (!drag.moved) {
-      if (Math.abs(dx) <= 4) return;
-      drag.moved = true;
-      dragging = true;
-      scroller.setPointerCapture(event.pointerId);
-    }
-    const { x, shift } = wrapPosition(scroller, drag.startScroll - dx);
-    drag.startScroll += shift;
-    scroller.scrollLeft = x;
-    pos = x;
-  }
-
-  function endDrag(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.id || !scroller) return;
-    if (drag.moved) {
-      suppressClick = true;
-      requestAnimationFrame(() => suppressClick = false);
-      if (scroller.hasPointerCapture(event.pointerId)) scroller.releasePointerCapture(event.pointerId);
-    }
-    drag = null;
-    dragging = false;
-  }
-
   $effect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => reduced = media.matches;
@@ -109,53 +94,6 @@
     return () => media.removeEventListener('change', update);
   });
 
-  $effect(() => {
-    const el = scroller;
-    if (!el) return;
-    // Wait for the full track to replace the initial HTML before measuring it.
-    tick().then(() => {
-      pos = groupWidth(el) - 8;
-      el.scrollLeft = pos;
-    });
-    const resize = new ResizeObserver(() => {
-      const w = groupWidth(el);
-      if (w > 0 && el.scrollWidth > w * 2) syncWrap(el);
-    });
-    resize.observe(el);
-
-    const watcher = new IntersectionObserver(([entry]) => carouselInView = entry.isIntersecting);
-    watcher.observe(el);
-    return () => {
-      clearTimeout(timer);
-      resize.disconnect();
-      watcher.disconnect();
-    };
-  });
-
-  // The carousel asks for frames only while it can be seen moving. Scrolled away,
-  // paused, or behind the full map, it does no work.
-  const rolling = $derived(!typing && !paused && !hovering && !focused && !touching && !dragging && !reduced && carouselInView && !mapOpen);
-  $effect(() => {
-    const el = scroller;
-    if (!el || !rolling) return;
-    let frame = 0;
-    let last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
-      last = now;
-      const w = groupWidth(el);
-      if (w > 0 && el.scrollWidth > w * 2) {
-        if (Math.abs(el.scrollLeft - pos) > 1.5) pos = el.scrollLeft;
-        pos += 18 * dt;
-        const { x } = wrapPosition(el, pos);
-        pos = x;
-        el.scrollLeft = pos;
-      }
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  });
 
   let invalid = $state(false);
   let suggesting = $state(false);
@@ -163,20 +101,38 @@
   const key = $derived(query.trim().toUpperCase().replace(/^(?:LINE|BUS) | LINE$/g, ''));
   const matches = $derived.by(() => {
     if (!key) return [];
+    if (hideMap) return findRoutes(query).slice(0,5).map(item=>item.route);
     const exact = routes.filter(r => r.line === key || r.line.split('/').includes(key));
     const prefixes = routes.filter(r => r.line.startsWith(key));
     const names = routes.filter(r => r.description.toUpperCase().includes(key));
     return [...new Set([...exact, ...prefixes, ...names])].slice(0, 5);
   });
+  const exactRoute = $derived(hideMap && key
+    ? matches.find(r=>r.line===key || r.line.split('/').includes(key))
+    : undefined);
   const noMatch = $derived(invalid || (!matches.length && !!query.trim()));
   const expanded = $derived(suggesting && matches.length > 0);
-  const label = (line: string) => /^[A-Z]$/.test(line) ? line + ' Line' : 'Line ' + line;
-  function choose(line: string) {
+  function choose(route: typeof routes[number]) {
+    const { line } = route;
     invalid = false;
     query = label(line);
     dismiss();
     menu = false;
-    network.expand(line);
+    if (hideMap) {
+      selected = line;
+      return;
+    }
+    network?.expand(line);
+  }
+
+  function openRoute(route:typeof routes[number]) {
+    choose(route);
+    if (hideMap) void goto(routeHref(route.line));
+  }
+
+  function fromDirectory(route:typeof routes[number]) {
+    choose(route);
+    if (hideMap) submitButton?.focus();
   }
 
   function description(name: string) {
@@ -191,6 +147,25 @@
     active = -1;
   }
 
+  function editQuery(event:Event & {currentTarget:HTMLInputElement}) {
+    selected = '';
+    invalid = false;
+    suggesting = true;
+    active = -1;
+    if (!hideMap || (event instanceof InputEvent && event.isComposing)) return;
+
+    const field = event.currentTarget;
+    // Only change case while typing. Expanding a number can interrupt a longer query.
+    const corrected = field.value.replace(/^line\b/i, 'Line')
+      .replace(/^bus\b/i, 'Bus')
+      .replace(/^([a-z])(\s+)line$/i, (_, letter, space) => letter.toUpperCase() + space + 'Line');
+    if (corrected === field.value) return;
+    const {selectionStart, selectionEnd, selectionDirection} = field;
+    field.value = corrected;
+    query = corrected;
+    field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? 'none');
+  }
+
   function navigate(event: KeyboardEvent) {
     if (event.isComposing) return;
     if (event.key === 'Escape') return dismiss();
@@ -199,23 +174,30 @@
     suggesting = true;
     const step = event.key === 'ArrowDown' ? 1 : -1;
     active = active < 0 && step < 0 ? matches.length - 1 : (active + step + matches.length) % matches.length;
+    if (hideMap) tick().then(() => document.getElementById('option-' + active)?.scrollIntoView({block:'nearest',behavior:'instant'}));
   }
 
   function search(event: SubmitEvent) {
     event.preventDefault();
-    const route = matches[Math.max(0, active)];
+    const route = active >= 0 ? matches[active] : exactRoute ?? matches[0];
+    if (hideMap && active<0 && matches.length>1 && !exactRoute) {
+      suggesting=true;
+      input?.focus();
+      return;
+    }
     if (!route) {
       invalid = true;
-      input.focus();
+      input?.focus();
       suggesting = true;
       return;
     }
-    choose(route.line);
+    openRoute(route);
   }
 </script>
 
 <svelte:head>
-  <title>HowLate.LA | LA Metro route explorer</title>
+  {#if hideMap}<link rel="stylesheet" href={tourStyle}/>{/if}
+  <title>{preview ? preview.title : 'How late is LA Metro?'} | HowLate.LA</title>
   <meta name="description" content={summary}>
   <meta property="og:title" content="HowLate.LA">
   <meta property="og:description" content={summary}>
@@ -224,77 +206,146 @@
 </svelte:head>
 <svelte:window bind:innerWidth={width} onkeydown={e => { if (e.key === 'Escape') menu = false; }}/>
 {#snippet badge(r: typeof routes[number])}
-  <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:r.rail ? ['C','E','K'].includes(r.line) : r.line === 'J'}]}
-    style:--badge={r.color}>{r.line}</b>
+  <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:darkBadgeInk(r.line)}]}
+    style:--badge={badgeColor(r)}>{r.line}</b>
 {/snippet}
-<header>
+{#if preview}
+  <PagePreview data={preview}/>
+{:else}
+{#if hideMap}<a class="skip-story" href="#main">Skip to main content</a>{/if}
+<header id="top">
   <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>
-  <button class="menu" aria-label="Menu" aria-expanded={menu} aria-controls="site-nav" onclick={() => menu = !menu}>{menu ? 'Close' : '☰'}</button>
+  <button class="menu" aria-label={hideMap ? (menu ? "Close menu" : "Open menu") : "Menu"} aria-expanded={menu} aria-controls="site-nav" onclick={() => menu = !menu}>{#if hideMap}{#if menu}<X/>{:else}<Menu/>{/if}{:else}{menu ? 'Close' : '☰'}{/if}</button>
   <nav id="site-nav" class={{menu}}>
+    {#if hideMap}
+      {#each pages as item}
+        <a href={item.href} onclick={() => menu = false}>{item.title}</a>
+      {/each}
+    {:else}
     <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
     <a role="link" aria-disabled="true" title="Coming soon">Commute</a>
     <a role="link" aria-disabled="true" title="Coming soon">Data &amp; Methods</a>
     <a role="link" aria-disabled="true" title="Coming soon">About</a>
+    {/if}
   </nav>
 </header>
-<main>
-  <div class="landing">
-  <Transit bind:paused {reduced} mobile={width <= 1000} active={!mapOpen}/>
+<main id="main" class={{tour:hideMap}}>
+
+  {#if hideMap}
+    <div class="scene">
+      <Journey {mode} {paused} {reduced} bind:arrived bind:ready={mapReady} bind:failed={mapFailed}/>
+    </div>
+  {/if}
+  <div class={["landing",{suggestions:expanded && hideMap}]}>
+  {#if !hideMap}<Transit bind:paused {reduced} mobile={width <= 1000} active={!mapOpen}/>{/if}
   <section>
     <h1>How late is<br/>LA Metro?</h1>
-    <p>An independent record of how LA Metro buses and trains keep to their schedules. Start with your line, live on the map.</p>
+    <p>{hideMap ? 'See how often Metro buses and trains arrive on time systemwide, and look up any route.' : summary}</p>
     <div class="finder">
-    <form onsubmit={search}>
-      <label for="line">Find a line</label>
-      <input bind:this={input} bind:value={query} role="combobox" autocomplete="off"
-        id="line" enterkeyhint="search" placeholder="720, E Line, Wilshire"
-        aria-invalid={noMatch} aria-describedby="line-error"
-        aria-autocomplete="list" aria-expanded={expanded} aria-controls="routes"
-        aria-activedescendant={expanded && active >= 0 ? 'option-' + active : undefined}
-        onclick={() => suggesting = true} onkeydown={navigate} onfocus={() => typing = true} onblur={() => { typing = false; dismiss(); }} oninput={() => { invalid = false; suggesting = true; active = -1; }}/>
-      <div id="routes" role="listbox" aria-label="Suggested routes" hidden={!expanded}>
+    <form onsubmit={search} class={{identified:!!exactRoute}}>
+      <label for="line" id="line-label" class={{"sr-only":!!exactRoute}}>Find a line</label>
+      {#if exactRoute}{@render badge(exactRoute)}{/if}
+      <div class="line-entry">
+        <input bind:this={input} bind:value={query} role="combobox" autocomplete="off"
+          id="line" aria-labelledby="line-label" enterkeyhint="search" placeholder="720, E Line, Wilshire"
+          aria-invalid={noMatch} aria-describedby={exactRoute ? 'line-name' : 'line-error'}
+          aria-autocomplete="list" aria-expanded={expanded} aria-controls="routes"
+          aria-activedescendant={expanded && active >= 0 ? 'option-' + active : undefined}
+          onclick={() => suggesting = true} onkeydown={navigate}
+          onblur={() => { if (exactRoute) query = label(exactRoute.line); dismiss(); }}
+          oninput={editQuery}/>
+        {#if exactRoute}
+          <label id="line-name" for="line">{routeTitle(exactRoute)}</label>
+        {/if}
+      </div>
+      {#if hideMap}
+        {#if query}
+          <button class="clear-line" type="button" aria-label="Clear search" onmousedown={e=>e.preventDefault()} onclick={() => { query = selected = ''; invalid = false; dismiss(); input?.focus(); }}><X size={18}/></button>
+        {/if}
+        <button bind:this={submitButton} class="submit-line" aria-label="Search Metro lines" type="submit" onmousedown={e=>e.preventDefault()}><Search size={21}/></button>
+      {/if}
+      <div id="routes" style:max-height={hideMap ? listHeight + "px" : undefined} role="listbox" aria-label="Suggested routes" hidden={!expanded}>
         {#each matches as r, i}
           <button type="button" role="option" id={'option-' + i} aria-selected={active === i}
-            tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => choose(r.line)}>
+            tabindex="-1" onmousedown={e => e.preventDefault()} onclick={() => openRoute(r)}>
             <strong>{@render badge(r)}<span class="sr-only">{label(r.line)}</span></strong>
-            <span>{r.rail ? 'Metro Rail' : description(r.description)}</span>
+            <span>{hideMap ? routeTitle(r) : r.rail ? 'Metro Rail' : description(r.description)}</span>
           </button>
         {/each}
       </div>
     </form>
-    <div id="line-error" role="status">{noMatch ? 'No matching route. Try 720 or A.' : ''}</div>
-    <div bind:this={scroller} class="shortcuts" role="group" aria-label="Rail and bus lines"
-        onpointerenter={e => hovering = e.pointerType === "mouse"}
-        onpointerleave={() => hovering = false}
-        onfocusin={() => focused = true}
-        onfocusout={e => { if (!scroller?.contains(e.relatedTarget as Node | null)) focused = false; }}
-        ontouchstart={() => { clearTimeout(timer); touching = true; }}
-        ontouchend={resume}
-        ontouchcancel={resume}
-        onpointerdown={startDrag}
-        onpointermove={moveDrag}
-        onpointerup={endDrag}
-        onpointercancel={endDrag}
-        onclickcapture={e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }}
-        onscroll={() => { if (scroller && !dragging && !rolling && !scroller.querySelector(":focus-visible")) syncWrap(scroller); }}>
-      <!-- Only the opening badges need to ship in the initial HTML. -->
-      {#each scroller ? [0,1,2] : [1] as copy}
-        <div class="group" aria-hidden={copy !== 1}>
-          {#each scroller ? shortcuts : shortcuts.slice(0, 10) as r, i}
-            <button type="button" aria-label={label(r.line)} tabindex={copy === 1 && current === i ? 0 : -1}
-              onkeydown={event => moveFocus(event,i)} onclick={() => choose(r.line)}>{@render badge(r)}</button>
-          {/each}
-        </div>
-      {/each}
+    <div id="line-error" role="status">{noMatch ? (hideMap ? 'No matching route. Try 720, E Line, or Wilshire.' : 'No matching route. Try 720 or A.') : ''}</div>
     </div>
+    <div class={{actions:hideMap}}>
+    <button class="browse" aria-haspopup="dialog" onclick={() => directory?.open()}>Browse all routes</button>
+    {#if hideMap}
+      <a class="explore" href="#downtown"><MapIcon size={17}/> Skip to map</a>
+    {/if}
     </div>
-    <button class="to-map" onclick={() => network.showPreview(reduced)}>
-      View map preview <ArrowDown size={17}/>
-    </button>
+    {#if !hideMap}
+      <button class="to-map" onclick={() => network?.showPreview(reduced)}>
+        View map preview <ArrowDown size={17}/>
+      </button>
+    {/if}
   </section>
+  {#if hideMap}<a class="continue" href="#how-late" >Bus vs. Rail <ArrowDown size={17}/></a>{/if}
   </div>
-  <Network bind:this={network} bind:full={mapOpen} mobile={width <= 1000}/>
+  {#if hideMap}
+    <Story {report} {failed} retry={() => attempt++}/>
+    <section id="downtown" class={{'arrived-controls':arrived}} aria-label="Downtown Los Angeles transit preview">
+      <a class="previous" href="#this-week" aria-label="Back to This week on Metro"><ArrowUp size={17}/> This week on Metro</a>
+      <div class="map-intro">
+        <div><h2>Downtown LA</h2>
+        <span>{mapFailed ? 'Map unavailable. Reload to try again.' : 'Simulated bus and train trips'}</span></div>
+      </div>
+      {#if !mapReady && !mapFailed}
+        <div class="map-loading"><Loading label="Downtown LA map"/></div>
+      {/if}
+      {#if mapReady}
+      <small class="map-credits"><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
+      <div class="mode-switch" role="group" aria-label="Filter map by transit mode">
+        {#each ['Show all','Buses','Trains'] as option}
+          <button aria-pressed={mode === option} onclick={() => mode = option}>{option}</button>
+        {/each}
+      </div>
+      {/if}
+      {#if arrived && !reduced && mapReady}
+        <button class="motion" aria-label={paused ? 'Resume transit animation' : 'Pause transit animation'} onclick={() => paused = !paused}>
+          {#if paused}<Play size={17}/>{:else}<Pause size={17}/>{/if}
+        </button>
+      {/if}
+      <a class="continue" href="#sources">More about HowLate.LA <ArrowDown size={17}/></a>
+    </section>
+  {:else}
+    <Network bind:this={network} bind:full={mapOpen} mobile={width <= 1000}/>
+  {/if}
 </main>
+<Directory bind:this={directory} {selected} {routes} choose={fromDirectory} {label} {badge}/>
+{#if hideMap}
+<footer id="sources" tabindex="-1" {@attach reveal}>
+  <div class="about">
+    <a href="#top"><img src="/logo.png" alt="HowLate.LA" width="141" height="30"/></a>
+    <p>We compare LA Metro’s published schedules with vehicle locations to measure when buses and trains arrive.</p>
+    <small>Independent of LA Metro.</small>
+    <a class="back" href="#top">Back to top <ArrowUp size={16}/></a>
+  </div>
+  <div class="links">
+    <h2>Explore</h2>
+    {#each pages as item}<a href={item.href}>{item.title}</a>{/each}
+  </div>
+  <div class="links">
+    <h2>Resources</h2>
+    <a target="_blank" rel="noopener" href="https://www.metro.net/riding/schedules-2/">Metro schedules ↗</a>
+    <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
+    <a target="_blank" rel="noopener" href="/credits.txt">Credits and licenses ↗</a>
+  </div>
+  <div class="attribution">
+    <h2>Data &amp; maps</h2>
+    <p>Route data from LA Metro, December 2026. Line icons and route names belong to LA Metro.</p>
+    <p>Map by <a target="_blank" rel="noopener" href="https://openfreemap.org">OpenFreeMap</a> · <a target="_blank" rel="noopener" href="https://www.openmaptiles.org/">© OpenMapTiles</a> · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>
+  </div>
+</footer>
+{:else}
 <footer>
   <div class="foot-grid">
     <div class="foot-brand">
@@ -311,14 +362,16 @@
     </div>
     <div class="foot-col">
       <h2>Resources</h2>
-      <a href="https://www.metro.net/riding/schedules-2/">LA Metro Schedules ↗</a>
-      <a href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
-      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a>
-      <a href="/credits.txt">Credits and licenses</a>
+      <a target="_blank" rel="noopener" href="https://www.metro.net/riding/schedules-2/">LA Metro Schedules ↗</a>
+      <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la">GitHub ↗</a>
+      <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap ↗</a>
+      <a target="_blank" rel="noopener" href="/credits.txt">Credits and licenses</a>
     </div>
   </div>
   <div class="foot-bar">
     <span>Route data from LA Metro, December 2026. Official line icons and route names belong to LA Metro.</span>
-    <span>Map <a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
+    <span>Map <a target="_blank" rel="noopener" href="https://openfreemap.org">OpenFreeMap</a> <a target="_blank" rel="noopener" href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
   </div>
 </footer>
+{/if}
+{/if}

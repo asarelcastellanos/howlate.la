@@ -4,7 +4,10 @@ import { gridIndex, unpackStops, type PackedStops } from '../src/stopIndex';
 import { busColor } from '../src/busColor';
 import { vehicleIconName } from '../src/mapVehicles';
 import routes from '../src/routes.json' with { type:'json' };
+import { lineLabel, previewPage, routeHref } from '../src/routes/pages';
 import { unpackNetwork } from '../src/network';
+import { arrival, focusDay, loadReport, measured, partial, validWeek, weekSummary } from '../src/routes/homeData';
+import { bus, delay, rail, status, week } from './reportFixture';
 
 const read = (name:string)=>JSON.parse(readFileSync(new URL('../static/'+name,import.meta.url),'utf8'));
 const packed:PackedStops = read('bus-stops.json');
@@ -23,6 +26,21 @@ const views = [
   [-119,33,-117,35],
   [-118.9,33.2,-118.8,33.3],
 ];
+
+test('every searchable line has a distinct route page using its published ID',()=>{
+  const paths = routes.map(({line}) => {
+    const path = routeHref(line);
+    expect(path).toMatch(/^\/routes\/\d+$/);
+    expect(previewPage(path)?.title).toBe(lineLabel(line));
+    return path;
+  });
+  expect(new Set(paths).size).toBe(routes.length);
+  expect(routeHref('720')).toBe('/routes/720');
+  expect(routeHref('E')).toBe('/routes/804');
+  expect(routeHref('235/236')).toBe('/routes/236');
+  // 694 is an event shuttle: it has a name but is not a listed route.
+  for (const id of ['694','99999']) expect(previewPage('/routes/'+id)).toBeUndefined();
+});
 
 test('the stop index finds exactly the stops a full scan finds',()=>{
   const stops = unpackStops(packed);
@@ -81,7 +99,7 @@ test('packed route shapes decode to the exact feed coordinates',()=>{
   expect(points.every(([x,y])=>x>-119.5 && x<-117 && y>33 && y<35)).toBe(true);
 });
 
-test('bus artwork, search, icons and map routes use the same Metro colors',()=>{
+test('Vehicle icons, search and the 3D map use the same Metro colors',()=>{
   const network = unpackNetwork(read('network.json'));
   const exceptions:Record<string,string> = {
     G:'#FC4C02', J:'#ADB8BF', 720:'#BF0D3E', 754:'#BF0D3E', 761:'#BF0D3E',
@@ -92,10 +110,101 @@ test('bus artwork, search, icons and map routes use the same Metro colors',()=>{
   ]);
   for (const {line,rail,color} of routes) {
     expect(registeredIcons.has(vehicleIconName(line,rail)),line).toBe(true);
+    expect(network.features.find(f=>f.properties.line===line)?.properties.color,line).toBe(color);
     if (rail) continue;
     const expected = exceptions[line] ?? '#E87722';
     expect(busColor(line)).toBe(expected);
     expect(color).toBe(expected);
-    expect(network.features.find(f=>f.properties.line===line)?.properties.color).toBe(expected);
   }
+});
+
+test.describe('published homepage report',()=>{
+  const realFetch = globalThis.fetch;
+  test.afterEach(()=>{ globalThis.fetch = realFetch; });
+
+  function publish(network:object,files:Record<string,Response> = {}) {
+    const asked:string[] = [];
+    const root = 'https://data.howlate.la/site/';
+    globalThis.fetch = async input=>{
+      const path = String(input).replace(root,'');
+      asked.push(path);
+      return files[path] ?? Response.json({
+        'current.json':{run:'R1-a'},'runs/R1-a/status.json':status,'runs/R1-a/network.json':network,
+      }[path] ?? null);
+    };
+    return asked;
+  }
+  const load = ()=>loadReport(new AbortController().signal);
+
+  test('a report with a week is used exactly as published',async()=>{
+    const published = week({2:{bus:delay(null)}});
+    const asked = publish({bus:{all:bus},rail:{all:rail},week:published});
+    expect(await load()).toEqual({bus,rail,week:published});
+    expect(asked).toEqual(['current.json','runs/R1-a/status.json','runs/R1-a/network.json']);
+  });
+
+  test('a report from before the week existed keeps its totals and has no week',async()=>{
+    publish({bus:{all:bus},rail:{all:rail}});
+    expect(await load()).toEqual({bus,rail,week:null});
+  });
+
+  test('a malformed week is withheld without losing the totals',async()=>{
+    publish({bus:{all:bus},rail:{all:rail},week:week().slice(1)});
+    expect(await load()).toEqual({bus,rail,week:null});
+  });
+
+  test('a mode with nothing measured is valid, and malformed totals or failed requests are errors',async()=>{
+    const none = {n:0,est:0,med:null,p90:null,pct5:null,ontime:null};
+    publish({bus:{all:bus},rail:{all:none}});
+    expect((await load()).rail).toEqual(none);
+    publish({bus:{all:bus},rail:{all:{...rail,pct5:undefined}}});
+    await expect(load()).rejects.toThrow('Invalid totals');
+    publish({bus:{all:bus},rail:{all:{...rail,ontime:80,pct5:20.2}}});
+    await expect(load()).rejects.toThrow('Invalid totals');
+    publish({bus:{all:bus}});
+    await expect(load()).rejects.toThrow('Invalid totals');
+    publish({},{'runs/R1-a/network.json':new Response('',{status:503})});
+    await expect(load()).rejects.toThrow('Report unavailable');
+    publish({},{'current.json':Response.json({run:'../other'})});
+    await expect(load()).rejects.toThrow('Invalid report');
+  });
+});
+
+test('a week must hold the seven dates through the last day with consistent counts',()=>{
+  expect(validWeek(week(),status.last_day)).toBe(true);
+  expect(validWeek(week(),'2027-01-01')).toBe(false);
+  expect(validWeek(week(),'2027-01-02T00:00:00Z')).toBe(false);
+  expect(validWeek(week({6:{service_date:'2027-01-02T00:00:00Z'}}),status.last_day)).toBe(false);
+  const pastFebruary = week().map((day,i)=>({...day,service_date:'2027-02-'+(23+i)}));
+  expect(validWeek(pastFebruary,'2027-02-29')).toBe(false);
+  for (const broken of [
+    delay(10,1001), {...delay(10),est:901}, {...delay(10),med:null}, {...delay(null),med:0}, {...delay(10),med:1.5},
+  ]) expect(validWeek(week({3:{bus:broken}}),status.last_day)).toBe(false);
+});
+
+test('the weekly comparison counts only days with enough measured arrivals',()=>{
+  expect(weekSummary(week())).toBe('Trains were closer to schedule on 7 of the 7 days, based on median arrival times.');
+  // Early counts as far from schedule too.
+  expect(weekSummary(week({0:{bus:delay(-20)},1:{rail:delay(-300)}})))
+    .toBe('Trains were closer to schedule on 5 of the 7 days, based on median arrival times.');
+  expect(partial(delay(10,749))).toBe(true);
+  expect(partial(delay(10,750))).toBe(false);
+  const outage = {0:{bus:delay(null)},1:{rail:delay(900,10)}};
+  expect(weekSummary(week(outage)))
+    .toBe('Trains were closer to schedule on 5 of the 5 days with enough data, based on median arrival times.');
+  expect(weekSummary(week({...outage,2:{bus:delay(5,10)},3:{bus:delay(5,10)}}))).toBe('');
+});
+
+test('the chart opens on the longest delay that rests on enough arrivals',()=>{
+  expect(focusDay(week())).toBe(6);
+  expect(focusDay(week({1:{rail:delay(400)},4:{bus:delay(900,10)}}))).toBe(1);
+  const early = {bus:delay(-5),rail:delay(-9)}, none = {bus:delay(null),rail:delay(null)};
+  expect(focusDay(week({0:early,1:early,2:early,3:early,4:early,5:none,6:none}))).toBe(4);
+});
+
+test('delays and measured shares read as they were published',()=>{
+  expect([null,0,53,-60,125].map(arrival)).toEqual(['No data','On schedule','53s late','1m early','2m 5s late']);
+  expect(measured('bus',delay(1,2799,10000))).toBe('2,799 bus arrivals (27% of scheduled)');
+  expect(measured('bus',delay(1,50,10000))).toBe('50 bus arrivals (under 1% of scheduled)');
+  expect(measured('rail',delay(null))).toBe('no rail arrivals');
 });

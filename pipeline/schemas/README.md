@@ -10,7 +10,7 @@ the pipeline under `gs://howlate-derived/site/` and Cloudflare R2
 | `status.schema.json` | `status.json` | Network totals, coverage, estimated arrivals, date range. |
 | `index.schema.json` | `index.json` | Every bus and rail line with headline delay and on-time metrics. |
 | `line.schema.json` | `lines/<line>.json` | Per-direction hour-of-week profile and per-stop daypart cells. |
-| `network.schema.json` | `network.json` | Network-wide, bus, and rail hour-of-week profiles. |
+| `network.schema.json` | `network.json` | Network-wide, bus, and rail hour-of-week profiles, plus bus and rail delays for the latest seven service dates. |
 | `health.schema.json` | `health.json` | Rolling 14-day grading status and newest day's invariant checks. |
 | `commute/index.schema.json` | `commute/index.json` | Index of 56-day commute route slices and window bounds. |
 | `commute/stops.schema.json` | `commute/stops.json` | Bus stop coordinates and names (`[stop_id, name, lat, lon]`). |

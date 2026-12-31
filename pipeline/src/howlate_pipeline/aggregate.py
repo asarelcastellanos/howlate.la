@@ -31,7 +31,7 @@ import re
 import secrets
 import shutil
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -232,7 +232,39 @@ def headlines(con: duckdb.DuckDBPyConnection) -> dict[tuple, dict]:
     }
 
 
-def network(con: duckdb.DuckDBPyConnection, modes: dict[tuple, str]) -> dict:
+def weekly_delays(con: duckdb.DuckDBPyConnection, last: str) -> list[dict]:
+    """Seven LA service dates, including missing partitions and untimed stops."""
+    end = date.fromisoformat(last)
+    start = end - timedelta(days=6)
+    daily = con.execute(
+        f"""
+        SELECT service_date, mode, count(*) AS sched, count(delay_seconds) AS n,
+               CAST(round(median(delay_seconds)) AS INTEGER) AS med, {ESTIMATED}
+        FROM a JOIN line_modes USING (agency, line)
+        WHERE service_date BETWEEN ? AND ?
+        GROUP BY service_date, mode
+        """,
+        [start, end],
+    ).fetchall()
+    by_day = {
+        (str(day), mode): {"sched": sched, "n": n, "med": med, "est": est}
+        for day, mode, sched, n, med, est in daily
+    }
+    empty = {"sched": 0, "n": 0, "med": None, "est": 0}
+    week = []
+    for offset in range(7):
+        day = (start + timedelta(days=offset)).isoformat()
+        week.append(
+            {
+                "service_date": day,
+                "bus": by_day.get((day, "bus"), empty),
+                "rail": by_day.get((day, "rail"), empty),
+            }
+        )
+    return week
+
+
+def network(con: duckdb.DuckDBPyConnection, modes: dict[tuple, str], last: str) -> dict:
     """The whole network, then bus alone and rail alone, each with its hour-of-week shape.
 
     `modes` is the mode each line is shown under in the index, so a line is
@@ -270,7 +302,7 @@ def network(con: duckdb.DuckDBPyConnection, modes: dict[tuple, str]) -> dict:
     """,
     ):
         out[row.pop("mode") or "network"]["profile"].append(row)
-    return out
+    return {**out, "week": weekly_delays(con, last)}
 
 
 def reports_beside(arrivals_dir: Path) -> Path:
@@ -480,7 +512,7 @@ def build(
         (agency, line): catalogue["lines"].get((agency, line), default)["mode"]
         for agency, line in con.sql("SELECT DISTINCT agency, line FROM a").fetchall()
     }
-    write_json(out / "network.json", network(con, modes))
+    write_json(out / "network.json", network(con, modes, last))
     names.append("network.json")
 
     write_json(out / "health.json", health.document(reports, last, days))

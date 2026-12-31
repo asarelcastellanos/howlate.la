@@ -13,8 +13,13 @@ test('the footer credits the map and links to the credits',async({page,request})
   for (const [name,address] of [
     ['OpenFreeMap','https://openfreemap.org'],
     ['© OpenMapTiles','https://www.openmaptiles.org/'],
-    ['OpenStreetMap','https://www.openstreetmap.org/copyright'],
-  ]) await expect(footer.locator('.foot-bar').getByRole('link',{name,exact:true})).toHaveAttribute('href',address);
+    [/^(© )?OpenStreetMap( contributors)?$/,'https://www.openstreetmap.org/copyright'],
+  ] as const) {
+    const link = footer.locator('.foot-bar, .attribution').getByRole('link',{name,exact:true});
+    await expect(link).toHaveAttribute('href',address);
+    await expect(link).toHaveAttribute('target','_blank');
+    await expect(link).toHaveAttribute('rel','noopener');
+  }
   const credits = await request.get(await footer.getByRole('link',{name:'Credits and licenses'}).getAttribute('href') ?? '');
   expect(credits.ok()).toBe(true);
   expect(credits.headers()['content-type']).toContain('text/plain');
