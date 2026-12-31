@@ -38,7 +38,8 @@ test('every searchable line has a distinct route page using its published ID',()
   expect(routeHref('720')).toBe('/routes/720');
   expect(routeHref('E')).toBe('/routes/804');
   expect(routeHref('235/236')).toBe('/routes/236');
-  expect(previewPage('/routes/99999')).toBeUndefined();
+  // 694 is an event shuttle: it has a name but is not a listed route.
+  for (const id of ['694','99999']) expect(previewPage('/routes/'+id)).toBeUndefined();
 });
 
 test('the stop index finds exactly the stops a full scan finds',()=>{
