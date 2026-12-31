@@ -291,7 +291,7 @@ main > .preview { margin:0; width:100%; aspect-ratio:1000/580; border-radius:0 0
 .finder input { font-size:inherit; background:none; padding:0 }
 .finder input::placeholder { color:#52575d }
 .finder #routes { left:-1px; right:-1px }
-.finder:has(#routes:not([hidden])) ~ button { visibility:hidden }
+.finder:has(#routes:not([hidden])) ~ * { visibility:hidden }
 .finder [role=status]:not(:empty) { position:absolute; top:calc(100% + 12px); left:12px; padding:0; font-size:14px; color:#b3261e }
 .finder:has([role=status]:not(:empty)) { margin-bottom:26px }
 .line-badge {

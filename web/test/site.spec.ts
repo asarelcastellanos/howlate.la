@@ -36,6 +36,19 @@ test('the 404 page links home and the headers file keeps previews out of search'
   expect(built('404.html')).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
 });
 
+test('open search suggestions take the controls beneath them out of reach',async({page})=>{
+  await page.goto('/');
+  const search = page.getByRole('combobox'), browse = page.locator('.browse');
+  // Typing before the page is interactive opens nothing, so try until it does.
+  await expect(async()=>{
+    await search.fill('Wilshire');
+    await expect(page.getByRole('listbox')).toBeVisible({timeout:500});
+  }).toPass();
+  await expect(browse).toBeHidden();
+  await search.press('Escape');
+  await expect(browse).toBeVisible();
+});
+
 test('the 404 page has the homepage\'s header on desktop and mobile, and only its logo links home',async({page})=>{
   for (const width of [1280,390]) {
     await page.setViewportSize({width,height:800});

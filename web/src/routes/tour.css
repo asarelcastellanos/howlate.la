@@ -109,7 +109,7 @@ body:has(.tour) header,body:has(.tour) footer { background:var(--paper) }
 body:has(.tour) footer { margin-top:0 }
 body:has(.tour) button.menu { height:44px; min-width:44px; place-items:center }
 .tour .actions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; padding-top:18px }
-.tour .suggestions :is(.actions,.continue), .tour:has(.suggestions) .motion { visibility:hidden }
+.tour .suggestions .continue, .tour:has(.suggestions) .motion { visibility:hidden }
 .tour #routes { overflow-y:auto; overscroll-behavior:contain }
 .tour #routes button { min-height:48px; padding-block:6px }
 .tour #routes .line-badge { --size:35px; font-size:16px }
