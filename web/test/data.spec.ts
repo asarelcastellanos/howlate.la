@@ -159,6 +159,8 @@ test.describe('published homepage report',()=>{
     expect((await load()).rail).toEqual(none);
     publish({bus:{all:bus},rail:{all:{...rail,pct5:undefined}}});
     await expect(load()).rejects.toThrow('Invalid totals');
+    publish({bus:{all:bus},rail:{all:{...rail,ontime:80,pct5:20.2}}});
+    await expect(load()).rejects.toThrow('Invalid totals');
     publish({bus:{all:bus}});
     await expect(load()).rejects.toThrow('Invalid totals');
     publish({},{'runs/R1-a/network.json':new Response('',{status:503})});
@@ -171,6 +173,10 @@ test.describe('published homepage report',()=>{
 test('a week must hold the seven dates through the last day with consistent counts',()=>{
   expect(validWeek(week(),status.last_day)).toBe(true);
   expect(validWeek(week(),'2027-01-01')).toBe(false);
+  expect(validWeek(week(),'2027-01-02T00:00:00Z')).toBe(false);
+  expect(validWeek(week({6:{service_date:'2027-01-02T00:00:00Z'}}),status.last_day)).toBe(false);
+  const pastFebruary = week().map((day,i)=>({...day,service_date:'2027-02-'+(23+i)}));
+  expect(validWeek(pastFebruary,'2027-02-29')).toBe(false);
   for (const broken of [
     delay(10,1001), {...delay(10),est:901}, {...delay(10),med:null}, {...delay(null),med:0}, {...delay(10),med:1.5},
   ]) expect(validWeek(week({3:{bus:broken}}),status.last_day)).toBe(false);

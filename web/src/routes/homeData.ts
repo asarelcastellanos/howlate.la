@@ -15,7 +15,9 @@ const percent = (value:unknown) => typeof value === 'number' && value >= 0 && va
 function validPerformance(data:Performance) {
   return data && count(data.n) && count(data.est) && data.est <= data.n && (data.n === 0
     ? [data.med,data.ontime,data.pct5].every(value=>value === null)
-    : Number.isInteger(data.med) && percent(data.ontime) && percent(data.pct5));
+    : Number.isInteger(data.med) && percent(data.ontime) && percent(data.pct5)
+      // Each share is rounded to a tenth, so a true 100 can read as 100.1.
+      && Math.round(10*(data.ontime! + data.pct5!)) <= 1001);
 }
 
 function validDelay(data:Delay) {
@@ -25,8 +27,11 @@ function validDelay(data:Delay) {
 }
 
 export function validWeek(week:Day[],last:string) {
-  return Array.isArray(week) && week.length === 7 && week.every((day,i) =>
-    day && Date.parse(day.service_date) === Date.parse(last) - (6-i)*86400000
+  const end = Date.parse(last);
+  if (Number.isNaN(end)) return false;
+  const date = (back:number) => new Date(end - back*86400000).toISOString().slice(0,10);
+  return date(0) === last && Array.isArray(week) && week.length === 7 && week.every((day,i) =>
+    day && day.service_date === date(6-i)
     && validDelay(day.bus) && validDelay(day.rail));
 }
 
