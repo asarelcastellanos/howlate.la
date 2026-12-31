@@ -200,8 +200,8 @@ jobs:
   # Typechecks, builds, and runs the offline Playwright specs (credits, site,
   # positions function, packed data/index) without depending on external map
   # tiles. Then builds the redesigned homepage over the same directory and runs
-  # the specs playwright.config.ts picks for it (home, site). Full interactive
-  # map specs still run locally before a PR.
+  # the specs playwright.config.ts picks for it (home, site, credits). Full
+  # interactive map specs still run locally before a PR.
   web:
     name: web (node 24)
     needs: changes
