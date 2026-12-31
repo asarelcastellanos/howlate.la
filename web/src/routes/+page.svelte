@@ -162,6 +162,7 @@
     if (corrected === field.value) return;
     const {selectionStart, selectionEnd, selectionDirection} = field;
     field.value = corrected;
+    query = corrected;
     field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? 'none');
   }
 
