@@ -27,10 +27,13 @@
 
 <main id="main">
   <h1>Data &amp; Methods</h1>
-  <p class="intro">An LA Metro bus or train counts as on time from one minute early through five minutes late.</p>
 
   <figure>
-    <figcaption>Example bus due at <strong>8:00&nbsp;a.m.</strong></figcaption>
+    <figcaption>
+      <dfn>on time</dfn> <em>adverbial phrase</em>
+      <p>Arriving at a stop between <strong>one minute early</strong> and <strong>five minutes late</strong>, including both limits.</p>
+      <span>For example, a bus due at <strong>8:00 a.m.</strong> is on time from <strong>7:59</strong> through <strong>8:05</strong>.</span>
+    </figcaption>
     <div class="reading">
       <button aria-label="One second earlier" disabled={delay === first} onclick={() => delay--}>−1 s</button>
       <output for="arrival" aria-atomic="true">
@@ -70,7 +73,7 @@
     <h2>What the numbers mean</h2>
     <div>
       <dl>
-        <div><dt>On-time rate</dt><dd>The share of timed arrivals from one minute early through five minutes late. Each arrival counts once, including bus estimates.</dd></div>
+        <div><dt>On-time rate</dt><dd>The share of measured arrivals that fall within the on-time window above. Each arrival counts once, including bus estimates.</dd></div>
         <div><dt>Median delay</dt><dd>The middle value when we sort delays from earliest to latest relative to schedule.</dd></div>
         <div><dt>Stop coverage</dt><dd>The share of scheduled arrivals we could time. A gap could mean a canceled trip or a tracker that stopped reporting.</dd></div>
       </dl>
@@ -96,9 +99,11 @@
 <style>
   main { margin:clamp(32px,5vw,72px) auto; max-width:54rem; overflow:visible }
   h1 { text-align:center; font-size:clamp(2.25rem,6vw,4.75rem); letter-spacing:-.055em }
-  .intro { text-align:center; margin:16px auto 32px; max-width:54ch; font-size:clamp(1.125rem,1.7vw,1.375rem); text-wrap:balance; color:#343a41 }
-  figure { margin:0; padding:24px 0 28px; border-top:1px solid var(--rule); text-align:center; color:#52575d; line-height:1.5; text-wrap:balance; font-variant-numeric:tabular-nums; --band:#008451 }
-  figcaption { font-size:1.125rem }
+  figure { margin:clamp(24px,3vw,40px) 0 0; padding:24px 0 28px; border-top:1px solid var(--rule); text-align:center; color:#52575d; line-height:1.5; text-wrap:balance; font-variant-numeric:tabular-nums; --band:#008451 }
+  dfn { font-size:clamp(2rem,4vw,2.75rem); color:var(--ink); font-style:normal; font-weight:700; letter-spacing:-.045em; line-height:1.1 }
+  em { margin-left:8px; font:italic 1.125rem Georgia,serif }
+  figcaption p { max-width:50ch; margin:10px auto 20px; font-size:clamp(1.125rem,1.7vw,1.375rem); text-wrap:balance }
+  figcaption span { display:block; font-size:1.0625rem }
   strong,.reading,.bands { color:var(--ink) }
   .reading { margin:12px 0; display:flex; align-items:center; justify-content:center; gap:clamp(8px,4vw,40px) }
   output { display:grid; justify-items:center; min-width:12rem; gap:8px }
@@ -145,7 +150,6 @@
   a:hover { color:#0066a6 }
   @media(max-width:680px) {
     section { grid-template-columns:1fr; gap:12px; padding:24px 0 }
-    .intro { margin-bottom:24px }
     .scale { font-size:.875rem }
     .reading { gap:clamp(8px,calc(10vw - 24px),28px) }
     output { min-width:9.75rem }
