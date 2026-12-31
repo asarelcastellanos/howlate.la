@@ -7,7 +7,7 @@
   import { pages, previewPage, routeHref, lineLabel as label } from './pages';
   import { tick } from "svelte";
   import Transit from "./Transit.svelte";
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import Directory from './Directory.svelte';
   import Story from './Story.svelte';
   import { loadReport, type Report } from './homeData';
@@ -58,6 +58,10 @@
   let reduced = $state(false);
   const hideMap = import.meta.env.VITE_HIDE_MAP === '1';
   const preview = $derived(hideMap && previewPage(page.url.pathname));
+  // SvelteKit reads the address before it listens for Back, so a press in between is lost.
+  if (hideMap) afterNavigate(({type}) => {
+    if (type === 'enter' && location.pathname !== page.url.pathname) location.reload();
+  });
   let selected = $state('');
   let report = $state.raw<Report>();
   let failed = $state(false);

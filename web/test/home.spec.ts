@@ -77,10 +77,19 @@ test('placeholder pages open directly, and refresh and Back show the page in the
   await expect(heading).toHaveText('Line 720');
   await expect(page).toHaveURL(/\/routes\/720$/);
 
-  await page.reload();
+  // Hold the page's code on its way in, so Back lands before SvelteKit listens for it.
+  let release = ()=>{}, held = 0;
+  const holding = new Promise<void>(resolve=>release = resolve);
+  await page.route('**/_app/immutable/nodes/*.js',async r=>{ held++; await holding; await r.continue(); });
+  await page.reload({waitUntil:'commit'});
   await expect(heading).toHaveText('Line 720');
-  await page.goBack();
+  await expect.poll(()=>held).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await page.evaluate(()=>history.back());
+  release();
+  await expect(page).toHaveURL(/\/routes$/);
   await expect(heading).toHaveText('Routes');
+  await expect(page).toHaveTitle('Routes | HowLate.LA');
 
   await page.goBack();
   await expect(heading).toHaveText('How late isLA Metro?');
