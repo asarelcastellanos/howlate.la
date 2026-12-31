@@ -74,7 +74,7 @@ VITE_HIDE_MAP=1 npm run dev
 VITE_HIDE_MAP=1 npm run build && VITE_HIDE_MAP=1 npm test
 ```
 
-Both builds write to `build/`, and `npm test` serves the newest one, so build and test with the same variables. With `VITE_HIDE_MAP=1` it runs `home.spec.ts` and `site.spec.ts`. Without it, it runs every other spec, `site.spec.ts` included.
+Both builds write to `build/`, and `npm test` serves the newest one, so build and test with the same variables. With `VITE_HIDE_MAP=1` it runs `home.spec.ts`, `site.spec.ts` and `credits.spec.ts`. Without it, it runs every spec except `home.spec.ts`.
 
 ## Deployment
 

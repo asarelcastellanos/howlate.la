@@ -342,7 +342,7 @@
   <div class="attribution">
     <h2>Data &amp; maps</h2>
     <p>Route data from LA Metro, December 2026. Line icons and route names belong to LA Metro.</p>
-    <p>Map by <a href="https://openfreemap.org">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>
+    <p>Map by <a target="_blank" rel="noopener" href="https://openfreemap.org">OpenFreeMap</a> · <a target="_blank" rel="noopener" href="https://www.openmaptiles.org/">© OpenMapTiles</a> · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>
   </div>
 </footer>
 {:else}
