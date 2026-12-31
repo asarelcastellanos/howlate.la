@@ -97,8 +97,7 @@
 
   <section>
     <h2>Why our rates can differ from Metro’s</h2>
-    <p>We use the on-time window in <a target="_blank" rel="noopener" href="https://busstophub.metro.net/wp-content/uploads/2025/10/TSP-2025-Adopted-7-17-2025.pdf#page=23">Metro’s bus standard</a> for buses and trains. Metro checks buses at selected stops called checkpoints. We count every arrival we can time after the first stop.</p>
-    <p>On December 29, 2026, a <strong>Line 33</strong> bus due at Venice and Figueroa at 8:00 a.m. arrived at <strong>8:07</strong>. By Venice and Vermont, the next checkpoint, it was only <strong>two minutes late</strong>. That counts as on time.</p>
+    <p>We use the on-time window in <a target="_blank" rel="noopener" href="https://busstophub.metro.net/wp-content/uploads/2025/10/TSP-2025-Adopted-7-17-2025.pdf#page=23">Metro’s bus standard</a> for buses and trains. Metro checks buses at selected stops marked as <a target="_blank" rel="noopener" href="https://gitlab.com/LACMTA/gtfs_bus/-/blob/master/README.md#june-2024-update">timepoints</a> in its schedule. We call those stops checkpoints. We count every arrival we can time after the first stop.</p>
     <StopExamples comparison/>
     <p class="timing"><strong>Bus arrivals and departures.</strong> Metro checks when a bus <a target="_blank" rel="noopener" href="https://datamade-metro-pdf-merger.s3.amazonaws.com/2025-0599.pdf#page=9">leaves a checkpoint</a>. We check when it arrives. A bus can arrive early, wait and leave on time.</p>
     <p><strong>Train arrivals.</strong> Metro checks when a train reaches the last station. We also count arrivals at stations along the way.</p>

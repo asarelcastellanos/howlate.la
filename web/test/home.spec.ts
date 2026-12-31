@@ -275,12 +275,15 @@ test('Methods estimates a bus arrival by distance between two reports',async({pa
   }
 });
 
-test('the same four stops show why checkpoint and all-stop rates differ',async({page})=>{
+test('Line 33 shows the two late arrivals before the Vermont checkpoint',async({page})=>{
   await publish(page,{});
   await page.goto('/data');
-  const comparison = page.getByRole('table').filter({hasText:'HowLate.LA'});
-  await expect(comparison.locator('tbody tr')).toHaveCount(4);
+  const comparison = page.getByRole('figure').filter({hasText:'Line 33'});
+  await expect(comparison.locator('tbody tr')).toHaveCount(8);
   await expect(comparison.getByRole('cell',{name:'Late',exact:true})).toHaveCount(2);
-  await expect(comparison.locator('tfoot td').first()).toContainText('100%');
-  await expect(comparison.locator('tfoot td').last()).toContainText('50%');
+  await expect(comparison.getByRole('row',{name:/Figueroa/})).toContainText('8:07:04');
+  await expect(comparison.getByRole('row',{name:/Vermont/})).toContainText('8:11:04');
+  await expect(comparison).toContainText('1 of 1 on time');
+  await expect(comparison).toContainText('6 of 8 on time');
+  await expect(comparison).toContainText('75%');
 });
