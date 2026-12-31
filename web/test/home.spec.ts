@@ -226,3 +226,29 @@ test('About links the byline and both ways to reach the author',async({page})=>{
   await expect(letter.getByRole('link',{name:/asarelathome/i})).toHaveAttribute('href','https://x.com/asarelathome');
   await expect(letter.locator('a[href="mailto:asarelc@gmail.com"]')).toBeVisible();
 });
+
+test('About fits a desktop screen between navigation and footer',async({page})=>{
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto('/about');
+  const main = page.getByRole('main');
+  await main.evaluate(el=>el.scrollIntoView());
+  await expect(main).toBeInViewport({ratio:1});
+  await expect(page.getByRole('banner')).not.toBeInViewport({ratio:0.01});
+  await expect(page.getByRole('contentinfo')).not.toBeInViewport({ratio:0.01});
+  for (const href of ['https://ccatsform.metro.net/customercomments','https://lacity.gov/neighborhoodinfo','https://mayor.lacity.gov/contact']) {
+    await expect(main.locator('a[href="'+href+'"]')).toBeVisible();
+  }
+});
+
+test('About keeps the letter open while readers explore its links',async({page})=>{
+  await publish(page,{});
+  await page.goto('/about');
+  const main = page.getByRole('main');
+  await expect(main.locator('a:not([target="_blank"][rel~="noopener"])')).toHaveCount(0);
+  const opened = page.waitForEvent('popup');
+  await main.locator('a[href="/data"]').click();
+  const methods = await opened;
+  await expect(methods.getByRole('slider')).toBeVisible();
+  await expect(page).toHaveURL(/\/about$/);
+  await methods.close();
+});
