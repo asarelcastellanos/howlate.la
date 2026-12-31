@@ -8,7 +8,8 @@
 #   - mypy checks collector/src and pipeline/src against 3.14
 #   - every module is imported in its own isolated package environment
 #   - unit, lifecycle, record, and pipeline suites run against each package
-#   - web typechecks, builds, and runs its offline Playwright specs on Node 24
+#   - web typechecks, then builds both homepages and runs their offline
+#     Playwright specs on Node 24
 #
 # Each package is installed on its own, the way it is deployed. The VM installs
 # only collector/, so a collector import that is declared nowhere but the
@@ -198,7 +199,9 @@ jobs:
 
   # Typechecks, builds, and runs the offline Playwright specs (credits, site,
   # positions function, packed data/index) without depending on external map
-  # tiles. Full interactive map specs still run locally before a PR.
+  # tiles. Then builds the redesigned homepage over the same directory and runs
+  # the specs playwright.config.ts picks for it (home, site). Full interactive
+  # map specs still run locally before a PR.
   web:
     name: web (node 24)
     needs: changes
@@ -232,6 +235,18 @@ jobs:
         run: >-
           npx playwright test test/credits.spec.ts test/site.spec.ts
           test/positions.spec.ts test/data.spec.ts
+
+      - name: Build the redesigned homepage
+        env:
+          VITE_HIDE_MAP: "1"
+          VITE_POSITIONS_URL: /
+        run: npm run build
+
+      - name: Offline redesigned homepage tests
+        env:
+          VITE_HIDE_MAP: "1"
+          VITE_POSITIONS_URL: /
+        run: npm test
 
   # One stable name for branch protection to require, whatever the jobs above
   # become later. A job the change needs must pass, and a job it does not need

@@ -11,9 +11,9 @@ and Cloudflare R2 (`data.howlate.la`). A static site shows the vehicles live.
 - `pipeline/`: Runs on Cloud Run and Spot backfill VMs; reads `gs://howlate-raw`,
   writes Parquet and JSON to `gs://howlate-derived` and R2.
 - `web/`: SvelteKit site on Cloudflare Pages, deployed by hand. See
-  `web/README.md`. CI runs typecheck, build, and the offline specs (`credits`,
-  `site`, `positions`, `data`); run the full Playwright suite locally before a
-  PR that touches the map or UI.
+  `web/README.md`. CI runs typecheck, both homepage builds, and the offline specs
+  (`credits`, `site`, `positions`, `data`, `home`); run the full Playwright suite
+  locally before a PR that touches the map or UI.
 
 ## Commands
 
