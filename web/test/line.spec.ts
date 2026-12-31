@@ -256,7 +256,7 @@ test('split labels leave space even for a tiny or empty segment',async({page})=>
   }
 });
 
-test('directions stay in place while the record loads and when it is missing',async({page})=>{
+test('directions stay in place while the record loads and leave with no record',async({page})=>{
   let release!:()=>void;
   const gate=new Promise<void>(resolve=>release=resolve);
   await page.route('https://data.howlate.la/**',async route=>{
@@ -265,13 +265,12 @@ test('directions stay in place while the record loads and when it is missing',as
     return route.fulfill({status:404});
   });
   await page.goto('/routes/720');
-  const direction=page.getByRole('radio',{name:'Downtown LA'});
+  const direction=page.getByRole('radio',{name:'To Downtown LA'});
   await expect(direction).toBeVisible();
   await expect(page.locator('main [role=status]').first()).toHaveText('Loading Line 720');
-  const original=await direction.elementHandle();
   release();
   await expect(page.getByRole('heading',{name:'No record yet'})).toBeVisible();
-  expect(await original!.evaluate(el=>el.isConnected)).toBe(true);
+  await expect(direction).toHaveCount(0);
   await expect(page.locator('.skeleton')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Try again'})).toHaveCount(0);
 });
@@ -295,4 +294,29 @@ test('bus badges use white text that stays readable',async({page})=>{
   await page.goto('/routes/10');
   await expect(page.locator('h1 .line-badge')).toHaveCSS('color','rgb(255, 255, 255)');
   await expect(page.locator('h1 .line-badge')).toHaveCSS('background-color','rgb(191, 86, 0)');
+});
+
+test('compare stops opens with five and shows the rest on request',async({page})=>{
+  const many=Array.from({length:12},(_,i)=>({...stops[0],id:'s'+i,name:'Stop '+i}));
+  await page.route('https://data.howlate.la/**',route=>route.fulfill({json:route.request().url().endsWith('current.json')?{prefix:'snapshot/'}:
+    {first_day:'2025-01-01',last_day:'2025-03-01',directions:[{id:0,to:'Terminal',n:2100,sched:2300,all:{...score,est:0},profile:[],stops:many}]}}));
+  await page.goto('/routes/720');
+  await page.getByText('Compare stops').click();
+  const names=page.locator('#stop table button');
+  await expect(names).toHaveCount(5);
+  await page.getByRole('button',{name:'Show all stops'}).click();
+  await expect(names).toHaveCount(12);
+  await expect(names.nth(5)).toBeFocused();
+  await expect(page.getByRole('button',{name:'Show all stops'})).toHaveCount(0);
+});
+
+test('a stop with too little data shows how much more is needed',async({page})=>{
+  await page.route('https://data.howlate.la/**',route=>route.fulfill({json:route.request().url().endsWith('current.json')?{prefix:'snapshot/'}:
+    {first_day:'2025-01-01',last_day:'2025-03-01',directions:[{id:0,to:'Terminal',n:2100,sched:2300,all:{...score,est:0},profile:[],stops:stops.map(s=>({...s,n:77}))}]}}));
+  await page.goto('/routes/720');
+  await expect(page.getByRole('heading',{name:'Not enough data yet'})).toBeVisible();
+  await expect(page.getByText('We timed 77 arrivals. We need 100.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Share this stop'})).toHaveCount(0);
+  const [bar,fill]=await page.locator('.needed,.needed i').evaluateAll(all=>all.map(e=>e.getBoundingClientRect().width));
+  expect(fill/bar).toBeCloseTo(.77,2);
 });

@@ -19,7 +19,13 @@
   let slow=$state(false),missing=$state(false);
   let share=$state<Share>()!;
   let hourPanel=$state<HTMLDetailsElement>()!;
-  let list=$state<HTMLDetailsElement>()!, network=$state<Score>();
+  let list=$state<HTMLDetailsElement>()!, all=$state(false), network=$state<Score>();
+  const few=5;
+  async function showAll(){
+    all=true;
+    await tick();
+    list.querySelectorAll<HTMLButtonElement>('th button')[few]?.focus({preventScroll:true});
+  }
   function pick(stop:string,target?:string){return choose({stop,period},target)}
   const parts=['Overnight','Morning','Midday','Afternoon','Evening','Late night'];
   const periods=['early','am','mid','pm','eve','late'];
@@ -71,6 +77,7 @@
   const dates=$derived(report?(report.first_day.slice(0,4)===report.last_day.slice(0,4)?date(report.first_day).split(',')[0]:date(report.first_day))+' to '+date(report.last_day):'');
   const sections=$derived(groups(d?.stops??[],data.patterns[d?.id??0]));
   const stops=$derived(sections.flatMap(g=>g.items));
+  const cut=$derived(!all&&stops.length>few+2);
   const main=$derived(sections.find(g=>g.name==='Main route')?.items??[]);
   const lowest=$derived(main.slice(0,-1).filter(s=>s.n>=stopMinimum&&!/layover/i.test(s.name)).sort((a,b)=>a.all.ontime-b.all.ontime)[0]);
   const selected=$derived(stops.find(s=>s.id===query.get('stop'))??lowest??stops[0]);
@@ -103,7 +110,9 @@
   const title=$derived(data.name+' on-time record'+' | HowLate.LA');
   const comparison='On time means 1 minute early through 5 minutes late.';
   const summary=$derived('See how often '+data.name+' runs early, on time or late by direction, stop and hour.');
-  function jump(id:string){document.getElementById(id)?.focus();document.getElementById(id)?.scrollIntoView()}
+  // The outline around a section someone was sent to needs room above the next divider.
+  let landed=$state('');
+  async function jump(id:string){landed=id;await tick();document.getElementById(id)?.focus();document.getElementById(id)?.scrollIntoView()}
   function link(params:Record<string,string|number>={}){
     const url=new URL(page.url.pathname,page.url.origin);
     url.searchParams.set('dir',String(d?.id));
@@ -115,7 +124,7 @@
   async function choose(params:Record<string,string|number>,target?:string){
     const url=new URL(page.url.href);
     if('hour' in params&&!('day' in params))url.searchParams.delete('day');
-    if('dir' in params){url.searchParams.delete('stop');url.searchParams.delete('period')}
+    if('dir' in params){all=false;url.searchParams.delete('stop');url.searchParams.delete('period')}
     else url.searchParams.set('dir',String(d?.id));
     for(const [k,v] of Object.entries(params)) if(v==='')url.searchParams.delete(k);else url.searchParams.set(k,String(v));
     await goto(url,{reset:false,replaceState:!('dir' in params)});
@@ -153,7 +162,7 @@
   <span class="measure"><i style:width={pct(shares(score)[1])}></i><b>{pct(shares(score)[1])}</b></span>
 {/snippet}
 <Header/>
-<main class="line-report" style:--route={data.r.color}>
+<main class={['line-report',{failed:failure}]} style:--route={data.r.color}>
   <header class="identity">
     <h1 aria-label={data.name}>
       {#if data.name.startsWith('Line ')}Line{/if}
@@ -165,7 +174,7 @@
   <div class="sr-only" role="status">{failure||(d?(d.n<minimum?'Too little data to judge '+data.name:statement(d.all)):'Loading '+data.name)}</div>
   <section class={['intro pair',{message:failure||(d&&d.n<minimum)}]}>
       <div>
-        <Picker inline label="Direction" value={String(d?.id??query.get('dir')??0)} groups={[{name:'Direction',items:destinations.map((name,id)=>({id:String(id),name}))}]} onpick={dir=>choose({dir})}/>
+        {#if !failure}<Picker inline label="Direction" value={String(d?.id??query.get('dir')??0)} groups={[{name:'Direction',items:destinations.map((name,id)=>({id:String(id),name}))}]} onpick={dir=>choose({dir})}/>{/if}
         {#if failure}
           <h2>{missing?'No record yet':'Couldn’t load '+data.name}</h2>
         {:else if !d}
@@ -208,13 +217,15 @@
       </section>
     {:else if d&&report}
     {#if d.n>=minimum}
-      <section>
+      <section class={{landed:landed==='stop'}}>
         <div id="stop" tabindex="-1">
-          <div class="pair">
+          <div class={selected.n<stopMinimum?'thin':'pair'}>
           <div>
           <Picker label="Stop" value={selected.id} groups={sections} onpick={id=>pick(id)}/>
           {#if selected.n>=stopMinimum}
             <h2 aria-live="polite">{verdict(selected.all)}</h2>
+          {:else}
+            <h2 aria-live="polite">Not enough data yet</h2>
           {/if}
           </div>
           <div>
@@ -224,23 +235,29 @@
             {:else if shares(selected.all)[0]>=30}<p>You could miss the {data.r.rail?'train':'bus'} even if you arrive on schedule.</p>
             {:else if selected.all.pct5>=25}<p>Leave extra time if you can’t be late.</p>{/if}
             {@render send('Share this stop',selected.all,selected.n,selected.name,{stop:selected.id},least)}
-          {:else}<p>Only {count(selected.n)} timed arrivals. Too few to score.</p>{/if}
+          {:else}
+            <p>We timed {count(selected.n)} {selected.n===1?'arrival':'arrivals'}. We need {stopMinimum}.</p>
+            <div class="needed" aria-hidden="true"><i style:width={selected.n/stopMinimum*100+'%'}></i></div>
+          {/if}
           </div>
           </div>
           {#if selected.n>=stopMinimum}
             <details open={!!period}>
               <summary>Check when you ride</summary>
-              <Picker label="When" value={period} groups={timeGroups} onpick={period=>choose({stop:selected.id,period})}/>
+              <div class="body pair">
+              <div><Picker label="When" value={period} groups={timeGroups} onpick={period=>choose({stop:selected.id,period})}/></div>
               <div aria-live="polite">
                 {#if cell&&n>=stopMinimum}
-                  <p>{timing(cell)} {pct(cell.pct5)} ran over 5 minutes late.</p>
+                  <p>{timing(cell)} <span class="line">{pct(cell.pct5)} ran over 5 minutes late.</span></p>
                   <p>Based on {count(n)} timed arrivals. {period?'Early and on-time shares cover all hours.':''}</p>
                 {:else}<p>Not enough timed arrivals for this period.</p>{/if}
+              </div>
               </div>
             </details>
           {/if}
           <details bind:this={list}>
             <summary>Compare stops</summary>
+            <div class="body">
             {#if lowest}
               <h3>{lowest.name} was least often on time before the last stop on the main route.</h3>
               <p>{pct(shares(lowest.all)[0])} early, {pct(shares(lowest.all)[1])} on time and {pct(shares(lowest.all)[2])} late.</p>
@@ -249,12 +266,12 @@
                 <Profile stops={main} marked={lowest}/>
               {/if}
             {/if}
-            {#each sections as g}
-              <table class={{track:g.track}}>
+            {#each cut?sections.slice(0,1):sections as g}
+              <table class={{track:g.track,cut}}>
                 <caption>{g.name} toward {to}</caption>
                 <thead><tr><th>Stop</th><th>Early</th><th>On time</th><th>Late</th></tr></thead>
                 <tbody>
-                  {#each g.items as s}
+                  {#each cut?g.items.slice(0,few):g.items as s}
                     <tr>
                       <th scope="row">{#if g.track}<Station/>{/if}<button onclick={()=>{list.open=false;pick(s.id,'stop')}}>{s.name}</button></th>
                       {#if s.n>=stopMinimum}
@@ -265,10 +282,12 @@
                 </tbody>
               </table>
             {/each}
+            </div>
+            {#if cut}<button class="row" onclick={showAll}>Show all stops</button>{/if}
           </details>
         </div>
       </section>
-      <section>
+      <section class={{landed:landed==='hours'}}>
         <div id="hours" tabindex="-1">
           <div class="pair">
           <div>
@@ -319,6 +338,9 @@
           </div>
           <details bind:this={hourPanel} open={query.has('hour')}>
             <summary>Check one hour</summary>
+            <div class="body pair">
+            <div class="chooser">
+            <Picker label="Hour" value={String(h%24)} groups={hourGroups} onpick={id=>choose({hour:day*24+Number(id)})}/>
             {#if ranked.length>1}
               <div class="ranks">
                 {#each [top,bottom] as x,i}
@@ -326,14 +348,18 @@
                 {/each}
               </div>
             {/if}
-            <Picker label="Hour" value={String(h%24)} groups={hourGroups} onpick={id=>choose({hour:day*24+Number(id)})}/>
+            </div>
+            <div>
             {#if chosen&&chosen.n>=minimum}
               <h3>{when(h)} · {pct(shares(chosen)[1])} on time</h3>
               <Split score={chosen}/>
-              <p>{timing(chosen)} Based on {count(chosen.n)} timed arrivals.</p>
+              <p>{timing(chosen)} <span class="line">Based on {count(chosen.n)} timed arrivals.</span></p>
             {:else}<p>{chosen?'Too few timed arrivals at this hour.':'No timed arrivals at this hour.'}</p>{/if}
+            </div>
+            </div>
             <details>
               <summary>Compare {hour(h)} across the week</summary>
+              <div class="body">
               <table>
                 <caption>{topDay?topDay.day+' was most often on time at '+hour(h):'Not enough data at '+hour(h)}</caption>
                 <tbody>{#each week as {day:name,key,x}}
@@ -341,9 +367,11 @@
                     <td>{#if x&&x.n>=minimum}{@render bar(x)}{:else}Not enough data{/if}</td></tr>
                 {/each}</tbody>
               </table>
+              </div>
             </details>
             <details>
               <summary>All hours, including overnight</summary>
+              <div class="body">
               <table>
                 <caption>{days[day]} toward {to}</caption>
                 <thead><tr><th>Hour</th><th>Early</th><th>On time</th><th>Late</th></tr></thead>
@@ -356,18 +384,20 @@
                   </tr>
                 {/each}</tbody>
               </table>
+              </div>
             </details>
           </details>
         </div>
       </section>
     {/if}
     <section>
-      <h2 id="method">How we count</h2>
-      <div>
-
+      <div class="pair">
+        <h2 id="method">How we count</h2>
         <p>We count arrivals at stops. One trip can contribute many arrivals.</p>
+      </div>
         <details>
           <summary>Counts, citation and data</summary>
+          <div class="body counts">
           <p>{data.name} toward {to} · {dates}</p>
           <table>
             <caption>Arrivals toward {to}</caption>
@@ -377,12 +407,14 @@
               {/each}
             </tbody>
           </table>
+          <div>
           <p>We compare live positions with the timetable at every scheduled arrival. Metro checks buses at selected stops and trains at the end of the line.</p>
           <p>Estimated arrivals fall between position reports. Missing data alone can’t show a cancellation. We need {minimum} timed arrivals per direction or hour and {stopMinimum} per stop or time period.</p>
           <p>Results are published under CC BY 4.0. A saved link opens the latest report.</p>
           {#key d}<Actions {download} text={cite()??''}/>{/key}
+          </div>
+          </div>
         </details>
-      </div>
     </section>
     <Share bind:this={share} name={data.name} r={data.r} {to} {dates}/>
   {/if}
@@ -403,31 +435,57 @@
   h1{display:flex;align-items:center;gap:12px}
   h1 :global(.line-badge){--size:1.7em;font-size:.65em;padding-inline:.22em}
   section{padding:44px 0;border-bottom:1px solid var(--rule)}
-  #method{margin:0 0 16px}
-  section:last-of-type{border:0;padding-bottom:0}
+  section:has(details):not(:last-of-type){padding-bottom:16px}
+  section.landed:has(details):not(:last-of-type){padding-bottom:48px}
+  section:last-of-type{border:0;padding-bottom:28px}
+  section:last-of-type:has(details[open]){padding-bottom:0}
+  .counts{padding-bottom:0}
   section>div>:first-child{margin-top:0}
-  .intro h2,#stop h2{margin:16px 0}
+  .intro h2{margin:16px 0}
+  #stop h2{margin:24px 0 16px}
   .pair>div{min-width:0}
   .pair>div>:first-child{margin-top:0}
   .pair>div>:last-child{margin-bottom:0}
   #hours .pair>div+div{padding-top:4px}
   @media(min-width:801px){
-    .pair,section:last-of-type{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,54fr);gap:5%;align-items:center}
-    .pair:not(.intro),section:last-of-type{align-items:start}
-    #method{margin:0}
+    .pair,.counts{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,54fr);gap:5%;align-items:center}
+    .pair,.counts{align-items:start}
+    .intro.pair:not(.message)>div+div{margin-top:-12px}
+    .pair>p{margin:0}
+    .counts{grid-template-rows:auto 1fr}
+    .counts table{grid-column:1;grid-row:1/3}
+    .counts>p,.counts>div{grid-column:2}
+    .line{display:block}
+    .body .chooser .ranks{margin-top:19px}
+    .track th:first-child{width:55%!important}
     .pair h2{font-size:clamp(34px,3.25vw,46px)}
-    details[open]{max-width:46rem}
   }
-  button,summary{min-height:44px;cursor:pointer;color:#005e99;text-decoration:underline;text-underline-offset:4px}
-  button:hover,summary:hover{text-decoration-thickness:2px}
-  button:active,summary:active{background:var(--rule)}
+  button,summary{min-height:44px;cursor:pointer;color:var(--ink);text-underline-offset:4px}
+  button{text-decoration:underline}
+  button:hover{text-decoration-thickness:2px}
+  button:active{background:var(--rule)}
   .send{display:block;color:#52575d;font-weight:700;margin:0}
   .note{font-size:16px;color:#52575d;margin:6px 0}
-  details{margin-top:12px}
-  summary{display:flex;align-items:center;gap:12px;font-weight:700;list-style:none}
+  .pair+details,.thin+details{margin-top:10px}
+  section>.pair+details{margin-top:26px}
+  summary,.row{display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;min-height:56px;padding:0;border-top:1px solid var(--rule);font-weight:700;text-align:left;text-decoration:none;list-style:none}
+  summary:hover,.row:hover{background:#ebedef}
+  summary:active,.row:active{background:var(--rule)}
   summary::-webkit-details-marker{display:none}
-  summary::before{content:'';width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
-  details[open]>summary::before{transform:rotate(45deg)}
+  summary::after,.row::after{content:'';flex:none;width:9px;height:9px;margin-right:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+  details[open]>summary::after{transform:rotate(45deg)}
+  .body{padding:20px 0 28px}
+  .body h3{margin:0 0 13px;max-width:46rem}
+  .chooser+div h3{margin-bottom:18px}
+  .chooser+div p{margin-top:18px}
+  .body p{margin:12px 0}
+  .body :global(.trigger){margin:-9px 0 0}
+  .body>:first-child,.body>div>:first-child,.body table:first-child{margin-top:0}
+  .body>:last-child,.body>div>:last-child{margin-bottom:0}
+  .body :global(.split){margin-top:0}
+  .chooser{display:flex;flex-direction:column}
+  .cut{margin-bottom:33px!important}
+  .track.cut tbody tr:last-child th[scope=row]::before{content:'';position:absolute;top:50%;left:6px;width:5.6px;height:calc(50% + 33px);background:var(--route)}
   table{border-collapse:collapse;width:100%;margin:24px 0;font-size:16px}
   th,td{text-align:right;border-bottom:1px solid var(--rule);padding:10px 4px}
   thead th,td:not([colspan]){white-space:nowrap}
@@ -457,7 +515,7 @@
   .tag.low{top:auto;bottom:0}
   .tag::after{content:'';position:absolute;left:var(--x);transform:translateX(-50%);border:6px solid transparent;top:100%;border-top-color:var(--ink)}
   .tag.low::after{top:auto;bottom:100%;border-color:transparent transparent var(--ink)}
-  .ranks{display:grid;justify-items:start;margin:16px 0}
+  .ranks{display:grid;justify-items:start}
   .intro h2 em,.headline em{display:block;font-size:1.65em;letter-spacing:-.06em;margin-bottom:8px}
   .intro h2,.headline{font-size:clamp(32px,3.3vw,46px)}
   .headline{font-weight:700;letter-spacing:-.035em;line-height:1.08;text-wrap:balance;margin:16px 0 0;color:transparent}
@@ -468,14 +526,24 @@
   .control{width:70%;height:44px;margin-bottom:24px}
   .answer{width:90%;height:80px}
   .skeleton .columns{margin-top:86px}
-  section.skeleton:last-of-type{padding-bottom:241px}
+  section.skeleton:last-of-type{padding-bottom:203px}
   .note-space{height:48px;margin:6px 0}
   .wait{height:44px;display:flex;align-items:center;color:#52575d}
   .week-shell{display:grid;grid-template-columns:repeat(7,1fr);height:50px;gap:4px;margin-top:24px}
-  .stop-shell{padding-bottom:141px}
+  .stop-shell{padding-bottom:123px}
   section.message{display:block;max-width:560px;margin-inline:auto;text-align:center}
   .message h2{margin:24px 0 16px}
   section.message>div+div{margin-top:16px}
+  .intro.message{padding-bottom:125px}
+  .line-report:not(.failed) .message h2{margin-top:122px}
+  .failed{display:flex;flex-direction:column;padding-bottom:72px}
+  .failed section.message{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;padding:0}
+  .failed .message h2{margin:0}
+  .thin{text-align:center;max-width:412px;margin:-18px auto 0}
+  #stop .thin h2{font-size:32px;margin:32px 0 12px}
+  .needed{width:252px;height:8px;margin:14px auto 28px;background:var(--no-data-bg)}
+  .needed i{display:block;height:100%;background:var(--no-data)}
+  #stop:focus-visible,#hours:focus-visible{outline-offset:16px;scroll-margin-top:31px}
   .retry{padding:0 22px;background:var(--ink);color:white;text-decoration:none;border-radius:24px}
   .retry:hover{background:#42484e}
   .skeleton .note{color:transparent}
@@ -498,12 +566,23 @@
     :global(header:has(+ .line-report) nav.menu){gap:0;z-index:5}
     main{padding:48px 0}
     section{padding:30px 0}
-    section>h2{margin-bottom:28px}
+    .pair>p{margin:16px 0 0}
+    section>.pair+details{margin-top:22px}
+    .counts table{margin:24px 0}
+    .body.pair>div+div{margin-top:19px}
+    .body .chooser .ranks{order:-1;margin:-12px 0 33px}
+    .body.pair>.chooser+div{margin-top:27px}
+    .intro.message{padding-bottom:76px}
+    .line-report:not(.failed) .message h2{margin-top:89px}
+    .failed{padding-bottom:61px}
+    #stop .thin h2{font-size:26px}
+    .needed{margin-bottom:20px}
+    #stop:focus-visible,#hours:focus-visible{outline-offset:12px;scroll-margin-top:27px}
     .pair>div+div{margin-top:22px}
     .intro>div:first-child{text-align:center}
     .headline em{margin-inline:auto}
-    section.skeleton:last-of-type{padding-bottom:238px}
-    .stop-shell{padding-bottom:151px}
+    section.skeleton:last-of-type{padding-bottom:214px}
+    .stop-shell{padding-bottom:147px}
     .columns{height:158px}
     .axis{font-size:13px}
     table{font-size:14px}

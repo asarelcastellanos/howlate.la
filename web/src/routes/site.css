@@ -54,7 +54,8 @@ input::placeholder { color:#626970 }
 #routes { position:absolute; z-index:2; top:calc(100% + 8px); left:0; right:0 }
 #routes,.choice-panel { border:1px solid var(--rule); border-radius:12px; padding:5px; background:white; box-shadow:0 10px 30px #1c20251a }
 #routes button { display:flex; gap:12px; align-items:center; text-align:left; width:100%; padding:10px 14px; min-height:64px; border-radius:7px }
-#routes button:hover,#routes [aria-selected=true],.choice-panel .active { background:#edf3f8 }
+#routes button:hover,#routes [aria-selected=true] { background:#edf3f8 }
+.choice-panel .active { background:#ebedef }
 #routes strong { min-width:44px }
 #routes:has(.combined) strong { min-width:84px }
 #routes span { font-size:clamp(16px,1.4vw,21px); font-weight:500; line-height:1.35; color:#52575d; overflow-wrap:anywhere }

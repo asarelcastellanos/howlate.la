@@ -18,6 +18,7 @@
     const v=window.visualViewport;
     const height=v?.height??innerHeight,top=v?.offsetTop??0;
     const r=trigger.getBoundingClientRect();
+    panel.style.width=r.width+'px';
     const mobile=innerWidth<600||height<430;
     const above=!mobile&&r.bottom>top+height/2;
     const space=mobile?height:above?r.top-top:height+top-r.bottom;
@@ -82,12 +83,12 @@
 </script>
 <svelte:window onresize={position} onscroll={position}/>
 {#if inline}
-  {#if items.length===1}<p>Toward {current.name}</p>
+  {#if items.length===1}<p>To {current.name}</p>
   {:else}
-    <div class="caption">{label==='Day'?'Hour by hour':'Toward'}</div>
+    {#if label==='Day'}<div class="caption">Hour by hour</div>{/if}
     <div role="radiogroup" aria-label={label} class={{week:label==='Day'}}>
       {#each items as item,i}
-        <button role="radio" aria-label={item.name} aria-checked={current===item} tabindex={current===item?0:-1}
+        <button role="radio" aria-label={label==='Day'?item.name:undefined} aria-checked={current===item} tabindex={current===item?0:-1}
           onclick={()=>{if(current!==item)onpick(item.id)}}
           onkeydown={e=>{
             let next=move(e.key,i,items.length);
@@ -96,7 +97,7 @@
             e.preventDefault();
             e.currentTarget.parentElement!.querySelectorAll('button')[next].focus();
             onpick(items[next].id);
-          }}>{label==='Day'?item.name.slice(0,3):item.name}</button>
+          }}>{label==='Day'?item.name.slice(0,3):'To '+item.name}</button>
       {/each}
     </div>
   {/if}
@@ -107,7 +108,7 @@
       if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){
         e.preventDefault();show().then(()=>keyboard(e));
       }else if(e.key.length===1&&e.key!==' '&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();show(e.key)}
-    }}><span>{label==='Stop'?'At':label}</span> {current.name}</button>
+    }}><span>{label==='Stop'?'At':label}</span> <b>{current.name}</b></button>
   <div class="choice-panel" popover="auto" bind:this={panel} ontoggle={()=>{
     open=panel.matches(':popover-open');
     if(!open&&document.activeElement===document.body)trigger.focus({preventScroll:true});
@@ -141,15 +142,16 @@
   .caption{margin-bottom:6px}
   [role=radiogroup]{display:flex;background:#ebedef;border-radius:12px;padding:3px}
   [role=radio]{flex:1;padding:5px;border-radius:9px;font-weight:500}
-  [role=radio]:hover,.trigger:hover,.trigger[aria-expanded=true]{background:#edf3f8}
-  [aria-checked=true]{background:white;box-shadow:0 1px 4px #1c20252b;font-weight:700}
+  [role=radio]:hover{background:#dfe2e5}
+  .trigger:hover,.trigger[aria-expanded=true]{background:#ebedef}
+  [role=radio][aria-checked=true]{background:white;box-shadow:0 1px 4px #1c20252b;font-weight:700}
   .week{margin-bottom:18px;min-width:314px}
   .week button{font-size:15px;padding:0}
   @media(max-width:355px){.week{margin-inline:calc((100% - 314px)/2)}.week button:focus-visible{outline-offset:-3px}}
   @media(min-width:801px) and (max-width:875px){.week{margin-left:-8px}}
-  .trigger{position:relative;text-align:left;padding:8px 30px 8px 0;font-size:19px;border-bottom:1px solid #71777e;margin:8px 0}
-  .trigger::after{content:'';position:absolute;right:6px;top:40%;width:8px;height:8px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
-  .choice-panel{position:fixed;inset:auto;margin:0;width:min(420px,100vw - 24px);color:var(--ink);overflow:visible}
+  .trigger{display:flex;align-items:baseline;gap:.25em;width:100%;position:relative;text-align:left;padding:8px 28px 7px 0;font-size:19px;line-height:28px;border-bottom:1px solid #71777e;margin:8px 0}
+  .trigger::after{content:'';position:absolute;right:6px;top:calc(50% - 6px);width:9px;height:9px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .choice-panel{position:fixed;inset:auto;margin:0;color:var(--ink);overflow:visible}
   .choice-panel:popover-open{display:flex;flex-direction:column}
   input{flex:none;width:100%;font-size:17px;padding:12px;border:none;border-bottom:1px solid var(--rule);min-height:46px;background:white}
   input.keyboardFocus:focus-visible{outline:3px solid #0072bc!important;outline-offset:-3px;border-radius:7px}

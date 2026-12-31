@@ -74,7 +74,7 @@
   button{min-height:44px;min-width:44px;border-radius:9px}
   .tools div button{width:84px;font-weight:500}
   .tools div [aria-pressed=true]{background:white;box-shadow:0 1px 4px #1c20252b;font-weight:700}
-  button:hover{background:#edf3f8}
+  button:hover{background:#ebedef}
   .preview-card{width:min(100%,max(110px,(96dvh - 222px - var(--feedback-space,0px))*.8));aspect-ratio:4/5;margin:16px auto;background:var(--paper);border-radius:8px}
   dialog:has(:global(.feedback)){--feedback-space:170px}
   .story{aspect-ratio:9/16;width:min(100%,max(72px,(96dvh - 222px - var(--feedback-space,0px))*.5625))}

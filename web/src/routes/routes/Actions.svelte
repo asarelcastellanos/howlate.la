@@ -85,11 +85,11 @@
   button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;border:1px solid #c8cdd1;border-radius:24px;font-size:15px}
   button:first-child:is(:only-child,:nth-last-child(3)){grid-column:1/-1}
   button[aria-disabled=true]{cursor:progress}
-  button:hover{background:#edf3f8}
+  button:hover{background:#ebedef}
   .primary{background:var(--ink);color:white;border-color:var(--ink)}
   .primary:hover{background:#42484e}
-  button.done{background:white;color:var(--on-time-text);border-color:currentColor}
-  button.failed{color:var(--ink);background:var(--paper)}
-  .feedback{background:#edf3f8;border-radius:10px;padding:12px;margin-top:10px;line-height:1.4}
+  button.done,button.done:hover{background:white;color:var(--on-time-text);border-color:currentColor}
+  button.failed,button.failed:hover{color:var(--ink);background:var(--paper)}
+  .feedback{background:#ebedef;border-radius:10px;padding:12px;margin-top:10px;line-height:1.4}
   textarea{display:block;width:100%;resize:none;font:inherit;margin-top:8px;border:1px solid #71777e;border-radius:6px;padding:6px}
 </style>
