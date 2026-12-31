@@ -275,12 +275,32 @@ test('Methods estimates a bus arrival by distance between two reports',async({pa
   }
 });
 
-test('Line 33 shows the two late arrivals before the Vermont checkpoint',async({page})=>{
+test('Line 33 opens at Figueroa and returns there from any checkpoint',async({page})=>{
   await publish(page,{});
   await page.goto('/data');
-  const comparison = page.getByRole('figure').filter({hasText:'Line 33'});
-  await expect(comparison.locator('tbody tr')).toHaveCount(8);
-  await expect(comparison.getByRole('cell',{name:'Late',exact:true})).toHaveCount(2);
+  const comparison = page.getByRole('figure').filter({hasText:/Line\s33/});
+  const rows = comparison.locator('tbody tr');
+  await expect(rows).toHaveCount(81);
+  await expect(comparison.getByText('Checkpoint',{exact:true})).toHaveCount(7);
+  const jump = comparison.getByRole('combobox');
+  const back = comparison.getByRole('button',{name:'Back to Figueroa'});
+  const trip = comparison.getByRole('region');
+  await expect.poll(()=>trip.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:900});
+    await trip.scrollIntoViewIfNeeded();
+    await back.click();
+    await expect(rows.nth(14)).toBeInViewport();
+    await expect(rows.nth(21)).toBeInViewport();
+    await jump.selectOption({label:'5th / Santa Monica'});
+    await expect(rows.last()).toBeInViewport();
+    await trip.focus();
+    await trip.press('Home');
+    await expect(rows.first()).toBeInViewport();
+    await back.click();
+    await expect(rows.nth(14)).toBeInViewport();
+    await expect(rows.first()).not.toBeInViewport();
+  }
   await expect(comparison.getByRole('row',{name:/Figueroa/})).toContainText('8:07:04');
   await expect(comparison.getByRole('row',{name:/Vermont/})).toContainText('8:11:04');
   await expect(comparison).toContainText('1 of 1 on time');

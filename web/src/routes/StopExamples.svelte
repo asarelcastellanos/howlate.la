@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { stops } from './line33';
   import { BusFront } from '@lucide/svelte';
 
   let { comparison = false } = $props();
@@ -6,59 +8,84 @@
   const seconds = $derived(120 * percent / 100);
   const estimate = $derived('8:0' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0'));
 
-  // Minutes after 8 a.m. and seconds behind schedule on this stretch of Line 33.
-  const stops = [
-    { street:'Figueroa', due:0, delay:424 },
-    { street:'Oak', due:2, delay:334, approach:true },
-    { street:'Union', due:4, delay:254 },
-    { street:'Burlington', due:4, delay:284 },
-    { street:'Hoover', due:6, delay:204 },
-    { street:'Magnolia', due:7, delay:194 },
-    { street:'Westmoreland', due:8, delay:154 },
-    { street:'Vermont', due:9, delay:124, checkpoint:true }
-  ];
-  const onTime = (stop:typeof stops[number]) => stop.delay >= -60 && stop.delay <= 300;
+  let trip: HTMLDivElement = $state()!;
+  let table: HTMLTableElement = $state()!;
+  const first = stops.findIndex(stop => stop.name === 'Venice / Figueroa');
+  const last = stops.findIndex(stop => stop.name === 'Venice / Vermont');
+  const example = stops.slice(first,last+1);
   const groups = [
-    { label:'Checkpoint only', rows:stops.filter(stop => stop.checkpoint) },
-    { label:'All measured stops', rows:stops }
-  ].map(({label,rows}) => ({label, count:rows.filter(onTime).length, total:rows.length}));
-  const pad = (n:number) => String(n).padStart(2,'0');
+    { label:'Checkpoint only', rows:example.filter(stop => stop.checkpoint) },
+    { label:'All measured stops', rows:example }
+  ].map(({label,rows}) => ({label, count:rows.filter(stop => stop.grade === 'On time').length, total:rows.length}));
+
+  function jump(index:number) {
+    trip.scrollTop = table.tBodies[0].rows[index].offsetTop - table.tHead!.offsetHeight;
+  }
+
+  onMount(() => {
+    if (!comparison) return;
+    const rows = table.tBodies[0].rows;
+    const size = () => {
+      trip.style.height = rows[last+1].offsetTop - rows[first].offsetTop + table.tHead!.offsetHeight + 'px';
+    };
+    size();
+    jump(first);
+    const observer = new ResizeObserver(size);
+    observer.observe(table);
+    return () => observer.disconnect();
+  });
 </script>
 
 {#if comparison}
   <figure>
-    <figcaption id="comparison-title">Line 33 on Venice Boulevard</figcaption>
-    <p>December 29, 2026 · 8:00 a.m. · Figueroa to Vermont</p>
-    <table aria-labelledby="comparison-title">
-      <thead>
-        <tr>
-          <th scope="col">Cross street</th>
-          <th scope="col">Due</th>
-          <th scope="col">Recorded</th>
-          <th scope="col">Arrival</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each stops as stop}
-          <tr>
-            <th scope="row" class={{checkpoint:stop.checkpoint}}>
-              {stop.street}
-              {#if stop.checkpoint}<span>Checkpoint</span>{/if}
-            </th>
-            <td>8:{pad(stop.due)}</td>
-            <td>8:{pad(stop.due + Math.floor(stop.delay / 60))}:{pad(stop.delay % 60)}{stop.approach ? '*' : ''}</td>
-            <td class={{grade:true,late:!onTime(stop)}}>{onTime(stop) ? 'On time' : 'Late'}</td>
-          </tr>
+    <figcaption id="comparison-title">For example, take Line 33 to Santa Monica</figcaption>
+    <p>Scroll through all 81 stops or jump to one of the seven checkpoints. All times are in the morning.</p>
+    <div class="navigation">
+      <select aria-label="Jump to a checkpoint" onchange={event => {
+        jump(Number(event.currentTarget.value));
+        event.currentTarget.selectedIndex = 0;
+      }}>
+        <option disabled selected value="">Checkpoints</option>
+        {#each stops as stop, index}
+          {#if stop.checkpoint}<option value={index}>{stop.name}</option>{/if}
         {/each}
-      </tbody>
-    </table>
+      </select>
+      <button onclick={() => jump(first)}>Back to Figueroa</button>
+    </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll area needs keyboard access.) -->
+    <div class="trip" bind:this={trip} role="region" aria-label="Line 33 stops" tabindex="0">
+      <table bind:this={table} aria-labelledby="comparison-title">
+        <thead>
+          <tr>
+            <th scope="col">Stop</th>
+            <th scope="col">Due</th>
+            <th scope="col">Recorded</th>
+            <th scope="col">Arrival</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each stops as stop, index}
+            <tr class={{example:index>=first && index<=last}}>
+              <th scope="row" class={{checkpoint:stop.checkpoint}}>
+                {stop.name}
+                {#if stop.checkpoint}<span>Checkpoint</span>{/if}
+              </th>
+              <td>{stop.due}</td>
+              <td>{stop.time}</td>
+              <td class={{grade:true,late:stop.grade==='Late',early:stop.grade==='Early',neutral:stop.grade==='Start'}}>{stop.grade}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <p class="note">* We used the last report as the bus approached the stop. The actual arrival may have been later.</p>
+    <h3>Figueroa to Vermont</h3>
     <div class="rates">
       {#each groups as {label,count,total}}
         <div>{label}<strong>{count} of {total} on time</strong>{100 * count / total}%</div>
       {/each}
     </div>
-    <p>Of the eight stops shown, Metro’s schedule marks only Vermont as a checkpoint. Both rates use our arrival times to show how counting different stops changes the result.</p>
-    <p class="note">* At Oak, the last report showed the bus approaching the stop. The actual arrival may have been later.</p>
+    <p>Vermont is the only checkpoint in the highlighted stretch. Checking only there misses the late arrivals at Figueroa and Oak. Both rates use our arrival times.</p>
   </figure>
 {:else}
   <figure class="estimate">
@@ -92,14 +119,22 @@
   figcaption { font-weight:700; font-size:1.3125rem; line-height:1.2; letter-spacing:-.025em; text-wrap:balance }
   p { font:inherit; margin:8px 0 0; text-wrap:pretty; color:#343a41 }
   strong { color:var(--ink) }
-  table { margin:20px 0; border-collapse:collapse; width:100%; table-layout:fixed; text-align:center }
+  .navigation { display:flex; justify-content:space-between; gap:6px; margin:16px 0 8px }
+  .navigation button,select { font:inherit; font-weight:600; padding:6px 12px; border:1px solid #757b80; border-radius:24px; min-height:44px; color:var(--ink) }
+  select { width:10rem; max-width:46%; background:var(--paper); cursor:pointer }
+  .trip { overflow:auto; position:relative; max-height:60svh; border-block:1px solid #b6bdc1; box-sizing:content-box }
+  .trip:focus-visible { outline:3px solid #0072bc }
+  thead { position:sticky; top:0; z-index:1; background:var(--paper); box-shadow:0 1px #b6bdc1 }
+  .example { background:#0072bc0d }
+  h3 { margin:24px 0 12px; font-size:1.125rem; text-align:center }
+  table { margin:0; border-collapse:collapse; width:100%; table-layout:fixed; text-align:center }
   th,td { padding:8px 0 }
   th:first-child { text-align:left; width:38% }
   th:nth-child(2) { width:14% }
   th:nth-child(3) { width:25% }
   tbody th span { display:block }
   tbody th span,.note { font-weight:400; font-size:.9375rem; color:#52575d }
-  tbody { border-block:1px solid #b6bdc1 }
+  thead th:first-child { padding-left:8px }
   tbody th { position:relative; padding-left:28px; font-weight:700 }
   tbody th::before { content:''; position:absolute; inset:0 auto 0 7px; width:2px; background:#707982 }
   tbody tr:first-child th::before { top:50% }
@@ -108,6 +143,10 @@
   tbody th:not(.checkpoint)::after { width:10px; height:10px; left:3px; border-width:2px }
   .grade { font-weight:700; color:#00653d }
   .grade::before { content:''; display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; background:var(--timed) }
+  .early { color:#805000 }
+  .early::before { background:#b57900 }
+  .neutral { color:#52575d }
+  .neutral::before { display:none }
   .late { color:#b02427 }
   .late::before { background:var(--late) }
   .rates { display:grid; grid-template-columns:1fr 1fr; gap:12px; text-align:center; color:#52575d; margin-bottom:20px }
@@ -135,9 +174,10 @@
   .calculation strong { color:#005687 }
   .limits { margin-top:24px; color:#52575d }
   @media(max-width:520px) {
+    .navigation button,select { font-size:.875rem; padding-inline:8px }
     table { font-size:.875rem; line-height:1.35 }
     tbody th span,.note { font-size:.8125rem }
-    tbody th { padding-left:20px; letter-spacing:-.025em }
+    tbody th { overflow-wrap:anywhere; padding-left:20px; letter-spacing:-.025em }
     .rates { font-size:.875rem }
     .grade::before { display:none }
     button { padding-inline:16px }
