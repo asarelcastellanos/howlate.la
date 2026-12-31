@@ -27,8 +27,8 @@
       <p>No lines matched your search.</p>
     {/each}
   {:else if data.href==='/commute'}
-    <p>Comparisons by stop, direction and time of day are coming soon. For now, check how often your line arrives on time across all trips.</p>
-    <a href="/routes">Find your line</a>
+    <p>Comparisons by stop, direction and time of day are coming soon.</p>
+    <a href="/#how-late">Compare buses and trains</a>
   {:else if data.href==='/data'}
     <p>We compare LA Metro vehicle locations with published stop times. Some arrivals are estimated between GPS reports. We exclude the first stop of each trip.</p>
     <h2>What counts as on time?</h2>
@@ -36,8 +36,10 @@
     <a href="https://data.howlate.la/site/current.json">Latest published data index</a>
   {:else if data.href==='/about'}
     <p>HowLate.LA is an independent record of how LA Metro buses and trains run against the timetable. It is unaffiliated with LA Metro.</p>
-    <p>Look up a line to see how often it runs early, on time or late.</p>
     <a href="https://github.com/asarelcastellanos/howlate.la">View the project on GitHub</a>
+  {:else}
+    <p>Arrival details for this line are coming soon.</p>
+    <a href="/#how-late">Compare buses and trains</a>
   {/if}
 </main>
 <style>
