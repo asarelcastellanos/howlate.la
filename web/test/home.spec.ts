@@ -103,6 +103,17 @@ test('a partial search on a phone keeps its label for screen readers and its spa
   expect((await page.locator('#line-label').boundingBox())!.width).toBe(1);
 });
 
+test('a loop route shows its own title and is still found by its streets',async({page})=>{
+  await publish(page,{bus:{all:bus},rail:{all:rail},week:week()});
+  await page.goto('/');
+  await expect(page.locator('#this-week .trend')).toBeVisible();
+  const search = page.getByRole('combobox');
+  for (const [query,title] of [['Huntington Park via Vernon','Huntington Park Shuttle'],['Lincoln Ave','Pasadena – Altadena']]) {
+    await search.fill(query);
+    await expect(page.getByRole('option').filter({hasText:title})).toBeVisible();
+  }
+});
+
 test('placeholder pages open directly, and refresh and Back show the page in the address',async({page,request})=>{
   // The HTML as served, before any script runs.
   expect(await (await request.get('/routes/804')).text()).toMatch(/<h1[^>]*>E Line<\/h1>/);

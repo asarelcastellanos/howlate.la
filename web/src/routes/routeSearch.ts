@@ -6,12 +6,18 @@ const byLine = new Map(Object.values(names).map(item => [item.badge, item]));
 export const modes = ['Rail', 'Busway', 'Bus'];
 export const normalize = (value:string) => value.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 export const searchKey = (query:string) => normalize(query).replace(/^(line|bus) | line$/g,'');
-export const routeTitle = (route:typeof routes[number]) => byLine.get(route.line)?.to.join(' – ') ?? route.description;
+export const routeTitle = (route:typeof routes[number]) => {
+  const name = byLine.get(route.line);
+  if (!name) return route.description;
+  // A loop has no two ends to join, so its title is written out.
+  return 'ends' in name ? name.ends : name.to.join(' – ');
+};
 const entries = routes.map(route => {
   const title = routeTitle(route);
-  const via = byLine.get(route.line)?.via ?? '';
+  const name = byLine.get(route.line);
+  const via = name?.via ?? '';
   const mode = route.rail ? 'Rail' : route.line in colors.busways ? 'Busway' : 'Bus';
-  return {route, mode, title, via, text:normalize(title + ' ' + via + ' ' + route.description)};
+  return {route, mode, title, via, text:normalize([title, ...name?.to ?? [], via, route.description].join(' '))};
 }).sort((a,b) => modes.indexOf(a.mode)-modes.indexOf(b.mode) || a.route.line.localeCompare(b.route.line,'en',{numeric:true}));
 
 export function findRoutes(query:string,filter='All') {
