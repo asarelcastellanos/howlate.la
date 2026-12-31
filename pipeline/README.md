@@ -91,7 +91,8 @@ The `week` array in `network.json` covers seven Los Angeles service dates
 through `status.last_day`. Each date reports bus and rail separately. The median
 uses measured arrivals, including estimates, and excludes trip origins. Positive
 seconds mean late. A null median means no measurements. Scheduled counts remain
-available for untimed stops. Missing dates have zero counts.
+available for untimed stops, so `n` over `sched` is the day's coverage, and
+`est` is the part of `n` that is estimated. Missing dates have zero counts.
 
 Before `aggregate.upload()` runs in production, `validate.py` performs a
 zero-dependency structural check (required keys, types, finite floats, coverage

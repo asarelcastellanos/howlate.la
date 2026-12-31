@@ -40,9 +40,10 @@ def _build_full_site(tmp_path: Path) -> tuple[Path, list[str]]:
     ("change", "message"),
     [
         ({"service_date": SERVICE_DATE}, "weekly service dates"),
-        ({"bus": {"n": 2, "sched": 1, "med": 0}}, "daily arrival counts"),
-        ({"rail": {"n": 0, "sched": 1, "med": 0}}, "daily median"),
-        ({"bus": {"n": 1, "sched": 1, "med": None}}, "daily median"),
+        ({"bus": {"n": 2, "est": 0, "sched": 1, "med": 0}}, "daily arrival counts"),
+        ({"bus": {"n": 1, "est": 2, "sched": 3, "med": 0}}, "daily arrival counts"),
+        ({"rail": {"n": 0, "est": 0, "sched": 1, "med": 0}}, "daily median"),
+        ({"bus": {"n": 1, "est": 0, "sched": 1, "med": None}}, "daily median"),
     ],
 )
 def test_reject_invalid_week(tmp_path, change, message):
@@ -53,6 +54,22 @@ def test_reject_invalid_week(tmp_path, change, message):
     path.write_text(json.dumps(network))
     with pytest.raises(ValueError, match=message):
         validate.site_output(site, names)
+
+
+def test_graded_parquet_reaches_the_validated_week(tmp_path):
+    """The week the site reads agrees with the graded rows and the run's own totals."""
+    site, names = _build_full_site(tmp_path)
+    validate.site_output(site, names)
+    network = json.loads((site / "network.json").read_text())
+    status = json.loads((site / "status.json").read_text())
+    newest = network["week"][-1]
+    assert newest["service_date"] == status["last_day"]
+    # One graded day, so its bus figures are the whole run's.
+    assert newest["bus"]["n"] == status["measured_arrivals"] > 0
+    assert newest["bus"]["sched"] == status["scheduled_stops"]
+    assert newest["bus"]["est"] == status["estimated_arrivals"]
+    assert newest["bus"]["med"] == network["bus"]["all"]["med"]
+    assert all(day["bus"]["med"] is None for day in network["week"][:-1])
 
 
 def test_validate_site_output_accepts_full_site_and_commute(tmp_path):

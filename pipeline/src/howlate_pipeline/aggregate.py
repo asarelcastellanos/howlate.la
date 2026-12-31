@@ -237,9 +237,9 @@ def weekly_delays(con: duckdb.DuckDBPyConnection, last: str) -> list[dict]:
     end = date.fromisoformat(last)
     start = end - timedelta(days=6)
     daily = con.execute(
-        """
+        f"""
         SELECT service_date, mode, count(*) AS sched, count(delay_seconds) AS n,
-               CAST(round(median(delay_seconds)) AS INTEGER) AS med
+               CAST(round(median(delay_seconds)) AS INTEGER) AS med, {ESTIMATED}
         FROM a JOIN line_modes USING (agency, line)
         WHERE service_date BETWEEN ? AND ?
         GROUP BY service_date, mode
@@ -247,16 +247,18 @@ def weekly_delays(con: duckdb.DuckDBPyConnection, last: str) -> list[dict]:
         [start, end],
     ).fetchall()
     by_day = {
-        (str(day), mode): {"sched": sched, "n": n, "med": med} for day, mode, sched, n, med in daily
+        (str(day), mode): {"sched": sched, "n": n, "med": med, "est": est}
+        for day, mode, sched, n, med, est in daily
     }
+    empty = {"sched": 0, "n": 0, "med": None, "est": 0}
     week = []
     for offset in range(7):
         day = (start + timedelta(days=offset)).isoformat()
         week.append(
             {
                 "service_date": day,
-                "bus": by_day.get((day, "bus"), {"sched": 0, "n": 0, "med": None}),
-                "rail": by_day.get((day, "rail"), {"sched": 0, "n": 0, "med": None}),
+                "bus": by_day.get((day, "bus"), empty),
+                "rail": by_day.get((day, "rail"), empty),
             }
         )
     return week

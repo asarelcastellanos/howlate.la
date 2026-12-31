@@ -27,9 +27,10 @@
   "$defs": {
     "day": {
       "type": "object", "additionalProperties": false,
-      "required": ["n", "sched", "med"],
+      "required": ["n", "est", "sched", "med"],
       "properties": {
         "n": {"type": "integer", "minimum": 0, "description": "Timed arrivals including estimates."},
+        "est": {"type": "integer", "minimum": 0, "description": "Of n, the bus arrivals placed between two position reports. 0 for rail, which is never estimated this way."},
         "sched": {"type": "integer", "minimum": 0, "description": "Scheduled arrivals, including untimed stops."},
         "med": {"type": ["integer", "null"], "description": "Median delay in seconds. Negative is early. Null if nothing was timed."}
       }

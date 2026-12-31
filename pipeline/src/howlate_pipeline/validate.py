@@ -99,11 +99,10 @@ def site_output(out: Path, names: list[str]) -> None:
         if row["service_date"] != (end - timedelta(days=6 - i)).isoformat():
             raise ValueError("network.json: inconsistent weekly service dates")
         for mode in ("bus", "rail"):
-            stats = _require_keys(row[mode], ("n", "sched", "med"), "network.json")
+            stats = _require_keys(row[mode], ("n", "est", "sched", "med"), "network.json")
             if not (
-                type(stats["n"]) is int
-                and type(stats["sched"]) is int
-                and 0 <= stats["n"] <= stats["sched"]
+                all(type(stats[key]) is int for key in ("n", "est", "sched"))
+                and 0 <= stats["est"] <= stats["n"] <= stats["sched"]
             ):
                 raise ValueError("network.json: invalid daily arrival counts")
             if not (type(stats["med"]) is int if stats["n"] else stats["med"] is None):

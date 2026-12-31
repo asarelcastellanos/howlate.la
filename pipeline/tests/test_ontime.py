@@ -313,7 +313,7 @@ def test_weekly_delay_uses_service_dates_and_keeps_missing_days(tmp_path):
     assert len(week) == 7
     assert week[0]["service_date"] == "2026-12-27"
     assert week[0]["bus"]["med"] == -70
-    assert week[1]["bus"] == {"sched": 0, "n": 0, "med": None}
+    assert week[1]["bus"] == {"sched": 0, "n": 0, "med": None, "est": 0}
     assert week[-2]["bus"]["sched"] > 0
     assert week[-2]["bus"]["n"] == 0
     assert week[-2]["bus"]["med"] is None
