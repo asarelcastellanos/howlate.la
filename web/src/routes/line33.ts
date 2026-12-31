@@ -1,6 +1,6 @@
 // Metro's public timetable and HowLate.LA delays in seconds for one Line 33 trip.
 // The first stop has no arrival. Approach reports give a lower bound on delay.
-type Stop = [name:string, due:string, delay:number|null, checkpoint?:boolean, approach?:boolean];
+type Stop = [name:string, due:string, delay:number|null, timepoint?:boolean, approach?:boolean];
 const trip:Stop[] = [
   ['Patsaouras Transit Plaza', '7:35', null, true],
   ['Cesar E Chavez / Alameda', '7:39', 214],
@@ -92,8 +92,8 @@ function recorded(due:string, delay:number) {
   return Math.floor(seconds/3600) + ':' + pad(Math.floor(seconds/60)%60) + ':' + pad(seconds%60);
 }
 
-export const stops = trip.map(([name,due,delay,checkpoint,approach]) => ({
-  name, due, checkpoint,
+export const stops = trip.map(([name,due,delay,timepoint,approach]) => ({
+  name, due, timepoint,
   time: delay === null ? '–' : recorded(due,delay) + (approach ? '*' : ''),
   grade: delay === null ? 'Start' : delay < -60 ? 'Early' : delay > 300 ? 'Late' : 'On time'
 }));

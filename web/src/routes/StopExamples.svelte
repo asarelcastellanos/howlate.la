@@ -1,35 +1,37 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { stops } from './line33';
-  import { BusFront } from '@lucide/svelte';
+  import { BusFront, ChevronDown } from '@lucide/svelte';
 
   let { comparison = false } = $props();
   let percent = $state(50);
   const seconds = $derived(120 * percent / 100);
   const estimate = $derived('8:0' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0'));
 
+  const columns = ['Stop','Due','Recorded','Arrival'];
   let trip: HTMLDivElement = $state()!;
   let table: HTMLTableElement = $state()!;
   const first = stops.findIndex(stop => stop.name === 'Venice / Figueroa');
   const last = stops.findIndex(stop => stop.name === 'Venice / Vermont');
   const example = stops.slice(first,last+1);
   const groups = [
-    { label:'Checkpoint only', rows:example.filter(stop => stop.checkpoint) },
+    { label:'Timepoints only', rows:example.filter(stop => stop.timepoint) },
     { label:'All measured stops', rows:example }
   ].map(({label,rows}) => ({label, count:rows.filter(stop => stop.grade === 'On time').length, total:rows.length}));
 
-  function jump(index:number) {
-    trip.scrollTop = table.tBodies[0].rows[index].offsetTop - table.tHead!.offsetHeight;
+  function jump(index:number, reveal = true) {
+    if (reveal) trip.parentElement!.scrollIntoView({block:'nearest'});
+    trip.scrollTop = table.tBodies[0].rows[index].offsetTop;
   }
 
   onMount(() => {
     if (!comparison) return;
     const rows = table.tBodies[0].rows;
     const size = () => {
-      trip.style.height = rows[last+1].offsetTop - rows[first].offsetTop + table.tHead!.offsetHeight + 'px';
+      trip.style.height = rows[last+1].offsetTop - rows[first].offsetTop + 'px';
     };
     size();
-    jump(first);
+    jump(first,false);
     const observer = new ResizeObserver(size);
     observer.observe(table);
     return () => observer.disconnect();
@@ -39,44 +41,51 @@
 {#if comparison}
   <figure>
     <figcaption id="comparison-title">For example, take Line 33 to Santa Monica</figcaption>
-    <p>Scroll through all 81 stops or jump to one of the seven checkpoints. All times are in the morning.</p>
-    <div class="navigation">
-      <select aria-label="Jump to a checkpoint" onchange={event => {
-        jump(Number(event.currentTarget.value));
-        event.currentTarget.selectedIndex = 0;
-      }}>
-        <option disabled selected value="">Checkpoints</option>
-        {#each stops as stop, index}
-          {#if stop.checkpoint}<option value={index}>{stop.name}</option>{/if}
-        {/each}
-      </select>
-      <button onclick={() => jump(first)}>Back to Figueroa</button>
-    </div>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll area needs keyboard access.) -->
-    <div class="trip" bind:this={trip} role="region" aria-label="Line 33 stops" tabindex="0">
-      <table bind:this={table} aria-labelledby="comparison-title">
-        <thead>
-          <tr>
-            <th scope="col">Stop</th>
-            <th scope="col">Due</th>
-            <th scope="col">Recorded</th>
-            <th scope="col">Arrival</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each stops as stop, index}
-            <tr class={{example:index>=first && index<=last}}>
-              <th scope="row" class={{checkpoint:stop.checkpoint}}>
-                {stop.name}
-                {#if stop.checkpoint}<span>Checkpoint</span>{/if}
-              </th>
-              <td>{stop.due}</td>
-              <td>{stop.time}</td>
-              <td class={{grade:true,late:stop.grade==='Late',early:stop.grade==='Early',neutral:stop.grade==='Start'}}>{stop.grade}</td>
+    <p>Scroll through all 81 stops or jump to one of the seven timepoints. All times are in the morning.</p>
+    <div class="explorer">
+      <div class="pinned">
+        <div class="navigation">
+          <div class="picker">
+            <select aria-label="Jump to a timepoint" onchange={event => {
+              jump(Number(event.currentTarget.value));
+              event.currentTarget.selectedIndex = 0;
+            }}>
+              <option disabled selected value="">Timepoints</option>
+              {#each stops as stop, index}
+                {#if stop.timepoint}<option value={index}>{stop.name}</option>{/if}
+              {/each}
+            </select>
+            <ChevronDown size={18} aria-hidden="true"/>
+          </div>
+          <button onclick={() => jump(first)}>Back to Figueroa</button>
+        </div>
+        <div class="columns" aria-hidden="true">
+          {#each columns as column}<span>{column}</span>{/each}
+        </div>
+      </div>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll area needs keyboard access.) -->
+      <div class="trip" bind:this={trip} role="region" aria-label="Line 33 stops" tabindex="0">
+        <table bind:this={table} aria-labelledby="comparison-title">
+          <thead>
+            <tr>
+              {#each columns as column}<th scope="col"><span class="sr-only">{column}</span></th>{/each}
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each stops as stop, index}
+              <tr class={{example:index>=first && index<=last}}>
+                <th scope="row" class={{timepoint:stop.timepoint}}>
+                  {stop.name}
+                  {#if stop.timepoint}<span>Timepoint</span>{/if}
+                </th>
+                <td>{stop.due}</td>
+                <td>{stop.time}</td>
+                <td class={{grade:true,late:stop.grade==='Late',early:stop.grade==='Early',neutral:stop.grade==='Start'}}>{stop.grade}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     </div>
     <p class="note">* We used the last report as the bus approached the stop. The actual arrival may have been later.</p>
     <h3>Figueroa to Vermont</h3>
@@ -85,7 +94,7 @@
         <div>{label}<strong>{count} of {total} on time</strong>{100 * count / total}%</div>
       {/each}
     </div>
-    <p>Vermont is the only checkpoint in the highlighted stretch. Checking only there misses the late arrivals at Figueroa and Oak. Both rates use our arrival times.</p>
+    <p>Vermont is the only timepoint in the highlighted stretch. If we counted only Vermont, we’d miss the late arrivals at Figueroa and Oak. Both rates use our arrival times.</p>
   </figure>
 {:else}
   <figure class="estimate">
@@ -119,28 +128,33 @@
   figcaption { font-weight:700; font-size:1.3125rem; line-height:1.2; letter-spacing:-.025em; text-wrap:balance }
   p { font:inherit; margin:8px 0 0; text-wrap:pretty; color:#343a41 }
   strong { color:var(--ink) }
-  .navigation { display:flex; justify-content:space-between; gap:6px; margin:16px 0 8px }
+  .explorer { margin-top:8px; --name:38%; --due:14%; --recorded:25% }
+  .pinned { position:sticky; top:0; z-index:2; background:var(--paper) }
+  .navigation { display:flex; justify-content:space-between; gap:6px; padding:10px 0 }
+  .picker { position:relative; max-width:46% }
+  .picker :global(svg) { position:absolute; right:14px; top:50%; transform:translateY(-50%); pointer-events:none }
+  .columns { display:grid; grid-template-columns:var(--name) var(--due) var(--recorded) 1fr; text-align:center; font-weight:700; padding:8px 0; border-block:1px solid #b6bdc1 }
+  .columns span:first-child { text-align:left; padding-left:8px }
   .navigation button,select { font:inherit; font-weight:600; padding:6px 12px; border:1px solid #757b80; border-radius:24px; min-height:44px; color:var(--ink) }
-  select { width:10rem; max-width:46%; background:var(--paper); cursor:pointer }
-  .trip { overflow:auto; position:relative; max-height:60svh; border-block:1px solid #b6bdc1; box-sizing:content-box }
+  select { appearance:none; width:10rem; max-width:100%; padding:6px 40px 6px 16px; background:var(--paper); cursor:pointer }
+  .trip { overflow:auto; position:relative; max-height:60svh; border-bottom:1px solid #b6bdc1; box-sizing:content-box }
   .trip:focus-visible { outline:3px solid #0072bc }
-  thead { position:sticky; top:0; z-index:1; background:var(--paper); box-shadow:0 1px #b6bdc1 }
+  thead th { padding:0 }
   .example { background:#0072bc0d }
   h3 { margin:24px 0 12px; font-size:1.125rem; text-align:center }
   table { margin:0; border-collapse:collapse; width:100%; table-layout:fixed; text-align:center }
   th,td { padding:8px 0 }
-  th:first-child { text-align:left; width:38% }
-  th:nth-child(2) { width:14% }
-  th:nth-child(3) { width:25% }
+  th:first-child { text-align:left; width:var(--name) }
+  th:nth-child(2) { width:var(--due) }
+  th:nth-child(3) { width:var(--recorded) }
   tbody th span { display:block }
   tbody th span,.note { font-weight:400; font-size:.9375rem; color:#52575d }
-  thead th:first-child { padding-left:8px }
   tbody th { position:relative; padding-left:28px; font-weight:700 }
   tbody th::before { content:''; position:absolute; inset:0 auto 0 7px; width:2px; background:#707982 }
   tbody tr:first-child th::before { top:50% }
   tbody tr:last-child th::before { bottom:50% }
   tbody th::after { content:''; position:absolute; top:50%; left:0; transform:translateY(-50%); width:16px; height:16px; box-sizing:border-box; border:3px solid var(--ink); border-radius:50%; background:var(--paper) }
-  tbody th:not(.checkpoint)::after { width:10px; height:10px; left:3px; border-width:2px }
+  tbody th:not(.timepoint)::after { width:10px; height:10px; left:3px; border-width:2px }
   .grade { font-weight:700; color:#00653d }
   .grade::before { content:''; display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; background:var(--timed) }
   .early { color:#805000 }
@@ -175,7 +189,9 @@
   .limits { margin-top:24px; color:#52575d }
   @media(max-width:520px) {
     .navigation button,select { font-size:.875rem; padding-inline:8px }
-    table { font-size:.875rem; line-height:1.35 }
+    .picker :global(svg) { right:8px }
+    select { padding-right:28px; width:8.25rem }
+    table,.columns { font-size:.875rem; line-height:1.35 }
     tbody th span,.note { font-size:.8125rem }
     tbody th { overflow-wrap:anywhere; padding-left:20px; letter-spacing:-.025em }
     .rates { font-size:.875rem }
@@ -183,10 +199,9 @@
     button { padding-inline:16px }
   }
   @media(max-width:360px) {
-    table { font-size:.8125rem }
+    table,.columns { font-size:.8125rem }
     tbody th { padding-left:0 }
     tbody th::before,tbody th::after { display:none }
-    th:first-child { width:35% }
-    th:nth-child(3) { width:28% }
+    .explorer { --name:35%; --recorded:28% }
   }
 </style>
