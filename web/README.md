@@ -65,6 +65,17 @@ To exercise stale-data rejection using a browser fixture, run:
 VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 ```
 
+## Redesigned homepage
+
+The default build serves the map-first homepage. Set `VITE_HIDE_MAP=1` to serve the redesigned one instead, which adds the Routes, Commute, Data & Methods and About pages and one page for each line. Those pages are placeholders. Each is written as its own HTML file, so it opens, refreshes and goes Back at its own address. An unknown address gets the 404 page. The homepage's map plays simulated trips and says so.
+
+```sh
+VITE_HIDE_MAP=1 npm run dev
+VITE_HIDE_MAP=1 npm run build && VITE_HIDE_MAP=1 npm test
+```
+
+Both builds write to `build/`, and `npm test` serves the newest one, so build and test with the same variables. With `VITE_HIDE_MAP=1` it runs `home.spec.ts` and `site.spec.ts`. Without it, it runs every other spec, `site.spec.ts` included.
+
 ## Deployment
 
 The site is deployed by hand to the Cloudflare Pages project `howlate-la`. Anyone can open it.
@@ -77,5 +88,15 @@ To deploy a preview, from `web`:
 VITE_POSITIONS_URL=/ npm run build
 wrangler pages deploy build --project-name howlate-la --branch preview
 ```
+
+To preview the redesigned homepage, build with `VITE_HIDE_MAP=1 VITE_POSITIONS_URL=/ npm run build` and deploy the same way. After a deploy, open `/`, `/routes` and `/routes/720` directly, then refresh and go Back. Compare the "Bus vs. Rail" and "This week on Metro" figures with the published run:
+
+```sh
+run=$(curl -s https://data.howlate.la/site/current.json | jq -r .run)
+curl -s "https://data.howlate.la/site/runs/$run/status.json" | jq .last_day
+curl -s "https://data.howlate.la/site/runs/$run/network.json" | jq '{bus: .bus.all, rail: .rail.all, week}'
+```
+
+A `week` of `null` means the run came from a pipeline version that did not write it.
 
 Use `--branch main` for production. Both share one bucket, and each needs the secret `INGEST_TOKEN`, which the collector sends. Set it with `wrangler pages secret put INGEST_TOKEN --project-name howlate-la` (add `--preview` for preview deployments if configured).

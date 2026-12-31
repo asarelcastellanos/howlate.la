@@ -56,7 +56,7 @@
     };
   });
   let reduced = $state(false);
-  const hideMap = import.meta.env.DEV && import.meta.env.VITE_HIDE_MAP === '1';
+  const hideMap = import.meta.env.VITE_HIDE_MAP === '1';
   const preview = $derived(hideMap && previewPage(page.url.pathname));
   let selected = $state('');
   let report = $state.raw<Report>();
