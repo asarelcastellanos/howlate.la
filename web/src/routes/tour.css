@@ -153,7 +153,7 @@ body:has(.tour) button.menu { height:44px; min-width:44px; place-items:center }
   .tour .identified .combined { font-size:14px }
   .tour .finder form:not(.identified) input { width:0 }
   .tour .clear-line { min-width:30px }
-  .tour .finder:has(.clear-line) > label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .tour .finder:has(.clear-line) #line-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 }
 .skip-story { position:absolute; left:8px; top:8px; z-index:10; padding:12px; background:white; transform:translateY(-160%) }
 .skip-story:focus { transform:none }
