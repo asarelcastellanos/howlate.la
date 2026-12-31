@@ -223,7 +223,7 @@ test('About links the byline and both ways to reach the author',async({page})=>{
   await page.goto('/about');
   const letter = page.getByRole('main');
   await expect(letter.getByRole('link',{name:/Asarel Castellanos/})).toHaveAttribute('href',/^https:\/\/(www\.)?asarelcastellanos\.com\/?$/);
-  await expect(letter.getByRole('link',{name:/asarelathome/i})).toHaveAttribute('href','https://x.com/asarelathome');
+  await expect(letter.getByRole('link',{name:'@asarelathome on X (Twitter)',exact:true})).toHaveAttribute('href','https://x.com/asarelathome');
   await expect(letter.locator('a[href="mailto:asarelc@gmail.com"]')).toBeVisible();
 });
 

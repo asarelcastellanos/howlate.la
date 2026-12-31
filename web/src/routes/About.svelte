@@ -14,8 +14,8 @@
     <p>I wanted a way for other riders and me to tell whether a late bus was an exception or part of a pattern. I archive Metro’s vehicle reports and compare them with each day’s schedule. The resulting statistics let you compare <a target="_blank" rel="noopener" href="/#how-late">on-time rates for buses and trains</a>, explore <a target="_blank" rel="noopener" href="/#this-week">delays over the week</a> and <a target="_blank" rel="noopener" href="/data">download the data</a> for your own analysis.</p>
     <p>Whether you ride Metro, advocate for better service or cover transit as a journalist, I hope you’ll use these numbers to show where service falls short. Ask Metro, your City Council member and especially our mayor what they’ll do to improve it.</p>
     <address>
-      <a target="_blank" rel="noopener" href="mailto:asarelc@gmail.com">asarelc@gmail.com</a>
-      <a target="_blank" rel="noopener" href="https://x.com/asarelathome">@asarelathome on X</a>
+      The best ways to reach me are by email at <a target="_blank" rel="noopener" href="mailto:asarelc@gmail.com">asarelc@gmail.com</a>
+      or through <a target="_blank" rel="noopener" href="https://x.com/asarelathome">@asarelathome on X (Twitter)</a>.
     </address>
   </div>
 
@@ -39,7 +39,7 @@
   .letter { grid-area:1 / 2 / 3 }
   p+p { margin-top:1em }
   .lead { font-size:1.28em; letter-spacing:-.025em; line-height:1.32; color:var(--ink) }
-  address { display:flex; flex-wrap:wrap; gap:8px 24px; margin-top:28px; font-size:1rem; font-style:normal }
+  address { margin-top:1em; color:#343a41; text-wrap:pretty; font-size:1rem; font-style:normal }
   a { color:var(--ink); font-weight:500; text-decoration:underline; text-underline-offset:3px }
   a:hover { color:#0066a6 }
   a:active { color:#004875 }
