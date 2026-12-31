@@ -65,21 +65,6 @@
         </figure>
       </dd>
     </div>
-    <div>
-      <dt><dfn>on-time rate</dfn> <i>noun</i></dt>
-      <dd>The share of measured arrivals that were on time. Each arrival counts once, including bus estimates. Lines with more stops or more trips carry more weight, regardless of how many people ride.</dd>
-    </div>
-    <div>
-      <dt><dfn>median delay</dfn> <i>noun</i></dt>
-      <dd>The middle value when we sort arrival times from earliest to latest relative to the schedule.</dd>
-    </div>
-    <div>
-      <dt><dfn>stop coverage</dfn> <i>noun</i></dt>
-      <dd>
-        The share of scheduled arrivals we could time. A gap could mean a canceled trip or a tracker that stopped reporting.
-        <p>On the <a href="/#this-week">weekly chart</a>, we fade points with less than {enoughCoverage}% coverage. The summary counts a day only if bus and rail both reach {enoughCoverage}%.</p>
-      </dd>
-    </div>
   </dl>
 
   <section>
@@ -89,6 +74,27 @@
     <p>If a bus doesn’t report a stop, we look for a GPS report on either side from the same bus on the same trip. The reports must be no more than five minutes apart. We estimate when the bus passed by assuming it traveled at a steady speed between them.</p>
     <p>We leave the stop unmeasured if the reports don’t qualify. We skip this calculation for trains because we can’t reliably match both reports to the same trip.</p>
     <StopExamples/>
+  </section>
+
+  <section>
+    <h2>What the numbers mean</h2>
+    <dl>
+      <div>
+        <dt><dfn>on-time rate</dfn> <i>noun</i></dt>
+        <dd>The share of measured arrivals that were on time. Each arrival counts once, including bus estimates. Lines with more stops or more trips carry more weight, regardless of how many people ride.</dd>
+      </div>
+      <div>
+        <dt><dfn>median delay</dfn> <i>noun</i></dt>
+        <dd>The middle value when we sort arrival times from earliest to latest relative to the schedule.</dd>
+      </div>
+      <div>
+        <dt><dfn>stop coverage</dfn> <i>noun</i></dt>
+        <dd>
+          The share of scheduled arrivals we could time. A gap could mean a canceled trip or a tracker that stopped reporting.
+          <p>On the <a href="/#this-week">weekly chart</a>, we fade points with less than {enoughCoverage}% coverage. The summary counts a day only if bus and rail both reach {enoughCoverage}%.</p>
+        </dd>
+      </div>
+    </dl>
   </section>
 
   <section>
@@ -121,12 +127,18 @@
   }
   h1 { font-size:clamp(2.375rem,7vw,4.75rem); letter-spacing:-.055em; margin-bottom:clamp(24px,3vw,40px) }
   dl { margin:0 }
-  dl>div { border-top:1px solid var(--rule); padding:24px 0 }
-  dl>div:first-child,section { border-top:2px solid var(--ink) }
+  main>dl,section { border-top:2px solid var(--ink) }
+  main>dl { padding:24px 0 }
+  section dl>div { display:grid; grid-template-columns:10rem 1fr; gap:20px }
+  section dl>div+div { margin-top:16px; padding-top:16px; border-top:1px solid var(--rule) }
+  section dt { flex-direction:column; gap:2px }
+  section dd { margin:0; font-size:1.0625rem }
   dt { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px }
-  dfn,h2 { font-size:clamp(1.75rem,4vw,2.25rem); font-style:normal; font-weight:700; letter-spacing:-.04em; line-height:1.12 }
-  dt i { font:italic 1.125rem Georgia,serif; color:#52575d }
-  dd { margin:8px 0 0; font-size:clamp(1.125rem,2vw,1.25rem); line-height:1.45; color:#343a41; text-wrap:pretty }
+  dfn { font-size:1.25rem; line-height:1.3; font-weight:700; font-style:normal; letter-spacing:-.025em }
+  main>dl dfn { font-size:1.5rem }
+  h2 { font-size:clamp(1.75rem,4vw,2.25rem); font-style:normal; font-weight:700; letter-spacing:-.04em; line-height:1.12 }
+  dt i { font:italic 1rem Georgia,serif; color:#52575d }
+  dd { margin:4px 0 0; font-size:1.125rem; line-height:1.45; color:#343a41; text-wrap:pretty }
   figure { margin:16px 0 4px; text-align:center; color:#52575d; font-size:1rem; line-height:1.5; text-wrap:balance; font-variant-numeric:tabular-nums; --band:var(--timed) }
   figcaption { text-align:left; text-wrap:pretty; font-size:1.0625rem }
   strong,.reading,.bands { color:var(--ink) }
@@ -171,6 +183,10 @@
   .address { display:block; overflow-wrap:anywhere; margin-bottom:12px }
   a { color:var(--ink); text-decoration:underline; text-underline-offset:3px }
   a:hover { color:#0066a6 }
+  @media(max-width:600px) {
+    section dl>div { display:block }
+    section dt { flex-direction:row; gap:8px; margin-bottom:4px }
+  }
   @media(max-width:680px) {
     section { padding:24px 0 }
     p { font-size:1.0625rem }
