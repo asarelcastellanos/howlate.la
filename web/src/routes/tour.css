@@ -1,0 +1,256 @@
+/* One map stays in view until the end of the story. */
+body:has(.tour) header,body:has(.tour) footer { background:var(--paper) }
+.tour { --arrow-space:max(clamp(8px,calc(5svh - 24px),22px),env(safe-area-inset-bottom),env(safe-area-inset-top)); --nav-space:calc(48px + var(--arrow-space)); --intro-height:calc(var(--nav-space) + 84px); --timed:#10b568; --stage:100svh; --head:73px; margin-inline:-5vw; position:relative; --late:#ed4444; --early:#ffcf20 }
+.tour .scene { height:var(--stage); position:sticky; top:0; overflow:hidden; background:var(--paper) }
+.tour .landing :is(h1,p) { animation:none }
+/* Keep the blur aligned with the last chapter as the map comes into view. */
+.tour .journey::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:1;
+  pointer-events:none;
+  backdrop-filter:blur(7px);
+  background:#fafaf9ae;
+  --fade-start:calc(var(--edge,100%) + var(--intro-height));
+  mask-image:linear-gradient(black var(--fade-start),transparent calc(var(--fade-start) + clamp(60px,10svh,112px)));
+}
+/* Keep cooperative scrolling without dimming the story on every wheel event. */
+.tour .journey .maplibregl-cooperative-gesture-screen { display:none }
+.tour .landing { margin-top:calc(-1 * var(--stage)); min-height:calc(var(--stage) - var(--head)); align-content:center; padding:20px 5vw calc(20px + var(--nav-space)); pointer-events:none }
+.tour .landing section { pointer-events:auto; width:min(100%,600px); padding:0 }
+.tour h1 { font-size:clamp(58px,7.45vw,116px); line-height:.96; letter-spacing:-.056em }
+.tour .landing p { margin:26px auto 32px; max-width:36ch; color:#343a41; line-height:1.45; font-size:clamp(18px,1.55vw,22px) }
+.tour .finder { z-index:3; border:1px solid #9ca2a8; box-shadow:0 3px 12px #1c20250a; border-radius:12px; padding-right:12px }
+.tour .finder form { min-height:70px }
+.tour .finder form.identified { height:auto; padding-block:9px }
+.identified > .line-badge { flex:none }
+.identified .line-entry { display:grid; gap:3px; flex:1; min-width:0 }
+.tour .identified input { width:100%; font-size:17px; font-weight:700 }
+.tour .identified #line-name {
+  color:#434d57; font-size:15px; line-height:1.25; font-weight:400; letter-spacing:normal;
+  white-space:normal; overflow-wrap:anywhere; cursor:text;
+}
+.submit-line,.tour .motion { width:44px; height:44px; display:grid; place-items:center; border-radius:50%; flex:none }
+.submit-line { color:var(--ink); background:#f3f5f6 }
+.submit-line:hover { background:#e3eaee }
+.tour .browse,.tour .explore { min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:8px; font-size:15px; line-height:20px; margin:0; padding:10px 16px; text-decoration:none; vertical-align:middle }
+.explore { border-left:1px solid #bcc1c5; color:#404850; pointer-events:auto }
+.explore:hover,.tour .browse:hover,header nav a[href]:hover { text-decoration:underline; text-underline-offset:4px }
+.tour .continue { bottom:var(--arrow-space) }
+.tour .previous { top:var(--arrow-space); z-index:2 }
+.tour :is(.continue,.previous) {
+  position:absolute;
+  inset-inline:0;
+  width:max-content;
+  margin-inline:auto;
+  pointer-events:auto;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  min-height:48px;
+  padding-inline:18px;
+  font-size:15px;
+  line-height:20px;
+  color:var(--ink);
+  text-underline-offset:3px;
+}
+.tour :is(.continue,.previous):is(:hover,:focus-visible) { text-decoration:underline }
+.tour .continue:active svg { transform:translateY(2px) }
+@media(prefers-reduced-motion:no-preference) and (hover:hover) {
+  .tour :is(.continue,.previous) svg { transition:transform 160ms ease-out }
+  .tour .previous:hover svg { transform:translateY(-3px) }
+  .tour .continue:hover svg { transform:translateY(3px) }
+}
+#downtown { position:relative; height:var(--stage); display:grid; align-items:end; justify-items:center; padding-bottom:calc(var(--nav-space) + 16px); pointer-events:none }
+@media(max-width:800px) {
+  .tour { margin-inline:-6vw; --head:61px }
+  .tour .landing { padding-inline:6vw }
+  .tour h1 { font-size:clamp(44px,12.9vw,76px) }
+  .tour .landing p { font-size:17px; margin:20px auto 26px }
+  .tour .finder form { min-height:58px }
+  .tour .finder { padding-right:7px }
+  .tour .browse,.tour .explore { font-size:14px; padding:10px 8px }
+  .explore { border:0 }
+
+}
+@media(max-width:440px) {
+  .tour input { font-size:16px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  html:has(.tour) { scroll-behavior:smooth }
+}
+.map-intro {
+  position:absolute;
+  inset:0 0 auto;
+  min-height:var(--intro-height);
+  padding:var(--nav-space) 5vw 0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  gap:12px;
+}
+.map-intro h2 { margin:0; font-size:clamp(24px,2.2vw,34px); letter-spacing:-.04em }
+.map-intro span { font-size:15px; color:#343a41 }
+.mode-switch { pointer-events:auto; display:flex; gap:2px; padding:5px; background:white; border-radius:32px; box-shadow:0 2px 10px #1c20252b }
+.mode-switch button { min-height:44px; padding:0 clamp(14px,1.8vw,26px); border-radius:24px; font-size:15px }
+.mode-switch button:hover { background:#edf3f8 }
+.mode-switch button[aria-pressed=true] { color:white; background:var(--ink) }
+@media(max-width:650px) {
+  .map-intro { padding-inline:4vw; gap:6px }
+  .map-intro span { font-size:13px }
+
+  .mode-switch button { font-size:14px }
+}
+
+body:has(.tour) footer { margin-top:0 }
+body:has(.tour) button.menu { height:44px; min-width:44px; place-items:center }
+.tour .actions { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; padding-top:18px }
+.tour .suggestions :is(.actions,.continue), .tour:has(.suggestions) .motion { visibility:hidden }
+.tour #routes { overflow-y:auto; overscroll-behavior:contain }
+.tour #routes button { min-height:48px; padding-block:6px }
+.tour #routes .line-badge { --size:35px; font-size:16px }
+.tour .clear-line { display:grid; place-items:center; min-width:36px; min-height:44px }
+.tour .motion { pointer-events:auto; position:absolute; bottom:calc(var(--nav-space) + 21px); z-index:2; width:44px; height:44px; display:grid; place-items:center; border:1px solid #ccd0d3; background:#fff; border-radius:50% }
+#sources .back {
+  display:flex;
+  width:fit-content;
+  gap:6px;
+  align-items:center;
+  min-height:44px;
+  margin-top:6px;
+  font-size:14px;
+}
+@media(max-width:420px) {
+  .map-intro h2 { font-size:21px }
+}
+.tour .motion { right:3vw }
+.tour .motion:hover { background:#edf3f8 }
+
+@media(max-height:780px) {
+  .tour h1 { font-size:clamp(46px,11svh,84px) }
+  .tour .landing p { margin:18px auto 24px }
+}
+@media(max-width:800px) {
+  body:has(.tour) header { padding-block:8px; z-index:4 }
+  body:has(.tour) button.menu { display:grid }
+  body:has(.tour) nav.menu { display:grid; gap:0; box-shadow:0 16px 24px #1c20251a }
+  body:has(.tour) nav.menu a { display:block; padding:14px 0; width:100% }
+
+  .tour .finder form { gap:8px }
+  .tour .actions { flex-direction:column; padding-top:8px }
+
+  .tour .landing h1 { font-size:clamp(44px,12.9vw,76px) }
+  .mode-switch button { padding-inline:10px }
+}
+
+@media(max-width:650px) {
+  .tour .finder form.identified { gap:7px }
+  .tour .identified #line-name { font-size:14px }
+  .tour .identified .combined { font-size:14px }
+  .tour .finder form:not(.identified) input { width:0 }
+  .tour .clear-line { min-width:30px }
+  .tour .finder:has(.clear-line) > label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+}
+.skip-story { position:absolute; left:8px; top:8px; z-index:10; padding:12px; background:white; transform:translateY(-160%) }
+.skip-story:focus { transform:none }
+
+.map-credits { position:absolute; bottom:0; left:0; background:#fffffff2; padding:4px 8px; font-size:12px; pointer-events:auto }
+.map-credits a:hover { text-decoration:underline }
+@media(max-width:365px) {
+  .tour .motion { bottom:150px }
+}
+
+#downtown::before {
+  content:"";
+  position:absolute;
+  inset:auto 0 0;
+  height:185px;
+  background:linear-gradient(transparent, #fafaf9eb 67%, var(--paper));
+}
+#downtown .mode-switch { position:relative }
+#sources {
+  position:relative;
+  display:grid;
+  grid-template-columns:1.65fr .75fr 1fr 1.25fr;
+  gap:4vw;
+  padding:40px 0 44px;
+  color:#444c52;
+  font-size:14px;
+  text-align:left;
+}
+#sources h2 { font-size:16px; margin:0 0 12px; letter-spacing:-.02em; color:var(--ink) }
+#sources img { display:block; height:auto }
+#sources p { font-size:14px; line-height:1.55; color:inherit; margin:10px 0; max-width:44ch }
+#sources small { font-size:13px }
+#sources a { color:var(--ink); text-underline-offset:3px }
+#sources .links a { display:block; width:fit-content; padding:5px 0 }
+#sources .attribution a { font-weight:600 }
+@media(max-width:980px) {
+  #sources { grid-template-columns:1fr 1fr; gap:22px 5vw; padding-block:30px 28px }
+  #sources .about,#sources .attribution { grid-column:1/-1 }
+  #sources p { max-width:65ch }
+  #sources .links a { padding-block:9px }
+}
+@media(max-width:360px) {
+  #sources { grid-template-columns:2fr 3fr; gap:12px; padding-block:18px 16px }
+  #sources .links a { padding-block:6px }
+  #sources .back { margin-top:0 }
+  #sources p { font-size:13px; margin:6px 0 }
+}
+.tour .map-loading { position:absolute; inset:var(--nav-space) 0; display:grid; place-items:center }
+@media(prefers-reduced-motion:no-preference) {
+  body:has(.tour) { --settle:cubic-bezier(.23,1,.32,1) }
+  .tour .finder { animation:none }
+  .tour .landing section { animation:home-arrive 420ms var(--settle) }
+  .tour .streets-map { opacity:0; transition:opacity 450ms ease-out }
+  .tour .streets-map.ready { opacity:1 }
+  .tour .arrived-controls .mode-switch,.tour .zoom { animation:control-arrive 220ms var(--settle) }
+  body:has(.tour) .directory[open] { animation:control-arrive 240ms var(--settle) }
+  .tour .modes.primed .dots i { opacity:.55 }
+  .tour .modes.entered .dots i { animation:chart-arrive 240ms var(--settle) backwards }
+  .tour .modes.entered .dots .timed { animation-delay:85ms }
+  .tour .modes.entered .dots .late { animation-delay:170ms }
+  .tour .plot.primed :is(line,button i) { opacity:.55 }
+  .tour .plot.entered :is(line,button i) { animation:chart-arrive 200ms var(--settle) calc(var(--day)*40ms) backwards }
+  .tour .plot button i { transition:scale 120ms ease-out }
+  .tour .plot .guide { transition:transform 130ms var(--settle) }
+  .tour .plot:focus-within .guide { transition:none }
+  #sources.entered > div { animation:footer-arrive 320ms var(--settle) }
+  #sources.primed > div { transform:translateY(6px) }
+  body:has(.tour) nav.menu { animation:control-arrive 180ms var(--settle) }
+  body:has(.tour) .directory[open]::backdrop { animation:backdrop-arrive 200ms ease-out }
+}
+@keyframes footer-arrive { from { transform:translateY(6px) } }
+@keyframes home-arrive { from { transform:translateY(10px) } }
+@keyframes control-arrive { from { transform:translateY(6px); opacity:.65 } }
+@keyframes chart-arrive { from { opacity:.55 } }
+@media(max-width:740px) {
+  .tour { --intro-height:calc(var(--nav-space) + 70px) }
+}
+@keyframes backdrop-arrive { from { opacity:0 } }
+/* Section content moves with native scrolling. The buttons stay on their anchors. */
+@supports (animation-timeline:view()) {
+  @media(prefers-reduced-motion:no-preference) {
+    .tour .chapter,.tour .landing,#downtown { view-timeline:--section }
+    .tour .chapter .report,.tour .map-intro > div {
+      animation:section-crossing linear both;
+      animation-timeline:--section;
+      animation-range:entry 0% exit 100%;
+    }
+    .tour .landing section {
+      animation:home-arrive 420ms var(--settle),section-exit linear both;
+      animation-timeline:auto,--section;
+      animation-range:normal,exit 15% exit 75%;
+    }
+  }
+}
+@keyframes section-crossing {
+  0% { opacity:.42; transform:translateY(22px) }
+  35%,65% { opacity:1; transform:none }
+  100% { opacity:.42; transform:translateY(-16px) }
+}
+@keyframes section-exit { from { opacity:1 } to { opacity:.45 } }

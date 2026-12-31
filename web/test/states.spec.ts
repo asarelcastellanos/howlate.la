@@ -332,8 +332,6 @@ for (const width of [390,1440]) {
     const rides = ()=>page.locator('.art .vehicle').evaluateAll(nodes=>nodes.map(node=>
       node.getAnimations().find(animation=>!(animation instanceof CSSAnimation))!.playState));
 
-    // Hold the carousel still to measure the hero alone.
-    await page.locator(".shortcuts").hover();
     expect(await frames(500)).toBe(0);
     await page.mouse.move(0,0);
     expect(new Set(await rides())).toEqual(new Set(['running']));
@@ -351,7 +349,6 @@ for (const width of [390,1440]) {
 
     await page.evaluate(()=>scrollTo(0,0));
     await expect.poll(async()=>new Set(await rides())).toEqual(new Set(['running']));
-    await page.locator('.shortcuts').hover();
     expect(await frames(500)).toBe(0);
     await page.mouse.move(0,0);
 
