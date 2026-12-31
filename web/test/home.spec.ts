@@ -85,7 +85,9 @@ test('search and the route directory both lead to the line page',async({page})=>
   await expect(page).toHaveURL(/\/routes\/804$/);
 
   await page.goBack();
-  await page.getByRole('combobox').fill('Bus 720');
+  const search = page.getByRole('combobox');
+  await search.fill('bus 720');
+  await expect(search).toHaveValue('Bus 720');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/routes\/720$/);
   await expect(page.getByRole('heading',{level:1})).toHaveText('Line 720');
