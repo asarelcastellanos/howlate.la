@@ -14,7 +14,7 @@
     <p>I wanted a way for other riders and me to tell whether a late bus was an exception or part of a pattern. I archive Metro’s vehicle reports and compare them with each day’s schedule. The resulting statistics let you compare <a target="_blank" rel="noopener" href="/#how-late">on-time rates for buses and trains</a>, explore <a target="_blank" rel="noopener" href="/#this-week">delays over the week</a> and <a target="_blank" rel="noopener" href="/data">download the data</a> for your own analysis.</p>
     <p>Whether you ride Metro, advocate for better service or cover transit as a journalist, I hope you’ll use these numbers to show where service falls short. Ask Metro, your City Council member and especially our mayor what they’ll do to improve it.</p>
     <address>
-      The best ways to reach me are by email at <a target="_blank" rel="noopener" href="mailto:asarelc@gmail.com">asarelc@gmail.com</a>
+      The best ways to reach me are by email at <a href="mailto:asarelc@gmail.com">asarelc@gmail.com</a>
       or through <a target="_blank" rel="noopener" href="https://x.com/asarelathome">@asarelathome on X (Twitter)</a>.
     </address>
   </div>

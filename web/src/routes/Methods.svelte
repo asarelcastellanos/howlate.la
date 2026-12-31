@@ -181,6 +181,7 @@
   section { margin-top:clamp(44px,6vw,72px) }
   h2 { margin:0 0 16px; text-wrap:balance }
   p { margin:0; line-height:1.5; font-size:1.125rem; color:#343a41; text-wrap:pretty }
+  p[role=status] { padding:0 }
   dd p { margin-top:12px; font-size:1.0625rem; color:#52575d }
   .timing { margin-top:24px }
   details { margin-top:16px }

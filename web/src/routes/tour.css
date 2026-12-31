@@ -205,7 +205,7 @@ body:has(.tour) footer { margin-top:0 }
 }
 .tour .map-loading { position:absolute; inset:var(--nav-space) 0; display:grid; place-items:center }
 @media(prefers-reduced-motion:no-preference) {
-  body:has(.tour) { --settle:cubic-bezier(.23,1,.32,1) }
+  body:has(#top) { --settle:cubic-bezier(.23,1,.32,1) }
   .tour .finder { animation:none }
   .tour .landing section { animation:home-arrive 420ms var(--settle) }
   .tour .streets-map { opacity:0; transition:opacity 450ms ease-out }
@@ -223,7 +223,7 @@ body:has(.tour) footer { margin-top:0 }
   .tour .plot:focus-within .guide { transition:none }
   #sources.entered > div { animation:footer-arrive 320ms var(--settle) }
   #sources.primed > div { transform:translateY(6px) }
-  body:has(.tour) nav.menu { animation:control-arrive 180ms var(--settle) }
+  #top nav.menu { animation:control-arrive 180ms var(--settle) }
   body:has(.tour) .directory[open]::backdrop { animation:backdrop-arrive 200ms ease-out }
 }
 @keyframes footer-arrive { from { transform:translateY(6px) } }

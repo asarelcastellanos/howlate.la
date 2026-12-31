@@ -69,7 +69,8 @@
     : summary);
   // SvelteKit reads the address before it listens for Back, so a press in between is lost.
   if (hideMap) afterNavigate(({type}) => {
-    if (type === 'enter' && location.pathname !== page.url.pathname) location.reload();
+    if (type !== 'enter') menu = false;
+    else if (location.pathname !== page.url.pathname) location.reload();
   });
   let selected = $state('');
   let report = $state.raw<Report>();
