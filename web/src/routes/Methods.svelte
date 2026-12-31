@@ -71,8 +71,6 @@
     <h2>How we time a stop</h2>
     <p>We match <a target="_blank" rel="noopener" href="https://developer.metro.net/">LA Metro’s vehicle reports</a> to the timetable in effect for each Los Angeles service day. We leave out the first stop of each trip because vehicles can wait there before departure.</p>
     <p>We use the first report showing the vehicle stopped. If we only see it approaching, as often happens at the end of a line, we use the last approach report. That can make an arrival look early.</p>
-    <p>If a bus doesn’t report a stop, we look for a GPS report on either side from the same bus on the same trip. The reports must be no more than five minutes apart. We estimate when the bus passed by assuming it traveled at a steady speed between them.</p>
-    <p>We leave the stop unmeasured if the reports don’t qualify. We skip this calculation for trains because we can’t reliably match both reports to the same trip.</p>
     <StopExamples/>
   </section>
 

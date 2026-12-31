@@ -263,7 +263,7 @@ test('Methods estimates a bus arrival by distance between two reports',async({pa
   await expect(example).toContainText('8:01:00');
   for (const [distance,time] of [['25%','8:00:30'],['75%','8:01:30'],['50%','8:01:00']]) {
     await example.getByRole('button',{name:distance}).click();
-    await expect(example).toContainText(time);
+    await expect(example.getByRole('status')).toContainText(time);
   }
   for (const width of [320,390,768,1280]) {
     await page.setViewportSize({width,height:800});
