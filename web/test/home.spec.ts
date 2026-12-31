@@ -193,6 +193,8 @@ test('Methods links only to a valid published run',async({page})=>{
   await page.goto('/data');
   const report = page.locator('a[href$="/network.json"]');
   await expect(report).toHaveAttribute('href','https://data.howlate.la/site/runs/R1-a/network.json');
+  await expect(report).toHaveAttribute('target','_blank');
+  await expect(report).toHaveAttribute('rel','noopener');
   await page.route('**/current.json',r=>r.fulfill({json:{run:'../other'}}));
   await page.reload();
   await expect(page.getByRole('status').filter({hasText:/couldn’t/})).toBeVisible();

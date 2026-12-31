@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
 
 // What the two files of maplibre-gl 6.23 have compiled into them, by their source maps.
 const insideMapLibre = [
@@ -48,4 +49,21 @@ test('every library that reaches the site has its license published',async({requ
   const notices = new Map((await list.text()).split(/^## /m).slice(1).map(notice=>[notice.split(/ - | \(/)[0],notice]));
   for (const library of ['@lucide/svelte','@sveltejs/kit','devalue','maplibre-gl','svelte','vite',...insideMapLibre])
     expect(notices.get(library),library).toMatch(/copyright/i);
+});
+
+test('external links on every published page open in a new tab',async({page})=>{
+  const build = new URL('../build/',import.meta.url);
+  const pages = readdirSync(build,{recursive:true,encoding:'utf8'}).filter(name=>name.endsWith('.html'));
+  expect(pages).toContain('index.html');
+  const broken = await page.evaluate(files=>{
+    const parser = new DOMParser();
+    return files.flatMap(({name,html})=>{
+      const doc = parser.parseFromString(html,'text/html');
+      return [...doc.querySelectorAll<HTMLAnchorElement>('a[href]')]
+        .filter(a=>/^(https?:)?\/\//i.test(a.getAttribute('href') ?? '') &&
+          (a.target !== '_blank' || !a.relList.contains('noopener')))
+        .map(a=>name+' '+a.href);
+    });
+  },pages.map(name=>({name,html:readFileSync(new URL(name,build),'utf8')})));
+  expect(broken).toEqual([]);
 });

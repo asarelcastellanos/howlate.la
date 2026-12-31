@@ -325,7 +325,7 @@
         <div class="map-loading"><Loading label="Downtown LA map"/></div>
       {/if}
       {#if mapReady}
-      <small class="map-credits"><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
+      <small class="map-credits"><a target="_blank" rel="noopener" href="https://openfreemap.org/">OpenFreeMap</a> · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
       <div class="mode-switch" role="group" aria-label="Filter map by transit mode">
         {#each ['Show all','Buses','Trains'] as option}
           <button aria-pressed={mode === option} onclick={() => mode = option}>{option}</button>

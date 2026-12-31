@@ -9,6 +9,8 @@ npm run dev
 
 Run `npm run check`, then `VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test` (without `VITE_POSITIONS_URL=/`, live-vehicle specs skip). The tests launch installed Google Chrome and serve the static build on port 4182. Map tiles require internet access. The build output is in `build/`.
 
+External links open in a new tab. Use `target="_blank" rel="noopener"` for links to other sites, including links generated from reports or map credits.
+
 ## Map data
 
 The full map draws OpenFreeMap's tiles with `static/map-style.json`. It is OpenFreeMap's Positron style with this site's changes: the background, park and water colors, a `light`, no shaded relief source, and highway shield filters that skip roads with no reference length. The style's licenses ask for their notices to be kept and for changes to be stated, so both are in `static/credits.txt`, which the footer links to. Change the style and that list together.

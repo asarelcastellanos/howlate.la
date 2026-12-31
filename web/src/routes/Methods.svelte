@@ -61,7 +61,7 @@
   <section>
     <h2>How we time a stop</h2>
     <div>
-      <p>We match <a href="https://developer.metro.net/">LA Metro’s vehicle reports</a> to the timetable in effect for each Los Angeles service day. We leave out the first stop of each trip because vehicles can wait there before departure.</p>
+      <p>We match <a target="_blank" rel="noopener" href="https://developer.metro.net/">LA Metro’s vehicle reports</a> to the timetable in effect for each Los Angeles service day. We leave out the first stop of each trip because vehicles can wait there before departure.</p>
       <p>We use the first report showing the vehicle stopped. If we only see it approaching, as often happens at the end of a line, we use the last approach report. That can make an arrival look early.</p>
       <p>If a bus sends no report at a stop, we estimate when it passed. For example, halfway between two GPS positions means halfway between the two report times. Both reports must come from the same bus, at most five minutes apart. We don’t do this for trains.</p>
     </div>
@@ -75,20 +75,20 @@
         <div><dt>Stop coverage</dt><dd>The share of scheduled arrivals we could time. A gap could mean a canceled trip or a tracker that stopped reporting.</dd></div>
       </dl>
       <p>On the <a href="/#this-week">weekly chart</a>, we fade points with less than {enoughCoverage}% coverage. The summary counts a day only if bus and rail both reach {enoughCoverage}%.</p>
-      <p>We apply <a href="https://busstophub.metro.net/wp-content/uploads/2025/10/TSP-2025-Adopted-7-17-2025.pdf#page=23">Metro’s 2025 bus standard</a> for on-time arrivals to both buses and trains. Metro checks buses at selected stops and trains at the end of the line. We count every scheduled arrival we can time after the first stop, so our rates can differ.</p>
+      <p>We apply <a target="_blank" rel="noopener" href="https://busstophub.metro.net/wp-content/uploads/2025/10/TSP-2025-Adopted-7-17-2025.pdf#page=23">Metro’s 2025 bus standard</a> for on-time arrivals to both buses and trains. Metro checks buses at selected stops and trains at the end of the line. We count every scheduled arrival we can time after the first stop, so our rates can differ.</p>
     </div>
   </section>
   <section>
     <h2>Use the data</h2>
     <div>
       {#if run}
-        <p><a href={run+'network.json'}>Open the latest network report (JSON)</a></p>
+        <p><a target="_blank" rel="noopener" href={run+'network.json'}>Open the latest network report (JSON)</a></p>
       {:else if run === ''}
         <p role="status">We couldn’t load the latest report link.</p>
       {/if}
-      <p>We publish JSON files daily. To fetch the latest report, replace <code>&lt;run&gt;</code> with the <code>run</code> ID in <a href="https://data.howlate.la/site/current.json">current.json</a>.</p>
+      <p>We publish JSON files daily. To fetch the latest report, replace <code>&lt;run&gt;</code> with the <code>run</code> ID in <a target="_blank" rel="noopener" href="https://data.howlate.la/site/current.json">current.json</a>.</p>
       <code class="address">https://data.howlate.la/site/<wbr/>runs/&lt;run&gt;/network.json</code>
-      <p>See the <a href="https://github.com/asarelcastellanos/howlate.la/tree/main/pipeline">code and file formats</a> on GitHub. Credit HowLate.LA when reusing our measurements under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Metro’s route names, stops and timetables have <a href="/credits.txt">separate terms</a>. We don’t offer live vehicle positions for reuse.</p>
+      <p>See the <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la/tree/main/pipeline">code and file formats</a> on GitHub. Credit HowLate.LA when reusing our measurements under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Metro’s route names, stops and timetables have <a href="/credits.txt">separate terms</a>. We don’t offer live vehicle positions for reuse.</p>
     </div>
   </section>
 </main>
