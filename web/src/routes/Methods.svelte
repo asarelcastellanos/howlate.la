@@ -33,9 +33,9 @@
     <div>
       <dt><dfn>on time</dfn> <i>adverbial phrase</i></dt>
       <dd>
-        Arriving at a stop between <strong>one minute early</strong> and <strong>five minutes late</strong>, including both limits.
+        Arriving no more than <strong>one minute early</strong> or <strong>five minutes late</strong>.
         <figure>
-          <figcaption>A bus due at <strong>8:00 a.m.</strong> is on time from <strong>7:59</strong> through <strong>8:05</strong>.</figcaption>
+          <figcaption>A bus or train due at <strong>8:00 a.m.</strong> is on time from <strong>7:59 through 8:05</strong>. Try adding one second at 8:05:00.</figcaption>
           <div class="reading">
             <button aria-label="One second earlier" disabled={delay === first} onclick={() => delay--}>−1 s</button>
             <output for="arrival" aria-atomic="true">
@@ -61,7 +61,7 @@
               <b>Early</b><b>On time</b><b>Late</b>
             </div>
           </div>
-          <label for="arrival">Adjust the arrival time</label>. Try <strong>+1&nbsp;s</strong> at <strong>8:05:00</strong>.
+          <label for="arrival">Adjust the arrival time</label> with the slider or the one-second buttons.
         </figure>
       </dd>
     </div>
@@ -69,8 +69,8 @@
 
   <section>
     <h2>How we time a stop</h2>
-    <p>We match <a target="_blank" rel="noopener" href="https://developer.metro.net/">LA Metro’s vehicle reports</a> to the timetable in effect for each Los Angeles service day. We leave out the first stop of each trip because vehicles can wait there before departure.</p>
-    <p>We use the first report showing the vehicle stopped. If we only see it approaching, as often happens at the end of a line, we use the last approach report. That can make an arrival look early.</p>
+    <p>We compare <a target="_blank" rel="noopener" href="https://developer.metro.net/">LA Metro’s vehicle reports</a> with the schedule for that day in Los Angeles. We use the first report showing the bus or train stopped at your stop.</p>
+    <p>We skip the first stop because vehicles can wait there before the trip starts. If we only see it approaching, as often happens at the end of a line, we use the last approach report. That can make an arrival look early.</p>
     <StopExamples/>
   </section>
 
@@ -79,11 +79,11 @@
     <dl>
       <div>
         <dt><dfn>on-time rate</dfn> <i>noun</i></dt>
-        <dd>The share of measured arrivals that were on time. Each arrival counts once, including bus estimates. Lines with more stops or more trips carry more weight, regardless of how many people ride.</dd>
+        <dd>The share of measured arrivals that were on time. Each timed arrival counts once, including bus estimates. Lines with more trips or stops carry more weight, regardless of how many people ride.</dd>
       </div>
       <div>
         <dt><dfn>median delay</dfn> <i>noun</i></dt>
-        <dd>The middle value when we sort arrival times from earliest to latest relative to the schedule.</dd>
+        <dd>The middle value when we sort delays from smallest to largest. Early arrivals have negative delays.</dd>
       </div>
       <div>
         <dt><dfn>stop coverage</dfn> <i>noun</i></dt>
@@ -97,24 +97,34 @@
 
   <section>
     <h2>Why our rates can differ from Metro’s</h2>
-    <p>Riders board and get off between checkpoints. A bus can be late at your stop and back on schedule by the next checkpoint. That’s why we count every arrival we can time after the first stop.</p>
-    <p>We use the window in <a target="_blank" rel="noopener" href="https://busstophub.metro.net/wp-content/uploads/2025/10/TSP-2025-Adopted-7-17-2025.pdf#page=23">Metro’s 2025 bus standard</a> for both buses and trains. Metro checks <a target="_blank" rel="noopener" href="https://datamade-metro-pdf-merger.s3.amazonaws.com/2025-0599.pdf#page=9">bus departures at designated stops</a> called timepoints. We check arrivals. A bus can arrive early, wait and leave on time.</p>
+    <p>We use the on-time window in <a target="_blank" rel="noopener" href="https://busstophub.metro.net/wp-content/uploads/2025/10/TSP-2025-Adopted-7-17-2025.pdf#page=23">Metro’s bus standard</a> for buses and trains. Metro checks buses at selected stops called checkpoints. We count every arrival we can time after the first stop.</p>
+    <p>On December 29, 2026, a <strong>Line 33</strong> bus due at Venice and Figueroa at 8:00 a.m. arrived at <strong>8:07</strong>. By Venice and Vermont, the next checkpoint, it was only <strong>two minutes late</strong>. That counts as on time.</p>
     <StopExamples comparison/>
-    <p class="rail"><strong>For trains,</strong> Metro checks arrivals at the end of the line. We also count arrivals at stations along the way.</p>
+    <p class="timing"><strong>Bus arrivals and departures.</strong> Metro checks when a bus <a target="_blank" rel="noopener" href="https://datamade-metro-pdf-merger.s3.amazonaws.com/2025-0599.pdf#page=9">leaves a checkpoint</a>. We check when it arrives. A bus can arrive early, wait and leave on time.</p>
+    <p><strong>Train arrivals.</strong> Metro checks when a train reaches the last station. We also count arrivals at stations along the way.</p>
   </section>
 
   <section>
     <h2>Use the data</h2>
-    <div>
-      {#if run}
-        <p><a target="_blank" rel="noopener" href={run+'network.json'}>Open the latest network report (JSON)</a></p>
-      {:else if run === ''}
-        <p role="status">We couldn’t load the latest report link.</p>
-      {/if}
-      <p>We publish JSON files daily. To fetch the latest report, replace <code>&lt;run&gt;</code> with the <code>run</code> ID in <a target="_blank" rel="noopener" href="https://data.howlate.la/site/current.json">current.json</a>.</p>
-      <code class="address">https://data.howlate.la/site/<wbr/>runs/&lt;run&gt;/network.json</code>
-      <p>See the <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la/tree/main/pipeline">code and file formats</a> on GitHub. Credit HowLate.LA when reusing our measurements under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Metro’s route names, stops and timetables have <a href="/credits.txt">separate terms</a>. We don’t offer live vehicle positions for reuse.</p>
-    </div>
+    <p>Our daily network report includes the numbers behind <a href="/#how-late">Bus vs. Rail</a> and <a href="/#this-week">This week on Metro</a>. You can open the JSON file in your browser or import it into a spreadsheet that supports JSON.</p>
+    {#if run}
+      <p><a target="_blank" rel="noopener" href={run+'network.json'}>Open the latest network report (JSON)</a></p>
+    {:else if run === ''}
+      <p role="status">We couldn’t load the latest report link. Try reloading this page.</p>
+    {/if}
+    <details>
+      <summary>How to read the report</summary>
+      <p><strong>Overall results.</strong> Open <code>bus</code> or <code>rail</code>, then <code>all</code>. The <code>ontime</code> value is the percentage of timed arrivals that were on time. The <code>med</code> value is the median delay in seconds. For example, <code>"med": 90</code> means one minute and 30 seconds late.</p>
+      <p><strong>Daily results.</strong> In <code>week</code>, find the date you want under <code>service_date</code>, then choose <code>bus</code> or <code>rail</code>. To calculate stop coverage, divide timed arrivals (<code>n</code>) by scheduled arrivals (<code>sched</code>) and multiply by 100. The total <code>n</code> already includes estimates (<code>est</code>).</p>
+    </details>
+    <details>
+      <summary>How to get the latest report automatically</summary>
+      <p>The report’s address changes with each update. Have your script start at <a target="_blank" rel="noopener" href="https://data.howlate.la/site/current.json">current.json</a> each time it runs.</p>
+      <p>Read the <code>run</code> field. Replace <code>{'{run}'}</code> in the address below with that value, then fetch the file.</p>
+      <code class="address">https://data.howlate.la/site/<wbr/>runs/{'{run}'}/network.json</code>
+      <p>See the <a target="_blank" rel="noopener" href="https://github.com/asarelcastellanos/howlate.la/tree/main/pipeline">code and file formats on GitHub</a>.</p>
+    </details>
+    <p class="credit">You can share or adapt our measurements under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Credit <strong>HowLate.LA</strong> as the source. Metro’s <a href="/credits.txt">separate terms</a> cover its routes, stops and schedules. We don’t offer live vehicle positions for reuse.</p>
   </section>
 </main>
 
@@ -125,10 +135,8 @@
   }
   h1 { font-size:clamp(2.375rem,7vw,4.75rem); letter-spacing:-.055em; margin-bottom:clamp(24px,3vw,40px) }
   dl { margin:0 }
-  main>dl,section { border-top:2px solid var(--ink) }
-  main>dl { padding:24px 0 }
   section dl>div { display:grid; grid-template-columns:10rem 1fr; gap:20px }
-  section dl>div+div { margin-top:16px; padding-top:16px; border-top:1px solid var(--rule) }
+  section dl>div+div { margin-top:24px }
   section dt { flex-direction:column; gap:2px }
   section dd { margin:0; font-size:1.0625rem }
   dt { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px }
@@ -171,11 +179,17 @@
   .times { grid-template-columns:1fr 2fr 1fr 0; line-height:1.25 }
   .times span { width:max-content; justify-self:start; transform:translateX(-50%) }
   .times span:nth-child(2),.times span:nth-child(3) { color:var(--ink); font-weight:700 }
-  section { padding:32px 0 }
+  section { margin-top:clamp(44px,6vw,72px) }
   h2 { margin:0 0 16px; text-wrap:balance }
   p { margin:0; line-height:1.5; font-size:1.125rem; color:#343a41; text-wrap:pretty }
   dd p { margin-top:12px; font-size:1.0625rem; color:#52575d }
-  .rail { padding-top:20px; border-top:1px solid var(--rule); margin-top:24px }
+  .timing { margin-top:24px }
+  details { margin-top:16px }
+  details+details { margin-top:8px }
+  .credit { margin-top:20px; font-size:1rem; color:#52575d }
+  summary { cursor:pointer; font-weight:600; padding-block:10px }
+  summary:hover { text-decoration:underline; text-underline-offset:3px }
+  details p { margin-top:8px; font-size:1.0625rem }
   p+p,.address { margin-top:12px }
   code { font-size:.9375rem }
   .address { display:block; overflow-wrap:anywhere; margin-bottom:12px }
@@ -186,7 +200,6 @@
     section dt { flex-direction:row; gap:8px; margin-bottom:4px }
   }
   @media(max-width:680px) {
-    section { padding:24px 0 }
     p { font-size:1.0625rem }
     .scale { font-size:.875rem }
     .reading { gap:clamp(8px,calc(10vw - 24px),28px) }

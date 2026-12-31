@@ -7,31 +7,31 @@
   const estimate = $derived('8:0' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0'));
 
   const stops = [
-    { minutes:2, checkpoint:true },
-    { minutes:7, checkpoint:false },
-    { minutes:6, checkpoint:false },
-    { minutes:3, checkpoint:true }
-  ].map(stop => ({...stop, grade:stop.minutes > 5 ? 'Late' : 'On time'}));
+    { label:'Checkpoint', minutes:0, checkpoint:true },
+    { label:'Your stop', minutes:7, checkpoint:false },
+    { label:'Next stop', minutes:6, checkpoint:false },
+    { label:'Checkpoint', minutes:0, checkpoint:true }
+  ];
 </script>
 
 {#if comparison}
   <figure>
-    <figcaption id="comparison-title">One bus, four stops, two on-time rates</figcaption>
-    <p>Imagine four stops in the middle of a trip. Only the outer two are checkpoints. To isolate which stops count, assume the bus arrives and leaves with the same delay.</p>
+    <figcaption id="comparison-title">How the same bus can get two rates</figcaption>
+    <p>In this simplified example, the bus runs late at two stops between checkpoints.</p>
     <table aria-labelledby="comparison-title">
       <thead>
         <tr>
-          <th scope="col">Delay</th>
-          <th scope="col">Metro<span>Checkpoints</span></th>
-          <th scope="col">HowLate.LA<span>All measured stops</span></th>
+          <th scope="col">Stop</th>
+          <th scope="col">Metro</th>
+          <th scope="col">HowLate.LA</th>
         </tr>
       </thead>
       <tbody>
         {#each stops as stop}
           <tr>
-            <th scope="row">+{stop.minutes} min</th>
+            <th scope="row" class={{checkpoint:stop.checkpoint}}>{stop.label}<span>{stop.minutes ? stop.minutes + ' min late' : 'On schedule'}</span></th>
             {#each [stop.checkpoint,true] as counted}
-              <td class={{excluded:!counted,late:counted && stop.grade==='Late'}}>{counted ? stop.grade : 'Not counted'}</td>
+              <td class={{excluded:!counted,late:counted && stop.minutes > 5}}>{!counted ? 'Not counted' : stop.minutes > 5 ? 'Late' : 'On time'}</td>
             {/each}
           </tr>
         {/each}
@@ -39,12 +39,12 @@
       <tfoot>
         <tr>
           <th scope="row">On-time rate</th>
-          <td><strong>100%</strong>2 of 2 on time</td>
-          <td><strong>50%</strong>2 of 4 on time</td>
+          <td><strong>2 of 2</strong>100% on time</td>
+          <td><strong>2 of 4</strong>50% on time</td>
         </tr>
       </tfoot>
     </table>
-    <p>Here the two late stops lower the all-stop rate. The reverse can happen too, if the bus is late at checkpoints and on time in between.</p>
+    <p>Both methods count the same two on-time stops. We also count the two late ones. If the bus ran late only at checkpoints, our rate would be higher.</p>
   </figure>
 {:else}
   <figure class="estimate">
@@ -66,7 +66,7 @@
       {/each}
     </div>
     <div role="status" aria-atomic="true">
-      <p>Your stop is <strong>{percent === 25 ? 'a quarter' : percent === 50 ? 'half' : 'three quarters'} of the way</strong> between reports, so we use <strong>{seconds} seconds</strong> of the two minutes.</p>
+      <p>Your stop is <strong>{percent === 25 ? 'a quarter of the way' : percent === 50 ? 'halfway' : 'three quarters of the way'}</strong> between reports, so we use <strong>{seconds} seconds</strong> of the two minutes.</p>
       <div class="calculation">8:00:00 + {seconds} sec = <strong>{estimate}</strong></div>
     </div>
     <p class="limits">We need a report on each side of the stop from the same bus on the same trip, no more than five minutes apart. Otherwise we leave the stop unmeasured. We don’t use this method for trains because we can’t reliably match both reports to the same trip.</p>
@@ -80,24 +80,25 @@
   strong { color:var(--ink) }
   table { margin:20px 0; border-collapse:collapse; width:100%; table-layout:fixed; text-align:center }
   th,td { padding:8px 0 }
-  th:first-child { text-align:left; width:28% }
+  th:first-child { text-align:left; width:36% }
   thead { vertical-align:top }
-  thead span { display:block }
-  thead span,tfoot td { font-weight:400; font-size:.9375rem; color:#52575d }
+  tbody th span { display:block }
+  tbody th span,tfoot td { font-weight:400; font-size:.9375rem; color:#52575d }
   tbody { border-block:1px solid #b6bdc1 }
-  tbody th { position:relative; padding-left:28px; font-weight:500 }
+  tbody th { position:relative; padding-left:28px; font-weight:700 }
   tbody th::before { content:''; position:absolute; inset:0 auto 0 7px; width:2px; background:#707982 }
   tbody tr:first-child th::before { top:50% }
   tbody tr:last-child th::before { bottom:50% }
   tbody th::after { content:''; position:absolute; top:50%; left:0; transform:translateY(-50%); width:16px; height:16px; box-sizing:border-box; border:3px solid var(--ink); border-radius:50%; background:var(--paper) }
+  tbody th:not(.checkpoint)::after { width:10px; height:10px; left:3px; border-width:2px }
   tbody td { font-weight:700; color:#00653d }
   tbody td::before { content:''; display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; background:var(--timed) }
   .late { color:#b02427 }
   .late::before { background:var(--late) }
   .excluded { font-weight:400; color:#52575d }
   .excluded::before { background:none; outline:1px dashed currentColor; outline-offset:-1px }
-  tfoot strong { display:block; font-size:clamp(1.625rem,5vw,2.25rem); letter-spacing:-.04em; line-height:1.2 }
-  .estimate { border-top:1px solid var(--rule); padding-top:24px }
+  tfoot strong { display:block; font-size:clamp(1.25rem,4vw,1.625rem); letter-spacing:-.04em; line-height:1.2 }
+  .estimate { margin-top:32px }
   .controls { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:12px 20px; margin:24px 0; font-weight:600 }
   .track { margin:24px 44px 0; position:relative; text-align:center; font-size:.9375rem; color:#52575d; display:flex; justify-content:space-between; padding-top:5rem }
   .line { position:absolute; inset:calc(5rem + 16px) 0 auto; height:4px; background:linear-gradient(to right,#0072bc var(--position),#707982 var(--position)) }
@@ -117,10 +118,10 @@
   [role=status] p { text-wrap:balance }
   .calculation { margin-top:6px; font-size:clamp(1rem,4vw,1.25rem); font-weight:600 }
   .calculation strong { color:#005687 }
-  .limits { border-top:1px solid var(--rule); padding-top:16px; margin-top:24px; color:#52575d }
+  .limits { margin-top:24px; color:#52575d }
   @media(max-width:520px) {
     table { font-size:.875rem; line-height:1.35 }
-    thead span,tfoot td { font-size:.8125rem }
+    tbody th span,tfoot td { font-size:.8125rem }
     tbody th { padding-left:20px }
     tbody td::before { display:none }
     button { padding-inline:16px }
