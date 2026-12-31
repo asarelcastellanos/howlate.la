@@ -81,7 +81,7 @@ test('packed route shapes decode to the exact feed coordinates',()=>{
   expect(points.every(([x,y])=>x>-119.5 && x<-117 && y>33 && y<35)).toBe(true);
 });
 
-test('bus artwork, search, icons and map routes use the same Metro colors',()=>{
+test('Vehicle icons, search and the 3D map use the same Metro colors',()=>{
   const network = unpackNetwork(read('network.json'));
   const exceptions:Record<string,string> = {
     G:'#FC4C02', J:'#ADB8BF', 720:'#BF0D3E', 754:'#BF0D3E', 761:'#BF0D3E',
@@ -92,10 +92,10 @@ test('bus artwork, search, icons and map routes use the same Metro colors',()=>{
   ]);
   for (const {line,rail,color} of routes) {
     expect(registeredIcons.has(vehicleIconName(line,rail)),line).toBe(true);
+    expect(network.features.find(f=>f.properties.line===line)?.properties.color,line).toBe(color);
     if (rail) continue;
     const expected = exceptions[line] ?? '#E87722';
     expect(busColor(line)).toBe(expected);
     expect(color).toBe(expected);
-    expect(network.features.find(f=>f.properties.line===line)?.properties.color).toBe(expected);
   }
 });
