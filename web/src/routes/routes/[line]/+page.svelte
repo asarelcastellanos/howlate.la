@@ -128,6 +128,10 @@
     await goto(url,{reset:false,replaceState:!('dir' in params)});
     if(target) jump(target);
   }
+  function selectHour(hour:number){
+    hourPanel.open=true;
+    return choose({hour},'hour-choice');
+  }
   function changeDay(value:string){
     if(hourPanel.open)return choose({hour:Number(value)*24+h%24});
     return choose({day:value,hour:''});
@@ -171,7 +175,6 @@
   </header>
   <div class="sr-only" role="status">{failure||(d?(d.n<minimum?'Too little data to judge '+data.name:statement(d.all)):'Loading '+data.name)}</div>
   <section>
-    {#if !failure}<h2 class="scope">Whole line</h2>{/if}
     <div class={['intro pair',{message:failure||(d&&d.n<minimum)}]}>
       <div>
         {#if !failure}<Picker inline label="Direction" value={String(d?.id??query.get('dir')??0)} groups={[{name:'Direction',items:destinations.map((name,id)=>({id:String(id),name}))}]} onpick={dir=>choose({dir})}/>{/if}
@@ -208,13 +211,13 @@
     {#if !d&&!failure}
       <section class="skeleton stop-shell" aria-hidden="true">
         <h2 class="scope">By stop</h2><div class="pair">
-        <div class="skeleton-control"><div class="ghost control"></div><div class="ghost answer"></div></div>
+        <div class="skeleton-control"><div class="control">At<div class="ghost"></div></div><div class="ghost answer"></div></div>
         <div><Split/><p class="ghost">You could miss the bus even if you arrive on schedule.</p><div class="wait"></div></div>
         </div>
       </section>
       <section class="skeleton hours-shell" aria-hidden="true">
-        <h2 class="scope">By hour</h2><div class="pair">
-        <div><div class="ghost answer"></div><p class="ghost">Least often on time Thursdays at 5 pm.</p><div class="ghost day-label"></div>
+        <h2 class="scope">By day and hour</h2><div class="pair">
+        <div><div class="ghost answer"></div><p class="ghost">Least often on time Thursdays at 5 pm.</p>
           <div class="week-shell">{#each days as _}<i></i>{/each}</div>
         </div>
         <div><h3 class="ghost">How often was {data.name} on time on Mondays?</h3>
@@ -232,9 +235,9 @@
           <div>
           <Picker label="Stop" value={selected.id} groups={sections} onpick={id=>pick(id)}/>
           {#if selected.n>=stopMinimum}
-            <h2 aria-live="polite">{verdict(selected.all)}</h2>
+            <h3 class="result" aria-live="polite">{verdict(selected.all)}</h3>
           {:else}
-            <h2 aria-live="polite">Not enough data yet</h2>
+            <h3 class="result" aria-live="polite">Not enough data yet</h3>
           {/if}
           </div>
           <div>
@@ -251,7 +254,7 @@
           </div>
           </div>
           {#if selected.n>=stopMinimum}
-            <details open={!!period}>
+            <details class="period" open={!!period}>
               <summary>Check when you ride</summary>
               <div class="body pair">
               <div><Picker label="When" value={period} groups={timeGroups} onpick={period=>choose({stop:selected.id,period})}/></div>
@@ -298,11 +301,11 @@
       </section>
       <section>
         <div id="hours" tabindex="-1">
-          <h2 class="scope">By hour</h2>
+          <h2 class="scope">By day and hour</h2>
           <div class="pair">
           <div>
           {#if ranked.length>1}
-            <h2>Most often on time <em>{when(top.h)}</em>.</h2>
+            <h3 class="result">Most often on time <em>{when(top.h)}</em>.</h3>
             <p>Least often on time {when(bottom.h)}.</p>
           {:else}<p>Too few hours to rank.</p>{/if}
           <Picker inline label="Day" value={String(day)} groups={[{name:'Day',items:days.map((name,i)=>({name,id:String(i)}))}]} onpick={changeDay}/>
@@ -347,7 +350,7 @@
           </div>
           </div>
           <details bind:this={hourPanel} open={query.has('hour')}>
-            <summary>Check one hour</summary>
+            <summary id="hour-choice">Check one hour</summary>
             <div class="body pair">
             <div class="chooser">
             <Picker label="Hour" value={String(h%24)} groups={hourGroups} onpick={id=>choose({hour:day*24+Number(id)})}/>
@@ -379,23 +382,23 @@
               </table>
               </div>
             </details>
-            <details>
-              <summary>All hours, including overnight</summary>
-              <div class="body">
-              <table>
-                <caption>{days[day]} toward {to}</caption>
-                <thead><tr><th>Hour</th><th>Early</th><th>On time</th><th>Late</th></tr></thead>
-                <tbody>{#each Array(24) as _,i}
-                  <tr><th scope="row"><button onclick={()=>choose({hour:day*24+i})}>{hour(i)}</button></th>
-                    {#each [hours.get(day*24+i)] as x}
-                      {#if x&&x.n>=minimum}{#each shares(x) as value}<td>{pct(value)}</td>{/each}
-                      {:else}<td colspan="3">Not enough data</td>{/if}
-                    {/each}
-                  </tr>
-                {/each}</tbody>
-              </table>
-              </div>
-            </details>
+          </details>
+          <details>
+            <summary>All hours, including overnight</summary>
+            <div class="body">
+            <table>
+              <caption>{days[day]} toward {to}</caption>
+              <thead><tr><th>Hour</th><th>Early</th><th>On time</th><th>Late</th></tr></thead>
+              <tbody>{#each Array(24) as _,i}
+                <tr><th scope="row"><button onclick={()=>selectHour(day*24+i)}>{hour(i)}</button></th>
+                  {#each [hours.get(day*24+i)] as x}
+                    {#if x&&x.n>=minimum}{#each shares(x) as value}<td>{pct(value)}</td>{/each}
+                    {:else}<td colspan="3">Not enough data</td>{/if}
+                  {/each}
+                </tr>
+              {/each}</tbody>
+            </table>
+            </div>
           </details>
         </div>
       </section>
@@ -406,7 +409,7 @@
         <p>We count arrivals at stops. One trip can contribute many arrivals.</p>
       </div>
         <details>
-          <summary>Counts, citation and data</summary>
+          <summary>Totals, citation and data</summary>
           <div class="body counts">
           <p>{data.name} toward {to} · {dates}</p>
           <table>
@@ -446,17 +449,18 @@
   h1 :global(.line-badge){--size:1.7em;font-size:.65em;padding-inline:.22em}
   :global(body:has(.line-report)){display:flex;flex-direction:column;min-height:100svh}
   .line-report + :global(footer){margin-top:auto}
-  section{margin-top:var(--break);border-top:1px solid #71777e;padding-top:32px}
+  section{margin-top:var(--break)}
   section:first-of-type{margin-top:40px}
-  .scope{margin-bottom:var(--space);font-size:28px;line-height:1.15;letter-spacing:-.025em}
-  .intro h2,#stop .pair h2{margin:16px 0 0}
+  .scope{display:flex;align-items:center;gap:20px;margin-bottom:var(--space);font-size:28px;line-height:1.15;letter-spacing:-.025em}
+  .scope::after{content:"";height:1px;flex:1;background:#93989e}
+  .intro h2,#stop .pair .result{margin:16px 0 0}
   .pair>div{min-width:0}
   .pair>div>:first-child,.counts table,.counts>p{margin-top:0}
   .pair>div>:last-child,.counts table,.counts>p{margin-bottom:0}
   .pair,.counts{display:grid;gap:var(--space);grid-template-columns:minmax(0,1fr);align-items:start}
   @media(min-width:801px){
     .pair,.counts{grid-template-columns:minmax(0,42fr) minmax(0,54fr);column-gap:5%}
-    .intro.pair:not(.message)>div+div,.pair:has(>div:first-child>:global(.trigger),>.skeleton-control)>div+div{padding-top:10px}
+    .intro.pair:not(.message)>div+div,.pair:has(>div:first-child>:global(.picker),>.skeleton-control)>div+div{padding-top:10px}
     .counts{grid-template-rows:auto 1fr;row-gap:12px}
     .counts table{grid-column:1;grid-row:1/3}
     .counts>p,.counts>div{grid-column:2}
@@ -475,7 +479,10 @@
   details,summary,.row{border-top:1px solid var(--rule)}
   details>summary{border-top:0}
   details:last-child,.row,details[open]>summary{border-bottom:1px solid var(--rule)}
-  details:has(>details:last-child,>.row:last-child)[open]{border-bottom:0}
+  details[open]:has(>.row:last-child){border-bottom:0}
+  details details{margin-left:var(--space)}
+  details details:last-child{border-bottom:0}
+  details[open]>summary{background:#f0f1f2}
   summary,.row{position:relative;isolation:isolate;display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;min-height:56px;padding:0 12px;font-weight:700;text-align:left;text-decoration:none;list-style:none}
   summary::before,.row::before{content:'';position:absolute;inset:0;z-index:-1}
   summary:focus-visible,.row:focus-visible{z-index:1}
@@ -483,8 +490,25 @@
   summary:active::before,.row:active::before{background:var(--rule)}
   summary::-webkit-details-marker{display:none}
   summary::after,.row::after{content:'';flex:none;width:9px;height:9px;margin-right:2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
-  details[open]>summary::after{translate:0 -2px;transform:rotate(45deg)}
+  details[open]>summary::after{translate:0 2px;transform:rotate(-135deg)}
+  #hour-choice{scroll-margin-top:var(--space)}
   .body{padding:var(--space) 0}
+  @media(prefers-reduced-motion:no-preference){
+    summary::after{transition:transform 160ms ease-out,translate 160ms ease-out}
+    /* Keep long tables anchored. Only the short period answer expands in height. */
+    @supports (interpolate-size:allow-keywords) and selector(details::details-content){
+      .period::details-content{
+        interpolate-size:allow-keywords;
+        height:0;
+        overflow:clip;
+        overflow-clip-margin:6px;
+        transition:height 180ms ease-out,content-visibility 180ms allow-discrete;
+      }
+      .period[open]::details-content{height:auto}
+    }
+    details:not(.period)[open]>.body{animation:reveal 160ms ease-out}
+  }
+  @keyframes reveal{from{opacity:.55}}
   .body h3{margin:0 0 16px;max-width:46rem}
   .body>:first-child,.body>div>:first-child,.body table:first-child{margin-top:0}
   .body>:last-child,.body>div>:last-child{margin-bottom:0}
@@ -526,28 +550,28 @@
   .tag.low::after{top:auto;bottom:100%;border-color:transparent transparent var(--ink)}
   .ranks{display:grid;justify-items:start}
   .intro h2 em,.headline em{display:block;font-size:1.65em;letter-spacing:-.06em;margin-bottom:8px}
-  h2:not(.scope),.answer,.headline{font-size:clamp(34px,3.25vw,46px)}
+  h2:not(.scope),.result,.answer,.headline{font-size:clamp(34px,3.25vw,46px)}
+  .result{margin:0}
   .headline{font-weight:700;letter-spacing:-.035em;line-height:1.08;text-wrap:balance;margin:16px 0 0;color:transparent}
   .headline em{width:2.2em;height:1.08em;background:#e8eaec;border-radius:6px}
   .headline span{background:#e8eaec;border-radius:5px;box-decoration-break:clone;box-shadow:inset 0 5px var(--paper),inset 0 -5px var(--paper)}
   .unready{visibility:hidden}
   .ghost,.week-shell i,.skeleton .columns i{background:#e8eaec;border-radius:5px}
-  .control{width:100%;height:44px;margin-bottom:16px}
+  .control{display:flex;align-items:center;gap:8px;font-size:19px;color:#52575d;margin-bottom:16px}
+  .control .ghost{flex:1;height:44px}
   .answer{line-height:1.08;width:90%;height:2lh}
   .skeleton .plot{padding-block:42px}
   .skeleton :is(.edge,.axis,.ghost){color:transparent}
-  .day-label{height:17px;width:35%}
   .wait{height:44px;display:flex;align-items:center;color:#52575d}
-  .week-shell{display:flex;flex-wrap:wrap;padding:3px;margin-top:8px}
+  .week-shell{display:flex;flex-wrap:wrap;padding:3px;margin-top:var(--space)}
   .week-shell i{flex:1 0 44px;height:44px;border:2px solid var(--paper)}
   @media(max-width:356px),(min-width:801px) and (max-width:839px){.week-shell i{flex-basis:25%}}
-  .stop-shell{padding-bottom:calc(var(--space) + 115px)}
-  .hours-shell{padding-bottom:calc(var(--space) + 58px)}
+  .stop-shell,.hours-shell{padding-bottom:calc(var(--space) + 115px)}
   .message,.thin{text-align:center;display:block}
   .message>div{max-width:35rem;margin-inline:auto}
   .message>div+div,.thin>div+div{margin-top:12px}
-  .message h2,.thin h2{margin:var(--space) auto 0}
-  .message :global([role=radiogroup]),.thin :global(.trigger){width:min(100%,26rem);margin-inline:auto}
+  .message h2,.thin .result{margin:var(--space) auto 0}
+  .message :global([role=radiogroup]),.thin :global(.picker){width:min(100%,26rem);margin-inline:auto}
   .failed{display:flex;flex-direction:column;min-height:calc(100svh - 72px);padding-bottom:0}
   .failed section:first-of-type{flex:1;display:grid;align-items:center;margin:0;border:0;padding:0}
   .failed .message h2{margin:0}
@@ -575,11 +599,10 @@
     :global(header:has(+ .line-report) nav.menu){gap:0;z-index:5}
     main{--break:48px;--space:20px;padding-top:48px}
     section:first-of-type{margin-top:32px}
-    section{padding-top:24px}
     .scope{font-size:26px}
     .failed{min-height:calc(100svh - 61px)}
     #stop:focus-visible,#hours:focus-visible{outline-offset:12px;scroll-margin-top:27px}
-    h2:not(.scope),.answer,.headline{font-size:32px}
+    h2:not(.scope),.result,.answer,.headline{font-size:32px}
     .columns{height:158px}
     .axis{font-size:13px}
     table{font-size:14px}

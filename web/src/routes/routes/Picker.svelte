@@ -88,7 +88,6 @@
 {#if inline}
   {#if items.length===1}<p>To {current.name}</p>
   {:else}
-    {#if label==='Day'}<div class="caption">Hour by hour</div>{/if}
     <div role="radiogroup" aria-label={label} class={{week:label==='Day'}}>
       {#each items as item,i}
         <button role="radio" aria-label={label==='Day'?item.name:undefined} aria-checked={current===item} tabindex={current===item?0:-1}
@@ -105,13 +104,16 @@
     </div>
   {/if}
 {:else}
+  <div class="picker">
+  <span>{label==='Stop'?'At':label}</span>
   <button class="trigger" bind:this={trigger} aria-haspopup="listbox" aria-expanded={open} aria-controls={uid}
     aria-label={label+', '+current.name} onclick={e=>open?close():show('',e.detail===0)}
     onkeydown={e=>{
       if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){
         e.preventDefault();show().then(()=>keyboard(e));
       }else if(e.key.length===1&&e.key!==' '&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();show(e.key)}
-    }}><span>{label==='Stop'?'At':label}</span> <b>{current.name}</b></button>
+    }}><b>{current.name}</b></button>
+  </div>
   <div class="choice-panel" popover="auto" bind:this={panel} ontoggle={()=>{
     open=panel.matches(':popover-open');
     if(!open&&document.activeElement===document.body)trigger.focus({preventScroll:true});
@@ -141,22 +143,20 @@
 {/if}
 <style>
   button{min-height:44px;min-width:44px;overflow-wrap:anywhere}
-  .caption,.trigger span,.group{color:#52575d;font-weight:400}
-  .caption{margin-bottom:8px;font-size:15px}
+  .picker span,.group{color:#52575d;font-weight:400}
   [role=radiogroup]{display:flex;background:#ebedef;border-radius:12px;padding:3px}
   [role=radio]{flex:1;padding:5px;border-radius:9px;font-weight:500}
   [role=radio]:hover{background:#dfe2e5}
   .trigger::before{content:'';position:absolute;inset:0;z-index:-1}
   .trigger:hover::before,.trigger[aria-expanded=true]::before{background:#ebedef}
-  .trigger:active::before{background:var(--rule)}
   [role=radio][aria-checked=true]{background:white;box-shadow:0 1px 4px #1c20252b;font-weight:700}
   [role=radio]:focus-visible,.trigger:focus-visible{position:relative;z-index:1}
   [role=radio]:focus-visible{outline-offset:-3px}
-  .week{flex-wrap:wrap}
+  .week{flex-wrap:wrap;margin-top:var(--space)}
   .week button{font-size:15px;padding:0;flex:1 0 44px}
   @media(max-width:356px),(min-width:801px) and (max-width:839px){.week button{flex-basis:25%}}
   @media(min-width:801px) and (max-width:1000px){[role=radio]{font-size:14px;line-height:1.25}}
-  .trigger span{flex:none;white-space:nowrap}
+  .picker{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:baseline;font-size:19px;line-height:28px;text-align:left}
   .trigger b{min-width:0}
   .trigger[aria-expanded=true]::after{translate:0 3px;transform:rotate(-135deg)}
   .trigger{display:flex;align-items:baseline;gap:.25em;width:100%;position:relative;text-align:left;padding:8px 36px 7px 12px;font-size:19px;line-height:28px;border-bottom:1px solid #71777e;isolation:isolate}

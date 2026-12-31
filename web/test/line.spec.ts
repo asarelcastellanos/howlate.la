@@ -328,6 +328,7 @@ test('disclosure labels sit halfway between their rules',async({page})=>{
     await page.setViewportSize({width,height:900});
     for(const open of [false,true]){
       await page.evaluate(value=>document.querySelectorAll<HTMLDetailsElement>('main details').forEach(d=>d.open=value),open);
+      await expect(page.locator('main details .trigger:visible')).toHaveCount(open?2:0);
       for(const control of await page.locator('main :is(summary,.row,.trigger):visible').all()){
         await control.hover();
         const fill=await control.evaluate(el=>{
@@ -361,5 +362,65 @@ test('disclosure labels sit halfway between their rules',async({page})=>{
       expect(rows.length).toBeGreaterThan(0);
       for(const row of rows)expect(row.offset,row.label??'row').toBeLessThanOrEqual(2);
     }
+  }
+});
+
+test('overnight hours are available directly and reopen the chosen hour',async({page})=>{
+  await mock(page);
+  await page.setViewportSize({width:320,height:844});
+  const heading=page.getByRole('heading',{name:'By day and hour',level:2});
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate(el=>el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true);
+  await expect(page.getByRole('radiogroup',{name:'Day'})).toBeVisible();
+  await expect(page.getByText('Totals, citation and data')).toBeVisible();
+  const one=page.getByText('Check one hour');
+  const all=page.getByText('All hours, including overnight');
+  await expect(page.getByRole('heading',{name:'Whole line'})).toHaveCount(0);
+  await expect(page.locator('main h2').first()).toContainText('of timed arrivals');
+  await all.press('Enter');
+  const hours=page.locator('#hours table:visible tbody button');
+  await expect(hours).toHaveCount(24);
+  await hours.nth(2).click();
+  await expect(page).toHaveURL(/hour=2(&|$)/);
+  await expect(one).toBeFocused();
+  await expect(trigger(page,'Hour')).toBeVisible();
+  await one.press('Space');
+  await expect(trigger(page,'Hour')).toBeHidden();
+  await hours.nth(3).click();
+  await expect(trigger(page,'Hour')).toBeVisible();
+  await expect(page).toHaveURL(/hour=3(&|$)/);
+  await page.reload();
+  await expect(trigger(page,'Hour')).toBeVisible();
+});
+
+test('reduced motion opens and closes details immediately',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await mock(page);
+  const summary=page.getByText('Check when you ride');
+  for(const key of ['Enter','Space']){
+    await summary.press(key);
+    await expect(summary).toBeFocused();
+    expect(await summary.evaluate(el=>el.parentElement!.getAnimations({subtree:true}).length)).toBe(0);
+  }
+});
+
+test('picker lead words stay outside the value and its popup',async({page})=>{
+  await page.setViewportSize({width:320,height:844});
+  await mock(page);
+  await page.getByText('Check when you ride').click();
+  await page.getByText('Check one hour').click();
+  for(const [label,lead] of [['Stop','At'],['When','When'],['Hour','Hour']]){
+    const button=trigger(page,label);
+    const word=button.locator('..').getByText(lead,{exact:true});
+    await word.click();
+    await expect(button).toHaveAttribute('aria-expanded','false');
+    await expect(button).not.toContainText(new RegExp('^'+lead+' '));
+    await button.click();
+    const bounds=await button.boundingBox();
+    const popup=await page.getByRole('listbox').locator('..').boundingBox();
+    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    expect(popup!.x).toBeCloseTo(bounds!.x,0);
+    expect(popup!.width).toBeCloseTo(bounds!.width,0);
+    await page.keyboard.press('Escape');
   }
 });
