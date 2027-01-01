@@ -20,7 +20,6 @@
   ].map(({label,rows}) => ({label, count:rows.filter(stop => stop.grade === 'On time').length, total:rows.length}));
 
   let shown = $state<number>();
-  let pinnedHeight = $state(0);
   // True from the start of a jump until the scrolling goes quiet or the reader scrolls the table.
   let jumping = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -39,16 +38,10 @@
 
   // Browsers can cancel a smooth scroll without a scrollend event, so wait for the scrolling to go quiet instead.
   function settle() {
-    const explorer = trip.parentElement!;
-    const top = explorer.getBoundingClientRect().top;
     clearTimeout(settling);
     settling = setTimeout(() => {
       // Clear a choice that is no longer on screen, so readers can pick the same timepoint again.
       if (away()) shown = undefined;
-      // At the first stop the table cannot scroll further, so move the page to bring it out from under the headings.
-      // A jump moves the page itself, and a reader who has scrolled down the page since wants to leave.
-      const now = explorer.getBoundingClientRect().top;
-      if (!jumping && trip.scrollTop <= 0 && now < 0 && now >= top) explorer.scrollIntoView({block:'nearest',behavior:behavior()});
       jumping = false;
     },300);
   }
@@ -92,7 +85,7 @@
     <figcaption id="comparison-title">For example, take Line 33 to Santa Monica</figcaption>
     <p>Scroll through all 81 stops or jump to one of the seven timepoints. All times are in the morning.</p>
     <div class="explorer">
-      <div class="pinned" bind:offsetHeight={pinnedHeight}>
+      <div>
         <div class="navigation">
           <div class="picker">
             <select aria-label="Jump to a timepoint" value={shown !== undefined && stops[shown].timepoint ? shown : ''}
@@ -113,7 +106,7 @@
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The scroll area needs keyboard access, and its listeners only notice scrolling.) -->
       <div class="trip" bind:this={trip} role="region" aria-label="Line 33 stops" tabindex="0"
-        style:scroll-margin-top={pinnedHeight+'px'} onscroll={scrolled} onfocus={resume}
+        onscroll={scrolled} onfocus={resume}
         onwheel={interrupt} ontouchmove={interrupt} onkeydown={press}>
         <table bind:this={table} aria-labelledby="comparison-title">
           <thead>
@@ -180,7 +173,6 @@
   p { font:inherit; margin:8px 0 0; text-wrap:pretty; color:#343a41 }
   strong { color:var(--ink) }
   .explorer { display:flex; flex-direction:column; max-height:100svh; margin-top:8px; --name:38%; --due:14%; --recorded:25% }
-  .pinned { position:sticky; top:0; z-index:2; background:var(--paper) }
   .navigation { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; padding:10px 0 }
   .picker { position:relative }
   .picker :global(svg) { position:absolute; right:14px; top:50%; transform:translateY(-50%); pointer-events:none }
@@ -192,8 +184,6 @@
   select { appearance:none; max-width:100%; padding:6px 40px 6px 16px; background:var(--paper); cursor:pointer }
   .trip { overflow:auto; position:relative; border-bottom:1px solid #b6bdc1; box-sizing:content-box }
   .trip:focus-visible { outline:3px solid #0072bc }
-  /* The headings cover the top edge of that outline, so they draw it instead. */
-  .pinned:has(+ .trip:focus-visible) .columns { border-bottom-color:#0072bc; box-shadow:inset 0 -2px #0072bc }
   thead th { padding:0 }
   .example { background:#0072bc0d }
   .example td:last-child { box-shadow:inset -3px 0 #0072bc }

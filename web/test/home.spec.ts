@@ -13,7 +13,7 @@ async function publish(page:Page,network:object) {
   });
 }
 
-// Whether every row sits whole between the pinned headings and the end of the scroll area.
+// Whether every row sits whole between the column headings and the end of the scroll area.
 async function clear(rows:Locator) {
   return rows.evaluateAll(list=>{
     const trip = list[0].closest('[role=region]')!;
@@ -430,17 +430,8 @@ async function glide(trip:Locator,jump:Locator) {
   await expect.poll(()=>trip.evaluate(el=>el.scrollTop),{intervals:[10]}).toBeGreaterThan(start+20);
 }
 
-// Scrolls the page until the pinned controls cover the first rows on show.
-async function cover(trip:Locator) {
-  await trip.evaluate(el=>window.scrollBy(0,el.parentElement!.getBoundingClientRect().top+120));
-  await expect.poll(()=>covered(trip)).toBeGreaterThan(100);
-}
-
-const covered = (trip:Locator) => trip.evaluate(el=>
-  el.previousElementSibling!.getBoundingClientRect().bottom-el.getBoundingClientRect().top);
-
 for (const view of [{width:320,height:568},{width:390,height:844},{width:1280,height:720}]) {
-  test(`every Line 33 timepoint clears the pinned headings at ${view.width}x${view.height}`,async({page})=>{
+  test(`every Line 33 timepoint clears the column headings at ${view.width}x${view.height}`,async({page})=>{
     await page.setViewportSize(view);
     const {comparison,trip,rows,highlighted,jump,back,status} = await line33(page);
     await expect(rows).toHaveCount(81);
@@ -612,9 +603,9 @@ for (const way of ['jumping','scrolling']) {
     }));
     if (way === 'jumping') await jump.selectOption({label:'Patsaouras Transit Plaza'});
     else await page.mouse.wheel(0,-20000);
-    await expect.poll(()=>covered(trip)).toBeGreaterThan(200);
+    await expect(jump).not.toBeInViewport();
     await page.waitForTimeout(900);
-    expect(await covered(trip)).toBeGreaterThan(200);
+    await expect(jump).not.toBeInViewport();
   });
 }
 
@@ -629,35 +620,28 @@ test('the arrival example buttons stay readable while pressed',async({page})=>{
   }
 });
 
-test('Line 33 rows come out from under the pinned controls on a small phone',async({page})=>{
-  await page.setViewportSize({width:320,height:568});
-  const {comparison,trip,rows,highlighted,jump,back} = await line33(page);
-  await cover(trip);
-  for (const control of [jump,back,comparison.getByText('Recorded',{exact:true}).first()])
-    await expect(control).toBeInViewport({ratio:1});
-  expect(await clear(highlighted.first())).toBe(false);
-  await back.focus();
-  await page.keyboard.press('Tab');
-  await expect(trip).toBeFocused();
-  await expect.poll(()=>covered(trip)).toBeLessThanOrEqual(1);
-  expect(await clear(highlighted.first())).toBe(true);
+for (const view of [{width:320,height:568},{width:1280,height:720}]) {
+  test(`Line 33 controls stay above the list but scroll with the page at ${view.width}px`,async({page})=>{
+    await page.setViewportSize(view);
+    const {comparison,trip,rows,jump,back} = await line33(page);
+    await trip.evaluate(el=>el.parentElement!.scrollIntoView({block:'start',behavior:'instant'}));
+    const headings = comparison.locator('.columns');
+    const controls = [jump,back,headings];
+    const positions = () => Promise.all(controls.map(control=>control.evaluate(el=>el.getBoundingClientRect().top)));
+    const before = await positions();
+    await back.focus();
+    await page.keyboard.press('Tab');
+    await expect(trip).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect.poll(()=>clear(rows.first())).toBe(true);
+    expect(await positions()).toEqual(before);
 
-  await cover(trip);
-  await page.keyboard.press('Home');
-  await expect.poll(()=>clear(rows.first())).toBe(true);
-
-  await back.click();
-  await expect.poll(()=>clear(highlighted)).toBe(true);
-  await cover(trip);
-  await trip.hover({position:{x:100,y:300}});
-  await page.mouse.wheel(0,-2000);
-  await expect.poll(()=>clear(rows.first())).toBe(true);
-
-  // Scrolling the page itself still slides the table under the controls.
-  await cover(trip);
-  await page.waitForTimeout(600);
-  expect(await covered(trip)).toBeGreaterThan(100);
-});
+    await page.evaluate(()=>window.scrollBy({top:200,behavior:'instant'}));
+    expect(await positions()).toEqual(before.map(top=>top-200));
+    for (const control of controls) await expect(control).not.toBeInViewport();
+    await expect(trip).toBeInViewport();
+  });
+}
 
 test('Line 33 headings stay over their columns beside a scrollbar that takes up space',async({playwright,baseURL})=>{
   const browser = await playwright.chromium.launch({channel:'chrome',ignoreDefaultArgs:['--hide-scrollbars']});
