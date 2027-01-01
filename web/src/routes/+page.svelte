@@ -4,6 +4,7 @@
   import { reveal } from './reveal';
   import { page } from '$app/state';
   import PagePreview from './PagePreview.svelte';
+  import type { PageProps } from './$types';
   import { pages, previewPage, routeHref, lineLabel as label } from './pages';
   import { tick } from "svelte";
   import Transit from "./Transit.svelte";
@@ -19,6 +20,7 @@
   import './site.css';
   import tourStyle from './tour.css?url';
 
+  let { data }:PageProps = $props();
   const summary = 'An independent record of LA Metro buses and trains, how often they arrive on time, and what that means for your ride.';
   let directory = $state<Directory>();
   let width = $state(1440);
@@ -26,6 +28,7 @@
   let submitButton = $state<HTMLButtonElement>();
   let input = $state<HTMLInputElement>();
   let menu = $state(false);
+  let menuButton = $state<HTMLButtonElement>();
   let paused = $state(false);
   let mode = $state('Show all');
   let arrived = $state(false);
@@ -58,9 +61,16 @@
   let reduced = $state(false);
   const hideMap = import.meta.env.VITE_HIDE_MAP === '1';
   const preview = $derived(hideMap && previewPage(page.url.pathname));
+  const methods = $derived(preview && preview.href === '/data');
+  const about = $derived(preview && preview.href === '/about');
+  const descriptionText = $derived(methods
+    ? 'Try an example arrival and see how HowLate.LA measures delays, on-time rates and coverage for LA Metro buses and trains.'
+    : about ? 'Why I built HowLate.LA, an independent record of Metro service, and how riders can use the data to push for better public transit in Los Angeles.'
+    : summary);
   // SvelteKit reads the address before it listens for Back, so a press in between is lost.
   if (hideMap) afterNavigate(({type}) => {
-    if (type === 'enter' && location.pathname !== page.url.pathname) location.reload();
+    if (type !== 'enter') menu = false;
+    else if (location.pathname !== page.url.pathname) location.reload();
   });
   let selected = $state('');
   let report = $state.raw<Report>();
@@ -198,28 +208,39 @@
 <svelte:head>
   {#if hideMap}<link rel="stylesheet" href={tourStyle}/>{/if}
   <title>{preview ? preview.title : 'How late is LA Metro?'} | HowLate.LA</title>
-  <meta name="description" content={summary}>
-  <meta property="og:title" content="HowLate.LA">
-  <meta property="og:description" content={summary}>
+  <meta name="description" content={descriptionText}>
+  <meta property="og:title" content={preview ? preview.title + ' | HowLate.LA' : 'HowLate.LA'}>
+  <meta property="og:description" content={descriptionText}>
+  {#if preview && (methods || about)}
+    <link rel="canonical" href="https://howlate.la{preview.href}"/>
+    <meta property="og:url" content="https://howlate.la{preview.href}">
+  {/if}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HowLate.LA">
 </svelte:head>
-<svelte:window bind:innerWidth={width} onkeydown={e => { if (e.key === 'Escape') menu = false; }}/>
+<svelte:window bind:innerWidth={width} onkeydown={e => { if (e.key === 'Escape' && menu) {
+    menu = false;
+    menuButton?.focus();
+  } }}/>
 {#snippet badge(r: typeof routes[number])}
   <b aria-hidden="true" class={['line-badge', {rail:r.rail, combined:r.line.includes('/'), dark:darkBadgeInk(r.line)}]}
     style:--badge={badgeColor(r)}>{r.line}</b>
 {/snippet}
-{#if preview}
+{#if preview && !data.article}
   <PagePreview data={preview}/>
 {:else}
 {#if hideMap}<a class="skip-story" href="#main">Skip to main content</a>{/if}
 <header id="top">
-  <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>
-  <button class="menu" aria-label={hideMap ? (menu ? "Close menu" : "Open menu") : "Menu"} aria-expanded={menu} aria-controls="site-nav" onclick={() => menu = !menu}>{#if hideMap}{#if menu}<X/>{:else}<Menu/>{/if}{:else}{menu ? 'Close' : '☰'}{/if}</button>
+  {#if preview}
+    <a href="/" onclick={() => menu = false}><img src="/logo.png" alt="HowLate.LA home" width="216" height="46"/></a>
+  {:else}
+    <img src="/logo.png" alt="HowLate.LA" width="216" height="46"/>
+  {/if}
+  <button class="menu" bind:this={menuButton} aria-label={hideMap ? (menu ? "Close menu" : "Open menu") : "Menu"} aria-expanded={menu} aria-controls="site-nav" onclick={() => menu = !menu}>{#if hideMap}{#if menu}<X/>{:else}<Menu/>{/if}{:else}{menu ? 'Close' : '☰'}{/if}</button>
   <nav id="site-nav" class={{menu}}>
     {#if hideMap}
       {#each pages as item}
-        <a href={item.href} onclick={() => menu = false}>{item.title}</a>
+        <a href={item.href} aria-current={preview && preview.href === item.href ? 'page' : undefined} onclick={() => menu = false}>{item.title}</a>
       {/each}
     {:else}
     <a role="link" aria-disabled="true" title="Coming soon">Routes</a>
@@ -229,6 +250,9 @@
     {/if}
   </nav>
 </header>
+{#if data.article}
+  <data.article/>
+{:else}
 <main id="main" class={{tour:hideMap}}>
 
   {#if hideMap}
@@ -302,7 +326,7 @@
         <div class="map-loading"><Loading label="Downtown LA map"/></div>
       {/if}
       {#if mapReady}
-      <small class="map-credits"><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
+      <small class="map-credits"><a target="_blank" rel="noopener" href="https://openfreemap.org/">OpenFreeMap</a> · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
       <div class="mode-switch" role="group" aria-label="Filter map by transit mode">
         {#each ['Show all','Buses','Trains'] as option}
           <button aria-pressed={mode === option} onclick={() => mode = option}>{option}</button>
@@ -321,6 +345,7 @@
   {/if}
 </main>
 <Directory bind:this={directory} {selected} {routes} choose={fromDirectory} {label} {badge}/>
+{/if}
 {#if hideMap}
 <footer id="sources" tabindex="-1" {@attach reveal}>
   <div class="about">

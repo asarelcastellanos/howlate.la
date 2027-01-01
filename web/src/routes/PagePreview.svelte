@@ -29,14 +29,6 @@
   {:else if data.href==='/commute'}
     <p>Comparisons by stop, direction and time of day are coming soon.</p>
     <a href="/#how-late">Compare buses and trains</a>
-  {:else if data.href==='/data'}
-    <p>We compare LA Metro vehicle locations with published stop times. Some arrivals are estimated between GPS reports. We exclude the first stop of each trip.</p>
-    <h2>What counts as on time?</h2>
-    <p>From one minute early through five minutes late. The median is the middle arrival when we sort the observations from earliest to latest.</p>
-    <a href="https://data.howlate.la/site/current.json">Latest published data index</a>
-  {:else if data.href==='/about'}
-    <p>HowLate.LA is an independent record of how LA Metro buses and trains run against the timetable. It is unaffiliated with LA Metro.</p>
-    <a href="https://github.com/asarelcastellanos/howlate.la">View the project on GitHub</a>
   {:else}
     <p>Arrival details for this line are coming soon.</p>
     <a href="/#how-late">Compare buses and trains</a>

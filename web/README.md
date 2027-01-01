@@ -9,6 +9,8 @@ npm run dev
 
 Run `npm run check`, then `VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test` (without `VITE_POSITIONS_URL=/`, live-vehicle specs skip). The tests launch installed Google Chrome and serve the static build on port 4182. Map tiles require internet access. The build output is in `build/`.
 
+External links open in a new tab. Use `target="_blank" rel="noopener"` for links to other sites, including links generated from reports or map credits.
+
 ## Map data
 
 The full map draws OpenFreeMap's tiles with `static/map-style.json`. It is OpenFreeMap's Positron style with this site's changes: the background, park and water colors, a `light`, no shaded relief source, and highway shield filters that skip roads with no reference length. The style's licenses ask for their notices to be kept and for changes to be stated, so both are in `static/credits.txt`, which the footer links to. Change the style and that list together.
@@ -67,7 +69,7 @@ VITE_POSITIONS_URL=/ npm run build && VITE_POSITIONS_URL=/ npm test
 
 ## Redesigned homepage
 
-The default build serves the map-first homepage. Set `VITE_HIDE_MAP=1` to serve the redesigned one instead, which adds the Routes, Commute, Data & Methods and About pages and one page for each line. Those pages are placeholders. Each is written as its own HTML file, so it opens, refreshes and goes Back at its own address. An unknown address gets the 404 page. The homepage's map plays simulated trips and says so.
+The default build serves the map-first homepage. Set `VITE_HIDE_MAP=1` to serve the redesigned one instead, which adds the Routes, Commute, Data & Methods and About pages and one page for each line. Data & Methods explains how the site grades an arrival with an interactive example. About explains why the creator built HowLate.LA and how to get in touch. Routes, individual lines and Commute are placeholders. Each is written as its own HTML file, so it opens, refreshes and goes Back at its own address. An unknown address gets the 404 page. The homepage's map plays simulated trips and says so.
 
 ```sh
 VITE_HIDE_MAP=1 npm run dev

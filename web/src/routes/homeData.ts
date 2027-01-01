@@ -35,16 +35,23 @@ export function validWeek(week:Day[],last:string) {
     && validDelay(day.bus) && validDelay(day.rail));
 }
 
+async function read(url:string,signal:AbortSignal) {
+  const response = await fetch(url, {signal});
+  if (!response.ok) throw Error('Report unavailable');
+  return response.json();
+}
+
+export async function currentRun(signal:AbortSignal) {
+  const root = 'https://data.howlate.la/site/';
+  const {run} = await read(root + 'current.json',signal);
+  if (typeof run !== 'string' || !/^[\w-]+$/.test(run)) throw Error('Invalid report');
+  return root + 'runs/' + run + '/';
+}
+
 export async function loadReport(signal:AbortSignal):Promise<Report> {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
-  async function read(path:string) {
-    const response = await fetch('https://data.howlate.la/site/' + path, {signal:timeout});
-    if (!response.ok) throw Error('Report unavailable');
-    return response.json();
-  }
-  const {run} = await read('current.json');
-  if (typeof run !== 'string' || !/^[\w-]+$/.test(run)) throw Error('Invalid report');
-  const file = (name:string) => read('runs/' + run + '/' + name + '.json');
+  const root = await currentRun(timeout);
+  const file = (name:string) => read(root + name + '.json',timeout);
   const [status, network] = await Promise.all([
     file('status'), file('network')
   ]);
