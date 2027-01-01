@@ -186,7 +186,6 @@
   .trip:focus-visible { outline:3px solid #0072bc }
   thead th { padding:0 }
   .example { background:#0072bc0d }
-  .example td:last-child { box-shadow:inset -3px 0 #0072bc }
   h3 { margin:24px 0 12px; font-size:1.125rem; text-align:center }
   table { margin:0; border-collapse:collapse; width:100%; table-layout:fixed; text-align:center }
   th,td { padding:8px 0 }
